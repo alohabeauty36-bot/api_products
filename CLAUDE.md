@@ -6,6 +6,7 @@ API tài khoản, kho sản phẩm và trang quản trị cho app Windows ở re
 - API cho app phải đúng `docs/API.md`. Đổi hợp đồng thì sửa cả `docs/API.md` và `tools/mock_api.py` bên repo `app-shoppe`.
 - Cài đặt app khách: danh sách ở `config/app_settings.php`, phải khớp `app_shoppe/remote_config.py` bên `app-shoppe`. Ba tầng đè nhau: mọi khách, gói, tài khoản (`AppSetting`).
 - Đổi bảng: thêm migration mới, không sửa migration cũ.
+- Trang quản trị: JavaScript thuần, không build. `ui.js` (form, tab, bảng, cửa sổ, hỏi lại), `admin.js` (khung, tổng quan, tài khoản, hệ thống), `kho.js`, `app-settings.js`. Màn hình dài thì chia tab bằng `tabs()`; hỏi lại bằng `ask()`, không dùng `confirm()`. CSP chặn mã và style viết thẳng trong HTML.
 - Giao diện, chú thích, commit, tài liệu: tiếng Việt. Câu báo lỗi phải nói được cách xử lý.
 - Không ghi mật khẩu, token, khóa Google vào log.
 - Test: `vendor/bin/phpunit` (cần database `shoppe_test`).

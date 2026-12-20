@@ -31,10 +31,25 @@ class AccountController
                 'soon' => $query->whereBetween('expires_at', [now(), now()->addDays(7)]),
                 default => $query,
             })
+            // Sắp hết hạn, đã hết hạn: ai gần ngày nhất lên trước
+            ->when(in_array($request->query('status'), ['soon', 'expired'], true),
+                fn ($query) => $query->orderBy('expires_at', $request->query('status') === 'soon' ? 'asc' : 'desc'))
             ->orderByDesc('id')->paginate(self::PER_PAGE);
 
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(),
-            'total' => $page->total(), 'items' => collect($page->items())->map(self::toApi(...))->all()]);
+            'total' => $page->total(), 'counts' => $this->counts(),
+            'items' => collect($page->items())->map(self::toApi(...))->all()]);
+    }
+
+    /** Số tài khoản theo từng trạng thái, hiện trên các tab lọc và trang Tổng quan. */
+    private function counts(): array
+    {
+        return ['total' => Account::query()->count(),
+            'active' => Account::query()->where('plan', '!=', 'admin')->where('locked', false)
+                ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))->count(),
+            'soon' => Account::query()->whereBetween('expires_at', [now(), now()->addDays(7)])->count(),
+            'expired' => Account::query()->where('expires_at', '<=', now())->count(),
+            'locked' => Account::query()->where('locked', true)->count()];
     }
 
     public function show(Account $account): JsonResponse

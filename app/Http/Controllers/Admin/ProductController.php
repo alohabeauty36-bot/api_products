@@ -22,13 +22,20 @@ class ProductController
     {
         $q = trim((string) $request->query('q'));
         $like = '%'.addcslashes($q, '%_\\').'%';
-        $page = Product::query()->with(['batch', 'contents'])->withMediaCounts()
+        $status = (string) $request->query('status');
+        // Thiếu gì phải tính từ nội dung và ảnh của từng sản phẩm nên lọc ở đây, không lọc được trong SQL
+        $all = Product::query()->with(['batch', 'contents'])->withMediaCounts()
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereAny(['id', 'sku'], 'like', $like)
                 ->orWhereHas('contents', fn ($c) => $c->where('name', 'like', $like))))
-            ->orderBy('id')->paginate(self::PER_PAGE);
+            ->orderBy('id')->get()->map($this->row(...));
+        $found = $status === '' ? $all : $all->where('state', $status);
+        $pages = max(1, (int) ceil($found->count() / self::PER_PAGE));
+        $page = min($pages, max(1, $request->integer('page', 1)));
 
-        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(),
-            'total' => $page->total(), 'items' => collect($page->items())->map($this->row(...))->all()]);
+        return response()->json(['page' => $page, 'total_pages' => $pages, 'total' => $found->count(),
+            'counts' => ['total' => $all->count()]
+                + array_merge(['ready' => 0, 'missing' => 0, 'hidden' => 0], $all->countBy('state')->all()),
+            'items' => $found->forPage($page, self::PER_PAGE)->values()]);
     }
 
     public function show(string $id): JsonResponse
@@ -165,12 +172,13 @@ class ProductController
     private function row(Product $p): array
     {
         $contents = $p->currentContents();
+        $problems = $p->problems();
 
         return ['id' => $p->id, 'name' => $contents->first()?->name ?? '', 'active' => $p->active,
             'batch' => $p->batch?->only(['id', 'name']), 'contents_count' => $contents->count(),
             'media_counts' => ['covers' => $p->covers_count, 'images' => $p->images_count, 'videos' => $p->videos_count],
             'drive_folder_id' => $p->drive_folder_id, 'drive_synced_at' => $p->drive_synced_at?->toIso8601String(),
-            'problems' => $p->problems()];
+            'problems' => $problems, 'state' => ! $p->active ? 'hidden' : ($problems ? 'missing' : 'ready')];
     }
 
     private function detail(string $id): array

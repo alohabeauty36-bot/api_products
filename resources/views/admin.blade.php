@@ -5,9 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>Quản trị App Shoppe</title>
+    <meta name="theme-color" content="#1a1e29">
+    <link rel="icon" href="assets/logo.png">
     <link rel="stylesheet" href="assets/admin.css?v={{ filemtime(public_path("assets/admin.css")) }}">
     <script src="assets/https.js"></script>
+    <script src="assets/ui.js?v={{ filemtime(public_path("assets/ui.js")) }}" defer></script>
     <script src="assets/app-settings.js?v={{ filemtime(public_path("assets/app-settings.js")) }}" defer></script>
+    <script src="assets/kho.js?v={{ filemtime(public_path("assets/kho.js")) }}" defer></script>
     <script src="assets/admin.js?v={{ filemtime(public_path("assets/admin.js")) }}" defer></script>
 </head>
 <body>

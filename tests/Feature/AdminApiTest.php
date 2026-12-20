@@ -59,6 +59,22 @@ class AdminApiTest extends TestCase
         $this->assertApiError($this->postJson('/v1/admin/accounts', ['username' => 'a', 'password' => '123', 'plan' => 'vip']), 422, 'INVALID_INPUT');
     }
 
+    public function test_dem_theo_trang_thai(): void
+    {
+        $this->account('con-han');
+        $this->account('sap-het', with: ['expires_at' => now()->addDays(3)]);
+        $this->account('da-het', with: ['expires_at' => now()->subDay()]);
+        $this->account('bi-khoa', with: ['locked' => true]);
+        $this->getJson('/v1/admin/accounts?status=soon')->assertJsonPath('total', 1)
+            ->assertJsonPath('counts', ['total' => 5, 'active' => 2, 'soon' => 1, 'expired' => 1, 'locked' => 1]);
+
+        $this->product('du');
+        $this->product('thieu', images: 3);
+        $this->product('an')->update(['active' => false]);
+        $this->getJson('/v1/admin/products?status=missing')->assertJsonPath('total', 1)->assertJsonPath('items.0.id', 'thieu')
+            ->assertJsonPath('counts', ['total' => 3, 'ready' => 1, 'missing' => 1, 'hidden' => 1]);
+    }
+
     public function test_khong_tu_khoa_minh(): void
     {
         $id = Account::query()->firstWhere('username', 'chu')->id;

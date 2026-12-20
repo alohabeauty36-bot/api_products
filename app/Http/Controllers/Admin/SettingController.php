@@ -18,6 +18,7 @@ class SettingController
             'setup_open' => config('shoppe.setup_key') !== '',
             'plans' => Plan::all(),
             'plans_editable' => Plan::EDITABLE,
+            'config_app_version' => config('shoppe.config_app_version'),
             'product_lines' => config('shoppe.product_lines'),
         ]);
     }

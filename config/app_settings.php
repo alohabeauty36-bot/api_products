@@ -19,7 +19,7 @@ return [
         'post_save_mode' => ['label' => 'Khi tự lưu thì bấm', 'type' => 'select', 'options' => ['show' => 'Lưu & Hiển thị', 'hide' => 'Lưu & Ẩn'], 'default' => 'show'],
         'post_tabs_per_profile' => ['label' => 'Số tab đăng cùng lúc mỗi shop', 'type' => 'int', 'min' => 1, 'max' => 10, 'unit' => 'tab', 'default' => 3],
     ],
-    'Đăng theo nhịp' => [
+    'Nhịp đăng' => [
         'post_pace' => ['label' => 'Đăng theo nhịp', 'type' => 'bool', 'default' => true, 'hint' => 'Tắt thì các lượt chạy ngay cùng lúc. Khách vẫn bấm được Chạy ngay cho từng lượt đang chờ'],
         'post_pace_per_day' => ['label' => 'Mỗi shop tối đa', 'type' => 'int', 'min' => 0, 'max' => 500, 'unit' => 'lượt mỗi ngày', 'default' => 10,
             'hint' => '0 là không giới hạn'],
@@ -27,7 +27,7 @@ return [
             'hint' => 'App chọn ngẫu nhiên trong khoảng này'],
         'post_pace_window' => ['label' => 'Chỉ đăng trong khung giờ', 'type' => 'time_range', 'default' => ['08:00', '22:00']],
     ],
-    'Nội dung khác nhau giữa các shop' => [
+    'Nội dung theo shop' => [
         'post_var_spin' => ['label' => 'Mỗi shop một tên, mô tả khác nhau', 'type' => 'bool', 'default' => true,
             'hint' => 'Chỉ có tác dụng với gói được dùng nhiều tên, mô tả'],
         'post_var_shuffle' => ['label' => 'Đảo thứ tự các dòng gạch đầu dòng trong mô tả', 'type' => 'bool', 'default' => true],
@@ -35,14 +35,14 @@ return [
             'hint' => '0 là giữ nguyên giá'],
         'post_var_price_round' => ['label' => 'Làm tròn giá tới', 'type' => 'select', 'options' => ['100' => '100 đồng', '500' => '500 đồng', '1000' => '1.000 đồng', '5000' => '5.000 đồng'], 'default' => '1000'],
     ],
-    'Trình duyệt và proxy' => [
+    'Trình duyệt, proxy' => [
         'browser_channel' => ['label' => 'Trình duyệt', 'type' => 'select', 'options' => ['chrome' => 'Google Chrome', 'msedge' => 'Microsoft Edge', 'chromium' => 'Chromium'], 'default' => 'chrome',
             'hint' => 'Máy khách không có trình duyệt này thì app tự thử trình duyệt khác'],
         'open_delay_sec' => ['label' => 'Giãn cách khi mở nhiều shop', 'type' => 'int', 'min' => 0, 'max' => 120, 'unit' => 'giây', 'default' => 3],
         'check_before_open' => ['label' => 'Kiểm tra proxy trước khi mở shop', 'type' => 'bool', 'default' => true, 'hint' => 'Proxy chết thì không mở'],
         'check_workers' => ['label' => 'Số proxy kiểm tra cùng lúc', 'type' => 'int', 'min' => 1, 'max' => 32, 'default' => 8],
     ],
-    'Báo tin và cập nhật' => [
+    'Báo tin' => [
         'tg_on_batch' => ['label' => 'Telegram: báo khi đợt đăng xong', 'type' => 'bool', 'default' => true,
             'hint' => 'Các mục Telegram chỉ chạy khi khách đã tự điền bot của họ'],
         'tg_on_problem' => ['label' => 'Telegram: báo khi lượt đăng lỗi hoặc cần xử lý', 'type' => 'bool', 'default' => true],
