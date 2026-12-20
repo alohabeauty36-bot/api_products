@@ -29,7 +29,7 @@ class Account extends Model
 
     public function plan(): array
     {
-        return config('shoppe.plans.'.$this->plan) ?? config('shoppe.plans.standard');
+        return Plan::get($this->plan);
     }
 
     public function isAdmin(): bool
@@ -66,7 +66,7 @@ class Account extends Model
             'plan' => $this->plan,
             'plan_name' => $plan['name'],
             'expires_at' => $this->expires_at?->toIso8601String(),
-            'offline_hours' => config('shoppe.offline_hours'),
+            'offline_hours' => Plan::offlineHours(),
             'limits' => [
                 'max_shops' => $this->max_shops,
                 'max_images' => $plan['max_images'],

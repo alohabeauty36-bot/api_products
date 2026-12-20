@@ -2,6 +2,7 @@
 
 return [
     'required' => 'Thiếu :attribute.',
+    'present' => 'Thiếu :attribute.',
     'required_with' => 'Thiếu :attribute.',
     'string' => ':Attribute phải là chữ.',
     'integer' => ':Attribute phải là số nguyên.',
@@ -41,6 +42,6 @@ return [
         'contents' => 'bộ tên và mô tả', 'contents.*.name' => 'tên sản phẩm', 'contents.*.description' => 'mô tả',
         'covers' => 'ảnh đại diện', 'images' => 'ảnh sản phẩm', 'videos' => 'video', 'contact' => 'liên hệ',
         'app_version' => 'số phiên bản', 'app_url' => 'link tải', 'app_sha256' => 'mã SHA256',
-        'app_notes' => 'nội dung bản mới', 'min_version' => 'phiên bản tối thiểu',
+        'app_notes' => 'nội dung bản mới', 'min_version' => 'phiên bản tối thiểu', 'app_form' => 'cấu hình form Shopee',
     ],
 ];

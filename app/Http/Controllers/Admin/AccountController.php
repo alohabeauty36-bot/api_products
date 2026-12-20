@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\ApiException;
 use App\Models\Account;
 use App\Models\Device;
+use App\Models\Plan;
 use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -49,7 +50,7 @@ class AccountController
     {
         $request->merge(['username' => mb_strtolower(trim((string) $request->input('username')))]);
         $data = $this->validated($request, null);
-        $plan = config('shoppe.plans.'.$data['plan']);
+        $plan = Plan::get($data['plan']);
         $account = new Account(array_merge(
             ['max_shops' => $plan['max_shops'], 'max_devices' => $plan['max_devices']], $this->columns($data)));
         $this->normalize($account)->save();
@@ -69,7 +70,7 @@ class AccountController
         }
         // Đổi gói mà không nói rõ số shop, số máy thì lấy mức của gói mới
         if (isset($data['plan']) && $data['plan'] !== $account->plan) {
-            $plan = config('shoppe.plans.'.$data['plan']);
+            $plan = Plan::get($data['plan']);
             $data += ['max_shops' => $plan['max_shops'], 'max_devices' => $plan['max_devices']];
         }
         DB::transaction(function () use ($account, $data) {

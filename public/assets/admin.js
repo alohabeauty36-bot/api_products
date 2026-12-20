@@ -142,7 +142,22 @@ function dialog(title) {
 }
 
 // ------------------------------------------------------------------ khung trang
-const PAGES = { accounts: ['Tài khoản', showAccounts], products: ['Kho sản phẩm', showProducts], batches: ['Đợt nội dung', showBatches], settings: ['Cài đặt', showSettings] };
+const PAGES = { accounts: ['Tài khoản', showAccounts], devices: ['Máy khách', (m) => showDevices(m)], app: ['Cài đặt app', (m) => showAppSettings(m)], plans: ['Gói', (m) => showPlans(m)],
+    products: ['Kho sản phẩm', showProducts], batches: ['Đợt nội dung', showBatches], settings: ['Hệ thống', showSettings] };
+
+/** Đánh dấu form ngoài trang (không phải cửa sổ) đang sửa dở, để hỏi trước khi rời đi. */
+const DIRTY = 'main [data-dirty]';
+function track(box) {
+    box.addEventListener('input', () => { box.dataset.dirty = '1'; });
+    return box;
+}
+function leavePage() {
+    const dirty = document.querySelectorAll(DIRTY);
+    if (dirty.length && !confirm('Trang này có thay đổi chưa lưu. Bỏ các thay đổi đó?')) return false;
+    dirty.forEach((el) => delete el.dataset.dirty);
+    return true;
+}
+addEventListener('beforeunload', (e) => { if (document.querySelector(DIRTY)) e.preventDefault(); });
 
 function showLogin() {
     app.replaceChildren(h('main', { className: 'card narrow' }, h('h1', {}, 'Quản trị App Shoppe'), form([
@@ -156,6 +171,7 @@ function showLogin() {
 }
 
 async function open(page) {
+    if (!leavePage()) return;
     location.hash = page;
     document.querySelectorAll('nav button').forEach((b) => (b.dataset.page === page ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
     const main = document.querySelector('main');
@@ -172,6 +188,7 @@ async function start() {
         return b;
     }));
     app.replaceChildren(h('header', {}, h('strong', {}, 'App Shoppe'), nav, button('Đăng xuất', async () => {
+        if (!leavePage()) return;
         try { await api('POST', '/logout'); } finally { setToken(''); showLogin(); }
     })), h('main', {}));
     if (settings.setup_open) {
@@ -248,7 +265,14 @@ async function accountDialog(id, reload) {
                 await refresh();
             })))));
     }
-    dlg.body.append(h('section', {}, h('h2', {}, 'Máy đang dùng'), table(['Mã máy', 'Tên máy', 'Bản app', 'Dùng gần nhất', ''], a.devices.map((d) => [
+    dlg.body.append(h('section', {}, h('h2', {}, 'Cài đặt app'), h('p', { className: 'muted' }, 'Khách này dùng cài đặt chung và cài đặt của gói, trừ các mục bạn đặt riêng.'),
+        button('Cài đặt app riêng', async () => {
+            if (!leavePage()) return;
+            dlg.close();
+            settingScope = `account:${id}`;
+            await open('app');
+        })),
+    h('section', {}, h('h2', {}, 'Máy đang dùng'), table(['Mã máy', 'Tên máy', 'Bản app', 'Dùng gần nhất', ''], a.devices.map((d) => [
         h('code', {}, d.code), d.name, d.app_version, time(d.last_seen), button('Xóa máy', async () => {
             if (!confirm(`Xóa máy ${d.code}? Máy này phải đăng nhập lại.`)) return;
             await api('DELETE', `/accounts/${id}/devices/${d.id}`);
@@ -415,17 +439,17 @@ function batchDialog(b, reload) {
 async function showSettings(main) {
     settings = await api('GET', '/settings');
     const s = settings;
-    main.replaceChildren(h('h1', {}, 'Cài đặt'), h('div', { className: 'card' }, form([
-        field('Liên hệ', 'contact', s.contact, { maxLength: 200, hint: 'Ghép vào câu báo khi tài khoản hết hạn hoặc bị khóa, ví dụ "Zalo 09xx"' }),
+    main.replaceChildren(h('h1', {}, 'Hệ thống'), h('div', { className: 'card' }, form([
+        field('Liên hệ', 'contact', s.contact, { maxLength: 200, hint: 'Hiện trong app và trong câu báo khi tài khoản hết hạn hoặc bị khóa, ví dụ "Zalo 09xx"' }),
         h('h2', {}, 'Bản mới của phần mềm'),
         h('div', { className: 'grid' }, field('Số phiên bản', 'app_version', s.app_version, { hint: 'Ví dụ 0.19.0' }),
             field('Bắt buộc từ phiên bản', 'min_version', s.min_version, { hint: 'App cũ hơn số này phải cài bản mới mới dùng tiếp. Bỏ trống là không bắt buộc' })),
         field('Link tải file zip', 'app_url', s.app_url, { type: 'url', hint: 'Link https khách tải được' }),
         field('Mã SHA256 của file zip', 'app_sha256', s.app_sha256, { maxLength: 64, hint: 'Lấy trên Windows: certutil -hashfile AppShoppe-windows.zip SHA256' }),
         field('Nội dung thay đổi', 'app_notes', s.app_notes, { type: 'textarea', hint: 'Mỗi dòng một ý' }),
-    ], 'Lưu cài đặt', async (data) => {
+    ], 'Lưu', async (data) => {
         settings = await api('PUT', '/settings', data);
-        toast('Đã lưu cài đặt');
+        toast('Đã lưu');
     }), h('section', {}, h('h2', {}, 'Google Drive'), h('p', {}, s.google_api_key_set ? tag('Đã có khóa Google', 'ok') : tag('Chưa có khóa Google', 'warn')),
         !s.google_api_key_set && h('p', { className: 'muted' }, 'Điền GOOGLE_API_KEY trong file .env để máy chủ đọc được thư mục Google Drive. Chưa có khóa thì dán link từng file.'))));
 }

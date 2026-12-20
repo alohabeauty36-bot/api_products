@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Admin\AccountController;
+use App\Http\Controllers\Admin\AppSettingController;
 use App\Http\Controllers\Admin\BatchController;
+use App\Http\Controllers\Admin\DeviceController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\SessionController;
 use App\Http\Controllers\Admin\SettingController;
@@ -41,5 +43,10 @@ Route::prefix('admin')->group(function () {
 
         Route::get('settings', [SettingController::class, 'show']);
         Route::put('settings', [SettingController::class, 'update']);
+        Route::put('plans', [SettingController::class, 'plans']);
+
+        Route::get('devices', [DeviceController::class, 'index']);
+        Route::get('app-settings', [AppSettingController::class, 'show']);
+        Route::put('app-settings', [AppSettingController::class, 'update']);
     });
 });

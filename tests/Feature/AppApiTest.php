@@ -20,7 +20,7 @@ class AppApiTest extends TestCase
         $this->assertDatabaseMissing('tokens', ['token_hash' => $res->json('token')]);
 
         $this->withToken($res->json('token'))->getJson('/v1/me')->assertOk()
-            ->assertExactJson(['account' => $res->json('account')]);
+            ->assertExactJson(['account' => $res->json('account'), 'config' => $res->json('config')]);
     }
 
     public function test_goi_vip_khong_gioi_han(): void

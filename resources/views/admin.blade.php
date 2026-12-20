@@ -7,6 +7,7 @@
     <title>Quản trị App Shoppe</title>
     <link rel="stylesheet" href="assets/admin.css?v={{ filemtime(public_path("assets/admin.css")) }}">
     <script src="assets/https.js"></script>
+    <script src="assets/app-settings.js?v={{ filemtime(public_path("assets/app-settings.js")) }}" defer></script>
     <script src="assets/admin.js?v={{ filemtime(public_path("assets/admin.js")) }}" defer></script>
 </head>
 <body>

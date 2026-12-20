@@ -43,10 +43,10 @@ abstract class TestCase extends BaseTestCase
         return $product;
     }
 
-    protected function login(string $username = 'thuong', string $device = 'may-1', string $password = 'demo1234'): TestResponse
+    protected function login(string $username = 'thuong', string $device = 'may-1', string $password = 'demo1234', string $version = '0.18.0'): TestResponse
     {
         return $this->postJson('/v1/auth/login', ['username' => $username, 'password' => $password,
-            'device_id' => $device, 'device_name' => 'PC', 'app_version' => '0.18.0']);
+            'device_id' => $device, 'device_name' => 'PC', 'app_version' => $version]);
     }
 
     protected function assertApiError(TestResponse $res, int $status, string $code): void
