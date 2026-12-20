@@ -32,22 +32,31 @@ class ApiLog
             $status = $response->getStatusCode();
             $route = (string) $request->route()?->uri();
             $admin = $request->is('v1/admin', 'v1/admin/*');
-            // Trang quản trị: chỉ ghi khi lỗi. Báo cáo lỗi của app: đã có từng dòng riêng
-            if (($admin || $route === 'v1/app/errors') && $status < 400) {
+            $error = $status >= 400 && $response instanceof JsonResponse ? (array) ($response->getData(true)['error'] ?? []) : [];
+            IpGuard::watch($request, $status, (string) ($error['code'] ?? ''));
+            // Trang quản trị: ghi lượt thay đổi và lượt lỗi, không ghi lượt xem. Báo cáo lỗi của app: đã có từng dòng riêng
+            if ((($admin && $request->isMethodSafe()) || $route === 'v1/app/errors') && $status < 400) {
                 return;
             }
             if (! $account && ! RateLimiter::attempt('log:'.$request->ip(), self::ANONYMOUS_PER_MINUTE, fn () => true)) {
                 return;
             }
-            $error = $status >= 400 && $response instanceof JsonResponse ? (array) ($response->getData(true)['error'] ?? []) : [];
             self::insert([self::who($request, $account) + [
                 'created_at' => now(), 'source' => $admin ? 'admin' : 'app', 'method' => $request->method(), 'route' => $route,
                 'path' => '/'.$request->path(), 'status' => $status, 'code' => (string) ($error['code'] ?? ''),
-                'message' => (string) ($error['message'] ?? ''), 'ms' => $ms]]);
+                'message' => (string) ($error['message'] ?? ($admin ? self::changed($request) : '')), 'ms' => $ms]]);
             self::prune();
         } catch (Throwable) {
             // bảng chưa tạo, database đang lỗi: lỗi thật đã được ErrorLog ghi
         }
+    }
+
+    /** Tên các ô đã gửi lên, không ghi giá trị. */
+    private static function changed(Request $request): string
+    {
+        $keys = array_filter(array_keys($request->json()->all()), fn ($k) => ! in_array($k, ['username', 'password', 'otp'], true) || ! $request->is('v1/admin/login'));
+
+        return $keys ? 'Đã gửi: '.implode(', ', $keys) : '';
     }
 
     /** Lỗi app gặp mà máy chủ không thấy: mất mạng, hết thời gian chờ, hosting trả trang lỗi. */
@@ -111,6 +120,27 @@ class ApiLog
         if (random_int(1, 300) === 1) {
             DB::table('api_logs')->where('created_at', '<', now()->subDays(config('shoppe.log_days')))->limit(5000)->delete();
             DB::table('server_errors')->where('last_at', '<', now()->subDays(config('shoppe.error_days')))->delete();
+            DB::table('api_logs')->where('created_at', '<', now()->subDays(config('shoppe.ip_days')))->where('ip', '!=', '')->limit(5000)->update(['ip' => '']);
+            DB::table('ip_blocks')->where('until', '<', now())->delete();
+            DB::table('tokens')->where('expires_at', '<', now())->delete();
+            self::sweepCache();
+        }
+        if (random_int(1, 50) === 1) {
+            DB::table('request_nonces')->where('created_at', '<', now()->subMinutes(15))->limit(5000)->delete();
+        }
+    }
+
+    /** Laravel không tự xóa file đếm giới hạn tốc độ đã hết hạn, để lâu thì hết số file cho phép của hosting. */
+    private static function sweepCache(): void
+    {
+        $left = 2000;
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(storage_path('framework/cache/data'), \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->isFile() && $file->getFilename() !== '.gitkeep' && $file->getMTime() < time() - 86400) {
+                @unlink($file->getPathname());
+                if (--$left === 0) {
+                    return;
+                }
+            }
         }
     }
 }

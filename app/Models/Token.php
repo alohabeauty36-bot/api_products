@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Security;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
@@ -17,7 +18,7 @@ class Token extends Model
 
     protected $guarded = ['id'];
 
-    protected $casts = ['created_at' => 'datetime', 'expires_at' => 'datetime'];
+    protected $casts = ['created_at' => 'datetime', 'expires_at' => 'datetime', 'last_used_at' => 'datetime'];
 
     public function account(): BelongsTo
     {
@@ -39,8 +40,9 @@ class Token extends Model
     {
         $plain = Str::random(64);
         $account->tokens()->create([
-            'device_id' => $device?->id, 'scope' => $scope, 'token_hash' => self::hash($plain), 'created_at' => now(),
-            'expires_at' => $scope === self::ADMIN ? now()->addHours(config('shoppe.admin_hours')) : null,
+            'device_id' => $device?->id, 'scope' => $scope, 'token_hash' => self::hash($plain), 'created_at' => now(), 'last_used_at' => now(),
+            'ip' => (string) request()->ip(), 'agent' => mb_substr(mb_scrub((string) request()->userAgent()), 0, 200),
+            'expires_at' => $scope === self::ADMIN ? now()->addHours(config('shoppe.admin_hours')) : now()->addDays(Security::get('token_days')),
         ]);
 
         return $plain;
@@ -53,6 +55,18 @@ class Token extends Model
         }
         $token = self::query()->with('account')->where('token_hash', self::hash($plain))->where('scope', $scope)->first();
 
-        return $token && ! $token->expires_at?->isPast() ? $token : null;
+        $idle = $scope === self::ADMIN && $token?->last_used_at?->lt(now()->subMinutes(Security::get('admin_idle_minutes')));
+
+        return $token && ! $token->expires_at?->isPast() && ! $idle ? $token : null;
+    }
+
+    /** Còn dùng thì còn hạn: app bỏ lâu mới phải đăng nhập lại. Ghi thưa để không tốn lượt ghi database. */
+    public function touchUsed(): void
+    {
+        if ($this->scope === self::APP && $this->last_used_at?->gt(now()->subHours(12))
+            || $this->scope === self::ADMIN && $this->last_used_at?->gt(now()->subMinute())) {
+            return;
+        }
+        $this->update(['last_used_at' => now()] + ($this->scope === self::APP ? ['expires_at' => now()->addDays(Security::get('token_days'))] : []));
     }
 }

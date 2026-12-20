@@ -23,7 +23,7 @@ class LogController
         $base = $this->filtered($request);
         $page = max(1, $request->integer('page', 1));
         $counts = ['total' => (clone $base)->count()];
-        foreach (['error', 'client', 'slow'] as $key) {
+        foreach (['error', 'client', 'slow', 'admin'] as $key) {
             $counts[$key] = $this->only(clone $base, $key)->count();
         }
         $rows = $this->only(clone $base, $status);
@@ -97,6 +97,7 @@ class LogController
         return match ($status) {
             'error' => $b->where(fn ($w) => $w->where('status', 0)->orWhere('status', '>=', 400)),
             'client' => $b->where('source', 'client'),
+            'admin' => $b->where('source', 'admin'),
             'slow' => $b->where('ms', '>=', ApiLog::SLOW_MS),
             default => $b,
         };

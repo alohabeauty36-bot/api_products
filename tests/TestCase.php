@@ -16,6 +16,49 @@ abstract class TestCase extends BaseTestCase
 {
     use RefreshDatabase;
 
+    /** Khóa riêng của từng máy thử, và máy của từng token: gọi API app thì tự ký như app thật. */
+    private array $keys = [];
+
+    private array $tokenDevice = [];
+
+    protected bool $sign = true;
+
+    protected function key(string $device): \OpenSSLAsymmetricKey
+    {
+        return $this->keys[$device] ??= openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+    }
+
+    protected function publicKey(string $device): string
+    {
+        return str_replace(["\n", '-----BEGIN PUBLIC KEY-----', '-----END PUBLIC KEY-----'], '', openssl_pkey_get_details($this->key($device))['key']);
+    }
+
+    protected function signature(string $device, string $method, string $uri, string $body, ?int $time = null, ?string $nonce = null): array
+    {
+        [$path, $query] = array_pad(explode('?', $uri, 2), 2, '');
+        $time ??= time();
+        $nonce ??= bin2hex(random_bytes(16));
+        openssl_sign(implode("\n", [$method, substr($path, 3), $query, $time, $nonce, hash('sha256', $body)]), $sig, $this->key($device), OPENSSL_ALGO_SHA256);
+
+        return ['X-Timestamp' => (string) $time, 'X-Nonce' => $nonce, 'X-Signature' => base64_encode($sig)];
+    }
+
+    public function json($method, $uri, array $data = [], array $headers = [], $options = 0)
+    {
+        $auth = $headers['Authorization'] ?? $this->defaultHeaders['Authorization'] ?? '';
+        $device = $data['device_id'] ?? $this->tokenDevice[substr($auth, 7)] ?? null;
+        if ($this->sign && is_string($device) && str_starts_with($uri, '/v1/') && ! str_starts_with($uri, '/v1/admin')) {
+            $data += $uri === '/v1/auth/login' ? ['public_key' => $this->publicKey($device)] : [];
+            $headers += $this->signature($device, $method, $uri, json_encode($data, $options));
+        }
+        $res = parent::json($method, $uri, $data, $headers, $options);
+        if ($uri === '/v1/auth/login' && is_string($token = $res->json('token'))) {
+            $this->tokenDevice[$token] = $device;
+        }
+
+        return $res;
+    }
+
     protected function account(string $username = 'thuong', string $plan = 'standard', array $with = []): Account
     {
         $p = config("shoppe.plans.$plan");

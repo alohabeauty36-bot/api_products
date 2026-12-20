@@ -16,6 +16,7 @@ return [
     // Giữ nhật ký gọi API, lỗi máy chủ trong số ngày này
     'log_days' => 30,
     'error_days' => 90,
+    'ip_days' => 7,         // địa chỉ IP trong nhật ký, quá hạn thì xóa riêng cột này
     // Phiên của trang quản trị
     'admin_hours' => 12,
 

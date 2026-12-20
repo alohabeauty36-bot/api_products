@@ -153,6 +153,22 @@ summary { cursor: pointer; }
 .details dt { color: var(--muted); }
 .details dd { margin: 0; overflow-wrap: anywhere; }
 
+.bar.gap { margin-bottom: 14px; }
+.bar.gap p { margin: 0; flex: 1 1 300px; }
+.card.after { margin-top: 18px; }
+.checks { padding-block: 6px; }
+.checks .option:first-child { padding-top: 16px; }
+textarea.short { min-height: 76px; }
+.notice.act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.steps { margin: 0 0 16px; padding-left: 20px; }
+.qr-row { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; margin-bottom: 18px; }
+.qr-row > div { flex: 1 1 240px; }
+.qr { width: 200px; height: 200px; border-radius: 8px; border: 1px solid var(--line); }
+.secret { font-size: 15px; overflow-wrap: anywhere; }
+.otp { display: block; font-size: 18px; max-width: 260px; }
+.codes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.codes code { padding: 9px 12px; border-radius: 8px; background: var(--sunken); font-size: 15px; text-align: center; }
+
 /* ---- tổng quan */
 .facts { display: flex; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 26px; overflow: hidden; }
 .facts button { flex: 1 1 150px; display: block; padding: 14px 18px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: none; text-align: left; white-space: normal; font-weight: 400; color: var(--muted); }

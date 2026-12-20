@@ -14,9 +14,10 @@ class SettingController
 {
     public function show(): JsonResponse
     {
-        return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['plans_json']) + [
+        return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['plans_json', 'api_rules', 'security_json', 'vault_check']) + [
             'google_api_key_set' => config('shoppe.google_api_key') !== '',
             'setup_open' => config('shoppe.setup_key') !== '',
+            'two_step' => request()->attributes->get('account')->totp_secret !== null,
             'needs_update' => count(glob(database_path('migrations/*.php'))) > DB::table('migrations')->count(),
             'plans' => Plan::all(),
             'plans_editable' => Plan::EDITABLE,

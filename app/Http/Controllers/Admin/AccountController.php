@@ -23,8 +23,7 @@ class AccountController
     {
         $q = trim((string) $request->query('q'));
         $page = Account::query()->withCount('devices')
-            ->when($q !== '', fn ($query) => $query->whereAny(['username', 'full_name', 'note'], 'like',
-                '%'.addcslashes($q, '%_\\').'%'))
+            ->when($q !== '', fn ($query) => $query->whereKey($this->search($q)))
             ->when($request->query('status'), fn ($query, $status) => match ($status) {
                 'locked' => $query->where('locked', true),
                 'expired' => $query->where('expires_at', '<=', now()),
@@ -39,6 +38,15 @@ class AccountController
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(),
             'total' => $page->total(), 'counts' => $this->counts(),
             'items' => collect($page->items())->map(self::toApi(...))->all()]);
+    }
+
+    /** Họ tên, ghi chú lưu dạng mã hóa nên phải giải mã rồi mới tìm. */
+    private function search(string $q): array
+    {
+        $q = mb_strtolower($q);
+
+        return Account::query()->get(['id', 'username', 'full_name', 'note'])
+            ->filter(fn (Account $a) => str_contains(mb_strtolower("$a->username\n$a->full_name\n$a->note"), $q))->modelKeys();
     }
 
     /** Số tài khoản theo từng trạng thái, hiện trên các tab lọc và trang Tổng quan. */
@@ -135,11 +143,12 @@ class AccountController
     private function validated(Request $request, ?Account $account): array
     {
         $need = $account ? 'sometimes|required' : 'required';
+        $min = $request->input('plan', $account?->plan) === 'admin' ? 10 : 8;
 
         return $request->validate([
             'username' => [...explode('|', $need), 'string', 'max:100', 'regex:/^[a-z0-9._@+-]+$/',
                 Rule::unique('accounts')->ignore($account)],
-            'password' => ($account ? 'nullable' : 'required').'|string|min:6|max:72',
+            'password' => ($account ? 'nullable' : 'required')."|string|min:$min|max:72",
             'plan' => [...explode('|', $need), Rule::in(array_keys(config('shoppe.plans')))],
             'full_name' => 'nullable|string|max:150',
             'max_shops' => 'nullable|integer|min:1|max:100000',

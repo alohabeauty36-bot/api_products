@@ -9,9 +9,9 @@ const PAGES = {
     accounts: ['Tài khoản', 'users', (m) => showAccounts(m)], devices: ['Máy khách', 'device', (m) => showDevices(m)], plans: ['Gói', 'plan', (m) => showPlans(m)],
     app: ['Cài đặt app', 'sliders', (m, tab) => showAppSettings(m, tab)],
     products: ['Sản phẩm', 'box', (m) => showProducts(m)], batches: ['Đợt nội dung', 'layers', (m) => showBatches(m)],
-    settings: ['Hệ thống', 'server', (m, tab) => showSettings(m, tab)], logs: ['Nhật ký', 'log', (m, tab) => showLogs(m, tab)],
+    settings: ['Hệ thống', 'server', (m, tab) => showSettings(m, tab)], apis: ['Quản lý API', 'shield', (m, tab) => showApis(m, tab)], logs: ['Nhật ký', 'log', (m, tab) => showLogs(m, tab)],
 };
-const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'devices', 'plans']], ['Phần mềm', ['app', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']]];
+const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']]];
 
 // ------------------------------------------------------------------ đăng nhập
 function brand() {
@@ -25,8 +25,22 @@ function showLogin() {
     const wrap = h('div', { className: 'peek' }, peek);
     input.before(wrap);
     wrap.prepend(input);
-    const box = form([field('Tên đăng nhập', 'username', '', { required: true, autocomplete: 'username', autocapitalize: 'none' }), password], 'Đăng nhập', async (data) => {
-        setToken((await api('POST', '/login', data)).token);
+    const otp = h('div', { hidden: true });       // chỉ hiện khi tài khoản bật xác minh 2 bước
+    const box = form([field('Tên đăng nhập', 'username', '', { required: true, autocomplete: 'username', autocapitalize: 'none' }), password, otp], 'Đăng nhập', async (data) => {
+        try {
+            setToken((await api('POST', '/login', data)).token);
+        } catch (err) {
+            if (err.code === 'OTP_REQUIRED') {
+                otp.replaceChildren(otpField());
+                otp.hidden = false;
+                otp.querySelector('input').focus();
+                return;
+            } else if (err.code === 'OTP_INVALID') {
+                err.input = otp.querySelector('input');
+                err.input.value = '';
+            }
+            throw err;
+        }
         await start();
     });
     box.addEventListener('input', () => { delete box.dataset.dirty; });      // đóng trang đăng nhập không cần hỏi lại
@@ -95,7 +109,7 @@ async function showHome(main) {
     const a = soon.counts, d = devices.counts, p = missing.counts;
     const reload = () => open('home');
     const left = (iso) => Math.max(0, Math.ceil((new Date(iso) - Date.now()) / 864e5));
-    main.replaceChildren(pageHead('Tổng quan'),
+    main.replaceChildren(pageHead('Tổng quan'), ...(settings.two_step ? [] : [h('div', { className: 'notice act' }, h('span', {}, 'Trang này mới chỉ có mật khẩu bảo vệ. Bật xác minh 2 bước để lộ mật khẩu cũng không ai vào được.'), button('Bật ngay', () => open('apis', 'hai-buoc')))]),
         h('div', { className: 'facts' },
             fact(a.active, 'khách đang dùng', go('accounts', accountFilter, '')),
             fact(a.expired, 'khách đã hết hạn', go('accounts', accountFilter, 'expired'), a.expired ? 'bad' : ''),
@@ -140,7 +154,7 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
     const defaultDay = new Date(Date.now() + 30 * 864e5).toLocaleDateString('sv-SE');
     const info = form([h('div', { className: 'grid' },
         field('Tên đăng nhập', 'username', a.username, { required: true, maxLength: 100, autocomplete: 'off', autocapitalize: 'none', hint: 'Chữ không dấu, hoặc email' }),
-        field(id ? 'Đặt mật khẩu mới' : 'Mật khẩu', 'password', '', { required: !id, minLength: 6, maxLength: 72, autocomplete: 'off', hint: id ? 'Bỏ trống để giữ mật khẩu cũ' : 'Từ 6 ký tự' }),
+        field(id ? 'Đặt mật khẩu mới' : 'Mật khẩu', 'password', '', { required: !id, minLength: 8, maxLength: 72, autocomplete: 'off', hint: id ? 'Bỏ trống để giữ mật khẩu cũ' : 'Từ 8 ký tự' }),
         field('Họ tên', 'full_name', a.full_name, { maxLength: 150 }),
         field('Gói', 'plan', a.plan, { options: planOptions, onchange: (e) => {
             const p = settings.plans[e.target.value];

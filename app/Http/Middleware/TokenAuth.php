@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Exceptions\ApiException;
 use App\Models\Token;
+use App\Services\RequestSignature;
 use Closure;
 use Illuminate\Http\Request;
 
@@ -19,7 +20,11 @@ class TokenAuth
         // Gắn trước khi kiểm tra khóa, hết hạn để nhật ký biết là ai
         $request->attributes->set('token', $token);
         $request->attributes->set('account', $token->account);
+        if ($scope === Token::APP) {
+            RequestSignature::check($request, (string) $token->device?->public_key);
+        }
         $token->account->assertUsable();
+        $token->touchUsed();
 
         $device = $token->device;
         if ($device) {

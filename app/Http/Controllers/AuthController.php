@@ -9,6 +9,7 @@ use App\Models\Device;
 use App\Models\Setting;
 use App\Models\Token;
 use App\Services\LoginService;
+use App\Services\RequestSignature;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -20,8 +21,14 @@ class AuthController
     {
         $data = $request->validate([
             'device_id' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
-            'device_name' => 'nullable|string', 'app_version' => 'nullable|string',
+            'device_name' => 'nullable|string', 'app_version' => 'nullable|string', 'public_key' => 'nullable|string|max:300',
         ]);
+        $key = (string) ($data['public_key'] ?? '');
+        if ($key !== '' && ! RequestSignature::validKey($key)) {
+            throw ApiException::invalid('App gửi khóa của máy không đúng. Cài lại app bản mới nhất rồi thử lại.');
+        }
+        // Ký được bằng khóa riêng thì khóa công khai gửi kèm mới đúng là của máy này
+        RequestSignature::check($request, $key);
         $request->attributes->set('device', new Device(['device_id' => $data['device_id']]));       // cho nhật ký, kể cả khi bị từ chối
         $account = $login->check($request);
         $account->assertUsable();
@@ -61,7 +68,7 @@ class AuthController
             $device = $account->devices()->make(['device_id' => $data['device_id'], 'first_seen' => now()]);
         }
         $device->fill(['device_name' => mb_substr($data['device_name'] ?? '', 0, 100),
-            'app_version' => mb_substr($data['app_version'] ?? '', 0, 20), 'last_seen' => now()])->save();
+            'app_version' => mb_substr($data['app_version'] ?? '', 0, 20), 'public_key' => $data['public_key'] ?? '', 'last_seen' => now()])->save();
 
         return $device;
     }

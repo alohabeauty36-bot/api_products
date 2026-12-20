@@ -26,7 +26,9 @@ Cần file `may-chu-app-shoppe.zip`: trên GitHub vào **Actions → Máy chủ 
 7. **Mở `https://api.tenmien.vn/cai-dat`**, gõ mã cài đặt vừa đặt, tên và mật khẩu quản trị, bấm **Cài đặt**.
 8. **Xóa trống dòng `SETUP_KEY=`** trong `.env`.
 
-Xong thì vào `/quan-tri` để tạo tài khoản và sản phẩm.
+Xong thì vào `/quan-tri`, mở **Quản lý API → Xác minh 2 bước** bật lên trước, xem tab **Kiểm tra bảo mật** còn mục nào đỏ, rồi tạo tài khoản và sản phẩm.
+
+**Sao lưu file `storage/app/khoa-ma-hoa.php`** về máy bạn, để riêng với bản sao lưu database. File này tự sinh khi cài. Mất nó thì tên khách, ghi chú và tên máy trong database không đọc lại được.
 
 ### Khi gặp lỗi
 
@@ -35,11 +37,42 @@ Xong thì vào `/quan-tri` để tạo tài khoản và sản phẩm.
 | Trang trắng hoặc lỗi 500 | Kiểm tra phiên bản PHP, quyền ghi của `storage` và `bootstrap/cache` (755). Chi tiết nằm trong `storage/logs` |
 | Mở `/` được nhưng `/v1/me` báo 404 của hosting | Hosting chưa bật `mod_rewrite` hoặc không đọc `.htaccess`. Nhờ hosting bật |
 | App luôn báo phiên hết hiệu lực ngay sau khi đăng nhập | Hosting bỏ header `Authorization`. Kiểm tra file `public/.htaccess` còn đủ |
+| Mất điện thoại và hết mã dự phòng, hoặc tự khóa vì danh sách IP | Làm như quên mật khẩu ở dòng dưới. Việc này tắt xác minh 2 bước và xóa danh sách IP được vào |
+| Tên khách hiện `[không đọc được]` | File `storage/app/khoa-ma-hoa.php` bị mất hoặc bị thay. Chép lại từ bản sao lưu |
 | Quên mật khẩu quản trị | Điền lại `SETUP_KEY`, mở `/cai-dat`, gõ đúng tên cũ với mật khẩu mới, rồi xóa trống `SETUP_KEY`. Có dòng lệnh thì chạy `php artisan quan-tri:tao` |
 
 ### Lên bản mới
 
 Sao lưu database, giải nén zip mới đè lên (file zip không có `.env` nên cấu hình được giữ). Sau đó điền `SETUP_KEY`, mở `/cai-dat`, bỏ trống ô tên và mật khẩu, bấm **Cài đặt** để cập nhật bảng, rồi xóa trống `SETUP_KEY`.
+
+Không xóa thư mục `storage` khi giải nén đè. Lên bản có lớp bảo mật mới thì mọi người đăng nhập lại một lần, và app của khách phải từ bản 0.20.0.
+
+## Quản lý API và bảo mật
+
+Mục **Quản lý API** trong `/quan-tri`:
+
+| Tab | Làm gì |
+|---|---|
+| Danh sách API | Từng API đang được gọi bao nhiêu, lỗi bao nhiêu. Bấm vào để tắt, đặt giới hạn lượt mỗi phút, viết câu khách thấy khi tắt |
+| Chống tấn công | Bắt app ký từng lượt gọi, tự chặn IP gọi sai liên tục, thời hạn phiên, chỉ cho vào trang quản trị từ một số IP |
+| IP bị chặn | Chặn, bỏ chặn. Cũng chặn được ngay từ một dòng trong Nhật ký |
+| Phiên đăng nhập | Ai đang vào trang quản trị, cho thoát từ xa, đăng xuất mọi app |
+| Xác minh 2 bước | Mật khẩu kèm mã trên điện thoại, 8 mã dự phòng |
+| Kiểm tra bảo mật | Tự kiểm HTTPS, `APP_DEBUG`, `/cai-dat` còn mở, file mật lộ ra ngoài... kèm cách sửa |
+
+Các lớp bảo vệ có sẵn:
+
+- **Chữ ký từng lượt gọi**: mỗi máy khách một khóa riêng (ECDSA P-256). Token bị lộ không dùng được ở máy khác, gói tin chép lại bị từ chối. Cách ký ở [docs/API.md](docs/API.md).
+- **Mật khẩu** lưu bằng bcrypt, token lưu dạng băm SHA-256. Không xem lại được, kể cả bạn.
+- **Tên khách, ghi chú, tên máy, khóa xác minh 2 bước** mã hóa AES-256-GCM trong database. Lộ bản sao database thì không đọc được các cột này. Tên đăng nhập, gói, ngày hết hạn không mã hóa vì máy chủ cần tìm theo chúng.
+- **IP trong nhật ký** xóa sau 7 ngày (`ip_days` trong `config/shoppe.php`).
+- **Nhật ký quản trị**: mọi thay đổi trên trang này được ghi lại, xem ở Nhật ký, lọc **Trang quản trị**.
+
+Không có hệ thống nào chống được mọi kiểu tấn công. Những điều máy chủ không tự lo được:
+
+- Người vào được tài khoản hosting của bạn đọc được cả database lẫn file khóa. Đặt mật khẩu mạnh và bật xác minh 2 bước cho hosting, tên miền, email, GitHub.
+- Khách có gói còn hạn lấy được ảnh, video của kho, vì app của họ cần tải về để đăng.
+- Dội lượt gọi số lượng lớn từ nhiều nơi phải chặn ở tầng mạng. Cần thì đặt tên miền sau Cloudflare, máy chủ đã nhận đúng IP khách khi đi qua đó.
 
 ## Chỉnh cài đặt trên mọi app
 
@@ -71,7 +104,7 @@ Mục **Nhật ký** cho biết khách nào đang gọi API nào, gặp lỗi g�
 
 - "Không tới được máy chủ" là lượt app gọi khi mất mạng hoặc hosting trả trang lỗi. Máy chủ không tự biết, app từ bản 0.19.0 báo lại khi có mạng.
 - Lượt gọi giữ 30 ngày, lỗi máy chủ giữ 90 ngày, tự dọn. Đổi ở `log_days`, `error_days` trong `config/shoppe.php`.
-- Không ghi mật khẩu, token, nội dung gửi lên. Lượt gọi của chính trang quản trị chỉ ghi khi lỗi.
+- Không ghi mật khẩu, token, nội dung gửi lên. Lượt gọi của chính trang quản trị chỉ ghi khi lỗi hoặc khi thay đổi dữ liệu, chỉ gồm tên ô đã sửa.
 - Lỗi xảy ra trước khi phần mềm kịp chạy (sai phiên bản PHP, thiếu file) không vào đây được, trừ khi hosting ghi vào `error_log`. Khi trang quản trị không mở được thì xem mục lỗi trong trang quản lý hosting.
 
 Bot token, Chat ID, proxy và shop của khách nằm trên máy khách, trang quản trị không xem và không đổi được.
@@ -103,11 +136,16 @@ Nếu lệnh `php` của hosting là bản cũ, hỏi hosting đường dẫn c�
 
 ## API quản trị
 
-Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Authorization: Bearer <token>`, phiên dài 12 giờ. Token của app không dùng được ở đây và ngược lại. Lỗi trả về cùng dạng với docs/API.md, dữ liệu gửi sai thì mã 422 `INVALID_INPUT`.
+Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Authorization: Bearer <token>`. Phiên tự thoát khi để không 120 phút, dài nhất 12 giờ. Token của app không dùng được ở đây và ngược lại. Lỗi trả về cùng dạng với docs/API.md, dữ liệu gửi sai thì mã 422 `INVALID_INPUT`.
 
 | API (dưới `/v1/admin`) | Việc |
 |---|---|
-| `POST /login`, `POST /logout` | Đăng nhập, đăng xuất |
+| `POST /login`, `POST /logout` | Đăng nhập, đăng xuất. Bật xác minh 2 bước thì trả 401 `OTP_REQUIRED`, gửi lại kèm `otp` |
+| `GET`, `PUT /apis` | Danh sách API; sửa một API: `{"key": "GET v1/products", "enabled": true, "limit": 60, "message": ""}` |
+| `GET`, `PUT /security` | Cài đặt chống tấn công, kèm IP bị chặn, phiên đăng nhập, kết quả kiểm tra |
+| `POST /security/blocks`, `DELETE /security/blocks/{id}` | Chặn: `{"ip", "reason", "minutes"}`, `minutes` là `null` thì chặn tới khi bỏ |
+| `DELETE /security/sessions/{id}`, `DELETE /security/app-sessions` | Cho một phiên quản trị thoát, đăng xuất mọi app |
+| `POST`, `PUT`, `DELETE /security/two-step` | Lấy khóa, bật, tắt xác minh 2 bước. Bật và tắt cần `otp` |
 | `GET /accounts?q=&status=&page=` | Danh sách, kèm `counts`; `status`: `soon`, `expired`, `locked` |
 | `POST /accounts` | Tạo: `username`, `password`, `plan`, `full_name`, `max_shops`, `max_devices`, `expires_at`, `note` |
 | `GET`, `PATCH`, `DELETE /accounts/{id}` | Xem (kèm danh sách máy), sửa, xóa. Khóa: `{"locked": true}` |
@@ -123,7 +161,7 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `PUT /plans` | Sửa gói: `{"offline_hours": 24, "plans": {"standard": {...}, "vip": {...}}}` |
 | `GET /app-settings?scope=` | Cài đặt app của một tầng: `all`, `plan:vip`, `account:15` |
 | `PUT /app-settings` | Thay cả tầng: `{"scope": "all", "items": {"post_brand": {"mode": "locked", "value": "..."}}}`; `mode`: `free`, `preset`, `locked`. Mục không gửi là theo tầng trên |
-| `GET /logs?q=&status=&days=&account=&code=&page=` | Lượt gọi API; `status`: `error`, `client`, `slow`; `days`: 1, 7, 30 |
+| `GET /logs?q=&status=&days=&account=&code=&page=` | Lượt gọi API; `status`: `error`, `client`, `slow`, `admin`; `days`: 1, 7, 30 |
 | `GET /logs/summary?days=` | Tổng hợp theo khách, API, loại lỗi |
 | `GET /server-errors`, `DELETE /server-errors/{id}` | Lỗi bên trong máy chủ, đánh dấu đã xử lý |
 | `GET /log-files?name=` | Đọc file log trên hosting |
@@ -131,7 +169,7 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 
 Hosting chặn `PUT`, `PATCH`, `DELETE` thì gửi `POST` kèm header `X-HTTP-Method-Override`.
 
-Mức gốc của từng gói nằm trong `config/shoppe.php`, phần sửa ở trang quản trị đè lên. Danh sách cài đặt app nằm trong `config/app_settings.php`.
+Mức gốc của từng gói nằm trong `config/shoppe.php`, phần sửa ở trang quản trị đè lên. Danh sách cài đặt app nằm trong `config/app_settings.php`, danh sách API trong `config/api_catalog.php`.
 
 ## Dành cho người sửa code
 
