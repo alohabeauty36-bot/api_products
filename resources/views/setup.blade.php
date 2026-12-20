@@ -5,11 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>Cài đặt máy chủ App Shoppe</title>
-    <link rel="stylesheet" href="assets/admin.css">
+    <link rel="icon" href="assets/logo.png">
+    <link rel="stylesheet" href="assets/admin.css?v={{ filemtime(public_path("assets/admin.css")) }}">
     <script src="assets/https.js"></script>
 </head>
 <body>
 <main class="card narrow">
+    <div class="brand"><img src="assets/logo.png" alt="" width="40" height="40"><div><strong>App Shoppe</strong><span>Máy chủ</span></div></div>
     <h1>Cài đặt máy chủ</h1>
     @if (! empty($done))
         <p class="notice ok">Đã tạo bảng dữ liệu{{ $username ? " và tài khoản quản trị \"$username\"" : '' }}.</p>

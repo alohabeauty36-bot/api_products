@@ -1,202 +1,110 @@
 'use strict';
-// Trang quản trị: gọi các API /v1/admin. Mọi chữ lấy từ máy chủ đều đưa vào bằng text node, không ghép HTML.
+// Khung trang quản trị: đăng nhập, thanh bên, Tổng quan, Tài khoản, Hệ thống.
 
-const KEY = 'shoppe_admin_token';
 const app = document.getElementById('app');
-let token = '';
 let settings = {};
-try { token = sessionStorage.getItem(KEY) || ''; } catch { /* trình duyệt chặn: đăng nhập lại mỗi lần mở */ }
 
-// ------------------------------------------------------------------ tiện ích
-function h(tag, props = {}, ...children) {
-    const el = document.createElement(tag);
-    for (const [k, v] of Object.entries(props)) {
-        if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-        else if (k in el && k !== 'list') el[k] = v;
-        else el.setAttribute(k, v);
-    }
-    el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
-    return el;
-}
+const PAGES = {
+    home: ['Tổng quan', 'home', (m) => showHome(m)],
+    accounts: ['Tài khoản', 'users', (m) => showAccounts(m)], devices: ['Máy khách', 'device', (m) => showDevices(m)], plans: ['Gói', 'plan', (m) => showPlans(m)],
+    app: ['Cài đặt app', 'sliders', (m, tab) => showAppSettings(m, tab)],
+    products: ['Sản phẩm', 'box', (m) => showProducts(m)], batches: ['Đợt nội dung', 'layers', (m) => showBatches(m)],
+    settings: ['Hệ thống', 'server', (m, tab) => showSettings(m, tab)],
+};
+const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'devices', 'plans']], ['Phần mềm', ['app', 'settings']], ['Kho hàng', ['products', 'batches']]];
 
-let toastTimer;
-const toastBox = document.getElementById('toast');
-/** Đưa thông báo lên trên cả cửa sổ đang mở. */
-function raiseToast() {
-    toastBox.hidePopover();
-    toastBox.showPopover();
+// ------------------------------------------------------------------ đăng nhập
+function brand() {
+    return h('div', { className: 'brand' }, h('img', { src: 'assets/logo.png', alt: '', width: 40, height: 40 }), h('div', {}, h('strong', {}, 'App Shoppe'), h('span', {}, 'Trang quản trị')));
 }
-function toast(text) {
-    toastBox.textContent = text;
-    raiseToast();
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastBox.hidePopover(), 4000);
-}
-
-/** Cửa sổ có phần khác đang sửa dở thì hỏi trước khi làm việc khiến cửa sổ nạp lại. */
-function mayLeave(el) {
-    const own = el.closest('section, form');
-    const dirty = [...(el.closest('dialog')?.querySelectorAll('[data-dirty]') ?? [])].some((x) => x !== own);
-    return !dirty || confirm('Phần khác trong cửa sổ này có thay đổi chưa lưu. Bỏ các thay đổi đó?');
-}
-
-function setToken(value) {
-    token = value;
-    try { value ? sessionStorage.setItem(KEY, value) : sessionStorage.removeItem(KEY); } catch { /* bỏ qua */ }
-}
-
-async function api(method, path, body) {
-    // Nhiều hosting chặn PUT, PATCH, DELETE nên luôn gửi POST kèm header cho biết thao tác thật
-    const real = method === 'GET' ? 'GET' : 'POST';
-    const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` };
-    if (real !== method) headers['X-HTTP-Method-Override'] = method;
-    if (body) headers['Content-Type'] = 'application/json';
-    let res;
-    try {
-        res = await fetch(`v1/admin${path}`, { method: real, headers, body: body ? JSON.stringify(body) : undefined });
-    } catch {
-        throw new Error('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
-    }
-    if (res.status === 204) return {};
-    const data = await res.json().catch(() => null);
-    if (!res.ok) {
-        if (res.status === 401 && token) { setToken(''); document.querySelectorAll('dialog').forEach((d) => d.close()); showLogin(); }
-        throw new Error(data?.error?.message || `Máy chủ báo lỗi ${res.status}. Thử lại sau ít phút.`);
-    }
-    if (!data) throw new Error('Máy chủ trả dữ liệu không đúng định dạng.');
-    return data;
-}
-
-/** Nút bấm gọi việc bất đồng bộ: khóa nút khi đang chạy, lỗi thì báo. */
-function button(text, run, cls = '') {
-    return h('button', { type: 'button', className: cls, onclick: async (e) => {
-        const b = e.currentTarget;
-        if (!mayLeave(b)) return;
-        b.disabled = true;
-        try { await run(); } catch (err) { toast(err.message); } finally { b.disabled = false; }
-    } }, text);
-}
-
-function field(label, name, value = '', opts = {}) {
-    const { hint, type = 'text', options, ...rest } = opts;
-    let input;
-    if (options) {
-        input = h('select', { name, ...rest }, options.map(([v, t]) => h('option', { value: v }, t)));
-        input.value = value ?? '';
-    } else if (type === 'textarea') {
-        input = h('textarea', { name, value: value ?? '', ...rest });
-    } else {
-        input = h('input', { name, type, value: value ?? '', ...rest });
-    }
-    return h('label', {}, label, input, hint && h('small', {}, hint));
-}
-
-/** Form có chỗ báo lỗi; submit nhận object các ô, ô trống thành null. */
-function form(children, submitText, submit, extra = []) {
-    const error = h('p', { className: 'notice error', role: 'alert', hidden: true });
-    const save = h('button', { className: 'primary' }, submitText);
-    return h('form', { onsubmit: async (e) => {
-        e.preventDefault();
-        if (!mayLeave(save)) return;
-        save.disabled = true;
-        error.hidden = true;
-        const data = {};
-        for (const el of e.target.elements) {
-            if (el.name) data[el.name] = el.type === 'checkbox' ? el.checked : (el.value === '' ? null : el.value);
-        }
-        try { await submit(data); } catch (err) { error.textContent = err.message; error.hidden = false; error.scrollIntoView({ block: 'nearest' }); }
-        save.disabled = false;
-    } }, children, error, h('div', { className: 'bar end' }, extra, save));
-}
-
-const day = (iso) => (iso ? new Date(iso).toLocaleDateString('vi-VN') : '');
-const time = (iso) => (iso ? new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : 'chưa');
-const isoDay = (iso) => (iso ? iso.slice(0, 10) : '');
-const tag = (text, cls = '') => h('span', { className: `tag ${cls}` }, text);
-const planOptions = () => Object.entries(settings.plans).map(([k, p]) => [k, p.name]);
-
-function table(heads, rows, empty) {
-    return h('div', { className: 'table' }, h('table', {},
-        h('thead', {}, h('tr', {}, heads.map((t) => h('th', {}, t)))),
-        h('tbody', {}, rows.length ? rows.map((cells) => h('tr', {}, cells.map((c) => (c instanceof HTMLTableCellElement ? c : h('td', {}, c)))))
-            : h('tr', {}, h('td', { className: 'empty', colSpan: heads.length }, empty)))));
-}
-
-function pager(data, go) {
-    if (data.total_pages <= 1) return null;
-    return h('div', { className: 'bar end' }, `Trang ${data.page} / ${data.total_pages}`,
-        data.page > 1 && button('Trang trước', () => go(data.page - 1)),
-        data.page < data.total_pages && button('Trang sau', () => go(data.page + 1)));
-}
-
-function dialog(title) {
-    const body = h('div');
-    const keep = () => d.querySelector('[data-dirty]') && !confirm('Có thay đổi chưa lưu. Đóng cửa sổ?');
-    const d = h('dialog', { onclose: () => d.remove(), oncancel: (e) => { if (keep()) e.preventDefault(); },
-        oninput: (e) => { (e.target.closest('section, form') ?? body).dataset.dirty = '1'; } },
-    h('button', { type: 'button', className: 'close', onclick: () => { if (!keep()) d.close(); } }, 'Đóng'), h('h1', {}, title), body);
-    document.body.append(d);
-    d.showModal();
-    if (toastBox.matches(':popover-open')) raiseToast();
-    return { body, close: () => d.close() };
-}
-
-// ------------------------------------------------------------------ khung trang
-const PAGES = { accounts: ['Tài khoản', showAccounts], devices: ['Máy khách', (m) => showDevices(m)], app: ['Cài đặt app', (m) => showAppSettings(m)], plans: ['Gói', (m) => showPlans(m)],
-    products: ['Kho sản phẩm', showProducts], batches: ['Đợt nội dung', showBatches], settings: ['Hệ thống', showSettings] };
-
-/** Đánh dấu form ngoài trang (không phải cửa sổ) đang sửa dở, để hỏi trước khi rời đi. */
-const DIRTY = 'main [data-dirty]';
-function track(box) {
-    box.addEventListener('input', () => { box.dataset.dirty = '1'; });
-    return box;
-}
-function leavePage() {
-    const dirty = document.querySelectorAll(DIRTY);
-    if (dirty.length && !confirm('Trang này có thay đổi chưa lưu. Bỏ các thay đổi đó?')) return false;
-    dirty.forEach((el) => delete el.dataset.dirty);
-    return true;
-}
-addEventListener('beforeunload', (e) => { if (document.querySelector(DIRTY)) e.preventDefault(); });
 
 function showLogin() {
-    app.replaceChildren(h('main', { className: 'card narrow' }, h('h1', {}, 'Quản trị App Shoppe'), form([
-        field('Tên đăng nhập', 'username', '', { required: true, autocomplete: 'username', autocapitalize: 'none' }),
-        field('Mật khẩu', 'password', '', { type: 'password', required: true, autocomplete: 'current-password' }),
-    ], 'Đăng nhập', async (data) => {
+    const password = field('Mật khẩu', 'password', '', { type: 'password', required: true, autocomplete: 'current-password' });
+    const input = password.querySelector('input');
+    const peek = h('button', { type: 'button', className: 'icon', ariaLabel: 'Hiện hoặc ẩn mật khẩu', title: 'Hiện hoặc ẩn mật khẩu', onclick: () => { input.type = input.type === 'password' ? 'text' : 'password'; } }, icon('eye'));
+    const wrap = h('div', { className: 'peek' }, peek);
+    input.before(wrap);
+    wrap.prepend(input);
+    const box = form([field('Tên đăng nhập', 'username', '', { required: true, autocomplete: 'username', autocapitalize: 'none' }), password], 'Đăng nhập', async (data) => {
         setToken((await api('POST', '/login', data)).token);
         await start();
-    })));
+    });
+    box.addEventListener('input', () => { delete box.dataset.dirty; });      // đóng trang đăng nhập không cần hỏi lại
+    app.replaceChildren(h('div', { className: 'login' }, h('aside', {}, brand(), h('p', {}, 'Quản lý khách hàng, kho sản phẩm và cài đặt của mọi app đang chạy.')),
+        h('main', {}, h('h1', {}, 'Đăng nhập'), box)));
     app.querySelector('input').focus();
 }
 
-async function open(page) {
-    if (!leavePage()) return;
-    location.hash = page;
-    document.querySelectorAll('nav button').forEach((b) => (b.dataset.page === page ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+// ------------------------------------------------------------------ chuyển trang
+let route = '';
+/** Mở trang; tab của trang nằm trong địa chỉ (#app/dang-theo-nhip) nên nút Quay lại và tải lại trang vẫn đúng chỗ. */
+async function open(page, tab = '') {
+    if (!(await leavePage())) { history.replaceState(null, '', `#${route}`); return; }
+    setRoute(page, tab);
+    app.classList.remove('menu-open');
+    document.title = `${PAGES[page][0]} | App Shoppe`;
+    document.querySelectorAll('aside nav a').forEach((a) => (a.dataset.page === page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
     const main = document.querySelector('main');
-    try { await PAGES[page][1](main); } catch (err) {
-        if (token) main.replaceChildren(h('p', { className: 'notice error' }, err.message), button('Thử lại', () => open(page)));
+    try {
+        await PAGES[page][2](main, tab);
+        main.scrollTop = 0;
+    } catch (err) {
+        if (token) main.replaceChildren(pageHead(PAGES[page][0]), h('p', { className: 'notice error' }, err.message), button('Thử lại', () => open(page, tab)));
     }
 }
+function setRoute(page, tab = '') {
+    route = tab ? `${page}/${tab}` : page;
+    if (location.hash !== `#${route}`) history.pushState(null, '', `#${route}`);
+}
+/** Đổi tab trong trang: cập nhật địa chỉ, không thêm bước cho nút Quay lại. */
+function setTab(page, tab) {
+    route = `${page}/${tab}`;
+    history.replaceState(null, '', `#${route}`);
+}
+const parseRoute = () => {
+    const [page, tab = ''] = decodeURIComponent(location.hash.slice(1)).split('/');
+    return PAGES[page] ? [page, tab] : ['home', ''];
+};
+addEventListener('popstate', () => { if (token && location.hash !== `#${route}`) open(...parseRoute()); });
 
 async function start() {
     settings = await api('GET', '/settings');
-    const nav = h('nav', {}, Object.entries(PAGES).map(([key, [title]]) => {
-        const b = button(title, () => open(key));
-        b.dataset.page = key;
-        return b;
-    }));
-    app.replaceChildren(h('header', {}, h('strong', {}, 'App Shoppe'), nav, button('Đăng xuất', async () => {
-        if (!leavePage()) return;
-        try { await api('POST', '/logout'); } finally { setToken(''); showLogin(); }
-    })), h('main', {}));
-    if (settings.setup_open) {
-        app.querySelector('header').after(h('p', { className: 'notice error banner' },
-            'Trang cài đặt đang mở. Xóa trống dòng SETUP_KEY= trong file .env trên hosting để đóng lại.'));
-    }
-    const page = location.hash.slice(1);
-    await open(PAGES[page] ? page : 'accounts');
+    const item = (key) => h('a', { href: `#${key}`, onclick: (e) => { e.preventDefault(); open(key); } }, icon(PAGES[key][1]), PAGES[key][0]);
+    const nav = h('nav', {}, MENU.map(([title, keys]) => [title && h('h2', {}, title), keys.map((k) => { const a = item(k); a.dataset.page = k; return a; })]));
+    const out = h('button', { type: 'button', className: 'out', onclick: async () => {
+        if (!(await leavePage())) return;
+        try { await api('POST', '/logout'); } catch { /* phiên đã hết: vẫn thoát */ }
+        setToken('');
+        showLogin();
+    } }, icon('logout'), 'Đăng xuất');
+    app.replaceChildren(h('div', { className: 'shell' },
+        h('aside', {}, h('div', { className: 'side-top' }, brand(), h('button', { type: 'button', className: 'icon menu', ariaLabel: 'Mở menu', onclick: () => app.classList.toggle('menu-open') }, icon('menu'))), nav, out),
+        h('div', { className: 'page' }, settings.setup_open && h('p', { className: 'notice error banner' },
+            'Trang cài đặt đang mở cho mọi người. Xóa trống dòng SETUP_KEY= trong file .env trên hosting để đóng lại.'), h('main', {}))));
+    await open(...parseRoute());
+}
+
+// ------------------------------------------------------------------ tổng quan
+async function showHome(main) {
+    const [soon, devices, missing] = await Promise.all([api('GET', '/accounts?status=soon'), api('GET', '/devices'), api('GET', '/products?status=missing')]);
+    const go = (page, filter, status) => () => { Object.assign(filter, { q: '', status }); open(page); };
+    const fact = (n, text, run, cls = '') => h('button', { type: 'button', className: cls, onclick: run }, h('b', {}, n.toLocaleString('vi-VN')), text);
+    const a = soon.counts, d = devices.counts, p = missing.counts;
+    const reload = () => open('home');
+    const left = (iso) => Math.max(0, Math.ceil((new Date(iso) - Date.now()) / 864e5));
+    main.replaceChildren(pageHead('Tổng quan'),
+        h('div', { className: 'facts' },
+            fact(a.active, 'khách đang dùng', go('accounts', accountFilter, '')),
+            fact(a.expired, 'khách đã hết hạn', go('accounts', accountFilter, 'expired'), a.expired ? 'bad' : ''),
+            fact(d.total, 'máy đã đăng nhập', go('devices', deviceFilter, '')),
+            fact(d.waiting + d.unsupported, 'máy chưa nhận cài đặt', go('devices', deviceFilter, d.unsupported > d.waiting ? 'unsupported' : 'waiting'), d.waiting + d.unsupported ? 'warn' : ''),
+            fact(p.ready, 'sản phẩm đăng được', go('products', productFilter, 'ready'))),
+        h('div', { className: 'two' },
+            h('section', {}, h('h2', {}, 'Hết hạn trong 7 ngày tới'), table(['Khách', 'Gói', 'Còn lại', ''], soon.items.slice(0, 8).map((x) => ({ open: () => accountDialog(x.id, reload), cells: [
+                h('td', {}, link(x.username, () => accountDialog(x.id, reload)), sub(x.full_name)), x.plan_name, num(`${left(x.expires_at)} ngày`),
+                h('td', { className: 'act' }, button('Gia hạn', () => accountDialog(x.id, reload, 'gia-han')))] })), 'Không có khách nào sắp hết hạn.')),
+            h('section', {}, h('h2', {}, 'Sản phẩm cần bổ sung'), table(['Sản phẩm', 'Còn thiếu'], missing.items.slice(0, 8).map((x) => ({ open: () => productDialog(x.id, reload), cells: [
+                link(x.name || x.id, () => productDialog(x.id, reload)), x.problems[0]] })), p.total ? 'Mọi sản phẩm đều đăng được.' : 'Kho chưa có sản phẩm nào.'))));
 }
 
 // ------------------------------------------------------------------ tài khoản
@@ -209,251 +117,117 @@ function accountState(a) {
     return tag('Đang dùng', 'ok');
 }
 
-async function showAccounts(main, page = 1) {
-    const data = await api('GET', `/accounts?${new URLSearchParams({ ...accountFilter, page })}`);
-    const reload = () => showAccounts(main, page);
-    main.replaceChildren(h('h1', {}, 'Tài khoản khách'), h('form', { className: 'bar', onsubmit: (e) => { e.preventDefault(); accountFilter.q = e.target.q.value; open('accounts'); } },
-        h('input', { name: 'q', type: 'search', value: accountFilter.q, placeholder: 'Tìm tên đăng nhập, họ tên, ghi chú', ariaLabel: 'Tìm tài khoản' }),
-        (() => {
-            const s = h('select', { ariaLabel: 'Lọc', onchange: (e) => { accountFilter.status = e.target.value; open('accounts'); } },
-                [['', 'Tất cả'], ['soon', 'Hết hạn trong 7 ngày'], ['expired', 'Đã hết hạn'], ['locked', 'Đang khóa']].map(([v, t]) => h('option', { value: v }, t)));
-            s.value = accountFilter.status;
-            return s;
-        })(),
-        h('button', {}, 'Tìm'), button('Thêm tài khoản', () => accountDialog(null, reload), 'primary')),
-    table(['Tên đăng nhập', 'Họ tên', 'Gói', 'Shop', 'Máy', 'Hết hạn', 'Trạng thái'], data.items.map((a) => [
-        h('button', { type: 'button', className: 'link', onclick: () => accountDialog(a.id, reload) }, a.username),
-        h('td', {}, a.full_name, a.note && h('div', { className: 'muted' }, a.note)), a.plan_name,
-        h('td', { className: 'num' }, a.limits.max_shops ?? 'Không giới hạn'), h('td', { className: 'num' }, `${a.devices_count} / ${a.max_devices ?? '∞'}`),
-        h('td', { className: 'num' }, day(a.expires_at) || 'Không có hạn'), accountState(a)]),
-    accountFilter.q || accountFilter.status ? 'Không có tài khoản nào khớp.' : 'Chưa có tài khoản.'), pager(data, (p) => showAccounts(main, p)) || '');
-}
+const showAccounts = (main) => listPage(main, {
+    title: 'Tài khoản', path: '/accounts', filter: accountFilter, search: 'Tìm tên đăng nhập, họ tên, ghi chú',
+    actions: (reload) => button('Thêm tài khoản', () => accountDialog(null, reload), 'primary'),
+    states: [['', 'Tất cả', 'total'], ['soon', 'Hết hạn trong 7 ngày', 'soon'], ['expired', 'Đã hết hạn', 'expired'], ['locked', 'Đang khóa', 'locked']],
+    heads: ['Khách', 'Gói', 'Số shop', 'Số máy', 'Dùng đến', 'Trạng thái'], empty: 'Chưa có tài khoản nào. Bấm Thêm tài khoản để tạo.',
+    row: (a, reload) => ({ open: () => accountDialog(a.id, reload), cells: [
+        h('td', {}, link(a.username, () => accountDialog(a.id, reload)), sub([a.full_name, a.note].filter(Boolean).join(', '))), tag(a.plan_name, a.plan === 'vip' ? 'vip' : ''),
+        num(a.limits.max_shops ?? 'Không giới hạn'), num(a.max_devices ? `${a.devices_count} / ${a.max_devices}` : a.devices_count), num(day(a.expires_at) || 'Không có hạn'), accountState(a)] }),
+});
 
-async function accountDialog(id, reload) {
-    const a = id ? await api('GET', `/accounts/${id}`) : { plan: 'standard', limits: { max_shops: settings.plans.standard.max_shops }, max_devices: settings.plans.standard.max_devices };
-    const dlg = dialog(id ? a.username : 'Thêm tài khoản');
-    const refresh = async () => { dlg.close(); await reload(); await accountDialog(id, reload); };
+async function accountDialog(id, reload, tab = 'thong-tin') {
+    const base = settings.plans.standard;
+    const a = id ? await api('GET', `/accounts/${id}`) : { plan: 'standard', limits: { max_shops: base.max_shops }, max_devices: base.max_devices };
+    const dlg = dialog(id ? a.username : 'Thêm tài khoản', { tall: Boolean(id), note: id && `${a.full_name ? `${a.full_name}, ` : ''}gói ${a.plan_name}, ${a.expires_at ? `dùng đến ${day(a.expires_at)}` : 'không có hạn'}` });
+    const refresh = async () => { dlg.close(); await reload(); await accountDialog(id, reload, view.current); };
+    const planOptions = Object.entries(settings.plans).map(([k, p]) => [k, p.name]);
     const defaultDay = new Date(Date.now() + 30 * 864e5).toLocaleDateString('sv-SE');
-    const grid = h('div', { className: 'grid' },
+    const info = form([h('div', { className: 'grid' },
         field('Tên đăng nhập', 'username', a.username, { required: true, maxLength: 100, autocomplete: 'off', autocapitalize: 'none', hint: 'Chữ không dấu, hoặc email' }),
         field(id ? 'Đặt mật khẩu mới' : 'Mật khẩu', 'password', '', { required: !id, minLength: 6, maxLength: 72, autocomplete: 'off', hint: id ? 'Bỏ trống để giữ mật khẩu cũ' : 'Từ 6 ký tự' }),
         field('Họ tên', 'full_name', a.full_name, { maxLength: 150 }),
-        field('Gói', 'plan', a.plan, { options: planOptions(), onchange: (e) => {
+        field('Gói', 'plan', a.plan, { options: planOptions, onchange: (e) => {
             const p = settings.plans[e.target.value];
-            e.target.form.max_shops.value = p.max_shops ?? '';
-            e.target.form.max_devices.value = p.max_devices ?? '';
+            info.elements.max_shops.value = p.max_shops ?? '';
+            info.elements.max_devices.value = p.max_devices ?? '';
         } }),
-        field('Số shop', 'max_shops', a.limits.max_shops, { type: 'number', min: 1, hint: 'Bỏ trống là không giới hạn' }),
-        field('Số máy', 'max_devices', a.max_devices, { type: 'number', min: 1, hint: 'Bỏ trống là không giới hạn' }),
-        field('Dùng đến hết ngày', 'expires_at', id ? isoDay(a.expires_at) : defaultDay, { type: 'date', hint: 'Bỏ trống là không có hạn' }));
-    dlg.body.append(form([grid, field('Ghi chú', 'note', a.note, { maxLength: 1000, hint: 'Chỉ bạn thấy' })], id ? 'Lưu' : 'Tạo tài khoản', async (data) => {
+        field('Số shop', 'max_shops', a.limits.max_shops, { type: 'number', min: 1, placeholder: 'Không giới hạn' }),
+        field('Số máy', 'max_devices', a.max_devices, { type: 'number', min: 1, placeholder: 'Không giới hạn' }),
+        field('Dùng đến hết ngày', 'expires_at', id ? isoDay(a.expires_at) : defaultDay, { type: 'date', hint: 'Bỏ trống là không có hạn' }),
+        field('Ghi chú', 'note', a.note, { maxLength: 1000, hint: 'Chỉ bạn thấy' }))], id ? 'Lưu thông tin' : 'Tạo tài khoản', async (data) => {
         for (const k of ['max_shops', 'max_devices']) data[k] = data[k] === null ? null : Number(data[k]);
         if (data.password === null) delete data.password;
         if (id && data.expires_at === (isoDay(a.expires_at) || null)) delete data.expires_at;
         await api(id ? 'PATCH' : 'POST', id ? `/accounts/${id}` : '/accounts', data);
         dlg.close();
-        toast(id ? 'Đã lưu' : 'Đã tạo tài khoản');
+        toast(id ? 'Đã lưu thông tin' : 'Đã tạo tài khoản');
         await reload();
-    }));
-    if (!id) return;
+    });
+    if (!id) { dlg.body.append(info); return; }
 
-    if (a.plan !== 'admin') {
-        dlg.body.append(h('section', {}, h('h2', {}, 'Gia hạn'), h('p', { className: 'muted' }, a.expired ? 'Đã hết hạn, tính từ hôm nay.' : 'Cộng thêm vào ngày hết hạn hiện tại.'),
-            h('div', { className: 'bar' }, [1, 3, 6, 12].map((m) => button(`Thêm ${m} tháng`, async () => {
-                const r = await api('POST', `/accounts/${id}/renew`, { months: m });
-                toast(`Đã gia hạn đến ${day(r.expires_at)}`);
-                await refresh();
-            })))));
-    }
-    dlg.body.append(h('section', {}, h('h2', {}, 'Cài đặt app'), h('p', { className: 'muted' }, 'Khách này dùng cài đặt chung và cài đặt của gói, trừ các mục bạn đặt riêng.'),
-        button('Cài đặt app riêng', async () => {
-            if (!leavePage()) return;
+    const renew = h('div', {}, h('p', {}, a.expired ? `Đã hết hạn ngày ${day(a.expires_at)}. Gia hạn tính từ hôm nay.` : a.expires_at ? `Đang dùng đến ${day(a.expires_at)}. Gia hạn cộng thêm vào ngày này.` : 'Đang không có hạn. Gia hạn sẽ đặt hạn tính từ hôm nay.'),
+        h('div', { className: 'choices' }, [1, 3, 6, 12].map((m) => button(`Thêm ${m} tháng`, async () => {
+            const r = await api('POST', `/accounts/${id}/renew`, { months: m });
+            toast(`Đã gia hạn đến ${day(r.expires_at)}`);
+            await refresh();
+        }))));
+    const devices = h('div', {}, table(['Máy', 'Bản app', 'Dùng gần nhất', ''], a.devices.map((d) => [
+        h('td', {}, h('code', {}, d.code), sub(d.name)), d.app_version, num(time(d.last_seen)), h('td', { className: 'act' }, button('Xóa máy', async () => {
+            if (!(await ask(`Xóa máy ${d.code}?`, 'Máy này phải đăng nhập lại mới dùng tiếp được.', 'Xóa máy', true))) return;
+            await api('DELETE', `/accounts/${id}/devices/${d.id}`);
+            toast('Đã xóa máy');
+            await refresh();
+        }, 'danger'))]), 'Chưa đăng nhập máy nào.'));
+    const row = (title, text, ...actions) => h('div', { className: 'option' }, h('div', {}, h('strong', {}, title), h('p', { className: 'muted' }, text)), actions);
+    const manage = h('div', {},
+        row('Cài đặt app riêng', 'Khách này dùng cài đặt chung và cài đặt của gói, trừ các mục bạn đặt riêng.', button('Mở cài đặt riêng', async () => {
             dlg.close();
             settingScope = `account:${id}`;
             await open('app');
         })),
-    h('section', {}, h('h2', {}, 'Máy đang dùng'), table(['Mã máy', 'Tên máy', 'Bản app', 'Dùng gần nhất', ''], a.devices.map((d) => [
-        h('code', {}, d.code), d.name, d.app_version, time(d.last_seen), button('Xóa máy', async () => {
-            if (!confirm(`Xóa máy ${d.code}? Máy này phải đăng nhập lại.`)) return;
-            await api('DELETE', `/accounts/${id}/devices/${d.id}`);
-            toast('Đã xóa máy');
+        a.locked ? row('Mở khóa', 'Khách đăng nhập và dùng lại được ngay.', button('Mở khóa tài khoản', async () => {
+            await api('PATCH', `/accounts/${id}`, { locked: false });
+            toast('Đã mở khóa tài khoản');
             await refresh();
-        }, 'danger')]), 'Chưa đăng nhập máy nào.')),
-    h('section', {}, h('h2', {}, 'Khóa hoặc xóa'), h('div', { className: 'bar' },
-        button(a.locked ? 'Mở khóa' : 'Khóa tài khoản', async () => {
-            await api('PATCH', `/accounts/${id}`, { locked: !a.locked });
-            toast(a.locked ? 'Đã mở khóa' : 'Đã khóa, app của khách dừng trong vòng 30 phút');
+        })) : row('Khóa', 'App của khách dừng trong vòng 30 phút. Dữ liệu được giữ nguyên.', button('Khóa tài khoản', async () => {
+            await api('PATCH', `/accounts/${id}`, { locked: true });
+            toast('Đã khóa tài khoản');
             await refresh();
-        }),
-        button('Xóa tài khoản', async () => {
-            if (!confirm(`Xóa hẳn tài khoản ${a.username}? Không lấy lại được.`)) return;
+        })),
+        row('Xóa hẳn', 'Mất tài khoản, danh sách máy và cài đặt riêng. Không lấy lại được.', button('Xóa tài khoản', async () => {
+            if (!(await ask(`Xóa tài khoản ${a.username}?`, 'Không lấy lại được. Muốn tạm ngừng thì dùng Khóa tài khoản.', 'Xóa tài khoản', true))) return;
             await api('DELETE', `/accounts/${id}`);
             dlg.close();
             toast('Đã xóa tài khoản');
             await reload();
-        }, 'danger'))));
+        }, 'danger')));
+    const view = dlg.tabs([{ key: 'thong-tin', label: 'Thông tin', panel: info }, a.plan !== 'admin' && { key: 'gia-han', label: 'Gia hạn', panel: renew },
+        { key: 'may', label: 'Máy đang dùng', count: a.devices.length, panel: devices }, { key: 'quan-ly', label: 'Quản lý', panel: manage }], tab);
 }
 
-// ------------------------------------------------------------------ sản phẩm
-let productQuery = '';
-
-async function showProducts(main, page = 1) {
-    const data = await api('GET', `/products?${new URLSearchParams({ q: productQuery, page })}`);
-    const reload = () => showProducts(main, page);
-    main.replaceChildren(h('h1', {}, 'Kho sản phẩm'), h('form', { className: 'bar', onsubmit: (e) => { e.preventDefault(); productQuery = e.target.q.value; open('products'); } },
-        h('input', { name: 'q', type: 'search', value: productQuery, placeholder: 'Tìm mã, tên, SKU', ariaLabel: 'Tìm sản phẩm' }), h('button', {}, 'Tìm'),
-        button('Thêm sản phẩm', () => productDialog(null, reload), 'primary')),
-    table(['Sản phẩm', 'Đợt đang dùng', 'Bộ tên', 'Ảnh đại diện', 'Ảnh', 'Video', 'Trạng thái'], data.items.map((p) => [
-        h('td', {}, h('button', { type: 'button', className: 'link', onclick: () => productDialog(p.id, reload) }, p.name || p.id), h('div', { className: 'muted' }, p.id)),
-        p.batch?.name || '', h('td', { className: 'num' }, p.contents_count), ...['covers', 'images', 'videos'].map((k) => h('td', { className: 'num' }, p.media_counts[k])),
-        h('td', {}, !p.active ? tag('Đang ẩn') : p.problems.length ? [tag('Cần bổ sung', 'warn'), h('div', { className: 'muted' }, p.problems[0])] : tag('Đăng được', 'ok'))]),
-    productQuery ? 'Không có sản phẩm nào khớp.' : 'Chưa có sản phẩm.'), pager(data, (p) => showProducts(main, p)) || '');
-}
-
-async function productDialog(id, reload) {
-    const [p, { items: batches }] = await Promise.all([id ? api('GET', `/products/${id}`) : { active: true, problems: [], brand: 'Trà Mộc Tâm' }, api('GET', '/batches')]);
-    const dlg = dialog(id ? (p.name || id) : 'Thêm sản phẩm');
-    const refresh = async (newId = id) => { dlg.close(); await reload(); await productDialog(newId, reload); };
-    if (id && p.problems.length) dlg.body.append(h('div', { className: 'notice' }, h('ul', {}, p.problems.map((t) => h('li', {}, t)))));
-
-    const text = (label, name, opts) => field(label, name, p[name], opts);
-    dlg.body.append(h('h2', {}, 'Thông tin'), form([h('div', { className: 'grid' },
-        !id && field('Mã sản phẩm', 'id', '', { required: true, maxLength: 100, pattern: '[A-Za-z0-9._\\-]+', hint: 'Ví dụ tra-hoa-cuc. Không đổi được về sau' }),
-        field('Dòng sản phẩm', 'product_line', p.product_line, { options: [['', 'App tự đoán'], ...settings.product_lines.map((l) => [l, l])] }),
-        text('Trọng lượng', 'weight', { required: true, hint: 'Ví dụ 100 g hoặc 0,5 kg' }),
-        text('Kích thước hộp (cm)', 'size', { hint: 'Rộng x dài x cao, ví dụ 10 x 15 x 5' }),
-        text('Giá (đồng)', 'price', { type: 'number', min: 0 }), text('Kho hàng', 'stock', { type: 'number', min: 0 }),
-        text('SKU', 'sku'), text('Quy cách', 'pack_spec', { hint: 'Ví dụ 30 gói x 3 gam' }), text('Thương hiệu', 'brand', { maxLength: 80 }),
-        text('Xuất xứ', 'origin', { maxLength: 80 }), text('Hạn sử dụng', 'shelf_life', { hint: 'Ví dụ 12 tháng' }),
-        text('Tổ chức sản xuất', 'maker_name', { maxLength: 80 }), text('Địa chỉ sản xuất', 'maker_address', { maxLength: 80 }),
-        id && field('Đợt đang dùng', 'batch_id', p.batch_id, { options: [['', 'Chưa chọn'], ...batches.map((b) => [b.id, b.name])] })),
-    text('Thành phần', 'ingredients', { type: 'textarea' }),
-    text('Ngành hàng trên Shopee', 'category', { hint: 'Ví dụ Thực phẩm và đồ uống > Đồ uống > Trà. Bỏ trống thì app tự nhớ sau lần đăng đầu' }),
-    field('Thư mục Google Drive', 'drive_folder', p.drive_folder_id && `https://drive.google.com/drive/folders/${p.drive_folder_id}`, { hint: 'Bên trong có 3 thư mục con: anh-dai-dien, anh-san-pham, video' }),
-    h('label', { className: 'check' }, h('input', { type: 'checkbox', name: 'active', checked: p.active }), 'Gửi sản phẩm này cho khách')],
-    id ? 'Lưu thông tin' : 'Tạo sản phẩm', async (data) => {
-        for (const k of ['price', 'stock']) data[k] = data[k] === null ? null : Number(data[k]);
-        const saved = await api(id ? 'PATCH' : 'POST', id ? `/products/${id}` : '/products', data);
-        toast('Đã lưu');
-        await refresh(saved.id);
-    }, id ? [button('Xóa sản phẩm', async () => {
-        if (!confirm(`Xóa hẳn sản phẩm ${id} cùng nội dung và danh sách ảnh? Muốn tạm ngừng thì bỏ tích "Gửi sản phẩm này cho khách".`)) return;
-        await api('DELETE', `/products/${id}`);
-        dlg.close();
-        toast('Đã xóa sản phẩm');
-        await reload();
-    }, 'danger')] : []));
-    if (!id) return;
-    dlg.body.append(contentSection(p, batches, refresh), mediaSection(p, refresh));
-}
-
-function contentSection(p, batches, refresh) {
-    const box = h('section', {}, h('h2', {}, 'Tên và mô tả theo đợt'));
-    if (!batches.length) {
-        box.append(h('p', { className: 'muted' }, 'Chưa có đợt nội dung nào. Vào mục Đợt nội dung để tạo trước.'));
-        return box;
-    }
-    const list = h('div');
-    const row = (c = {}) => {
-        const item = h('div', { className: 'content' }, h('div', { className: 'bar' }, h('strong'), h('button', { type: 'button', className: 'danger', onclick: () => { item.remove(); number(); box.dataset.dirty = '1'; } }, 'Bỏ bộ này')),
-            field('Tên sản phẩm', '', c.name, { className: 'c-name', hint: 'Tối đa 120 ký tự' }), field('Mô tả', '', c.description, { type: 'textarea', className: 'c-desc' }));
-        return item;
-    };
-    const number = () => list.querySelectorAll('strong').forEach((s, i) => { s.textContent = `Bộ ${i + 1}${i ? '' : ' (gói Thường dùng bộ này)'}`; });
-    let shown;
-    const load = (batch) => { shown = batch; const rows = p.contents[batch] || [{}]; list.replaceChildren(...rows.map(row)); number(); };
-    const pick = field('Đợt', '', p.batch_id || batches[0].id, { options: batches.map((b) => [b.id, b.name + (b.id === p.batch_id ? ' (đang dùng)' : '')]), onchange: (e) => {
-        if (box.dataset.dirty && !confirm('Nội dung đang sửa chưa lưu. Chuyển đợt và bỏ các thay đổi?')) { e.target.value = shown; return; }
-        delete box.dataset.dirty;
-        load(e.target.value);
-    }, oninput: (e) => e.stopPropagation() });
-    const select = pick.querySelector('select');
-    load(select.value);
-    box.append(pick, list, h('div', { className: 'bar end' }, h('button', { type: 'button', onclick: () => { list.append(row()); number(); } }, 'Thêm bộ tên'), button('Lưu tên và mô tả', async () => {
-        const contents = [...list.children].map((el) => ({ name: el.querySelector('.c-name').value.trim(), description: el.querySelector('.c-desc').value.trim() }))
-            .filter((c) => c.name || c.description);
-        await api('PUT', `/products/${p.id}/contents/${select.value}`, { contents });
-        toast('Đã lưu tên và mô tả');
-        await refresh();
-    }, 'primary')));
-    return box;
-}
-
-function mediaSection(p, refresh) {
-    const manual = (k) => p.media[k].filter((m) => m.source === 'manual').map((m) => m.url).join('\n');
-    const areas = Object.fromEntries([['covers', 'Link ảnh đại diện'], ['images', 'Link ảnh sản phẩm'], ['videos', 'Link video MP4']]
-        .map(([k, label]) => [k, field(label, '', manual(k), { type: 'textarea', hint: 'Mỗi dòng một link https' })]));
-    const c = p.media_counts;
-    return h('section', {}, h('h2', {}, 'Ảnh và video'),
-        h('p', {}, `Đang có ${c.covers} ảnh đại diện, ${c.images} ảnh sản phẩm, ${c.videos} video.`),
-        p.drive_folder_id ? h('div', { className: 'bar' }, button('Đọc lại từ Google Drive', async () => {
-            let r;
-            try { r = await api('POST', `/products/${p.id}/drive`); } catch (err) { await refresh(); throw err; }
-            toast(r.skipped.length ? `Đã đọc, bỏ qua ${r.skipped.length} file: ${r.skipped.slice(0, 3).join('; ')}` : 'Đã đọc xong thư mục');
-            await refresh();
-        }, 'primary'), h('span', { className: 'muted' }, `Lần gần nhất: ${time(p.drive_synced_at)}`))
-            : h('p', { className: 'muted' }, 'Điền thư mục Google Drive ở phần Thông tin để lấy tự động, hoặc dán link từng file dưới đây.'),
-        h('details', { open: !p.drive_folder_id }, h('summary', {}, 'Dán link từng file'), h('br'), Object.values(areas), h('div', { className: 'bar end' }, button('Lưu link', async () => {
-            const body = Object.fromEntries(Object.entries(areas).map(([k, el]) => [k, el.querySelector('textarea').value.split('\n').map((s) => s.trim()).filter(Boolean)]));
-            await api('PUT', `/products/${p.id}/media`, body);
-            toast('Đã lưu link');
-            await refresh();
-        }))));
-}
-
-// ------------------------------------------------------------------ đợt nội dung
-async function showBatches(main) {
-    const { items } = await api('GET', '/batches');
-    const reload = () => showBatches(main);
-    main.replaceChildren(h('h1', {}, 'Đợt nội dung'),
-        h('p', { className: 'muted' }, 'Mỗi đợt là một lượt tên và mô tả mới. Viết nội dung cho đợt mới trong từng sản phẩm, xong bấm Dùng đợt này. Khách bấm Đồng bộ kho là có nội dung mới.'),
-        h('div', { className: 'bar' }, button('Thêm đợt', () => batchDialog(null, reload), 'primary')),
-        table(['Tên đợt', 'Mã', 'Đã viết', 'Đang dùng', ''], items.map((b) => [
-            h('button', { type: 'button', className: 'link', onclick: () => batchDialog(b, reload) }, b.name), b.id,
-            h('td', { className: 'num' }, `${b.products_written} sản phẩm`), h('td', { className: 'num' }, `${b.products_using} sản phẩm`),
-            h('td', {}, h('div', { className: 'bar' }, b.products_written > 0 && button('Dùng đợt này', async () => {
-                if (!confirm(`Chuyển ${b.products_written} sản phẩm đã viết nội dung sang "${b.name}"?`)) return;
-                const r = await api('POST', `/batches/${encodeURIComponent(b.id)}/activate`);
-                toast(`Đã chuyển ${r.products} sản phẩm`);
-                await reload();
-            }), button('Xóa', async () => {
-                if (!confirm(`Xóa "${b.name}" cùng nội dung đã viết cho đợt này?`)) return;
-                await api('DELETE', `/batches/${encodeURIComponent(b.id)}`);
-                toast('Đã xóa đợt');
-                await reload();
-            }, 'danger')))]), 'Chưa có đợt nào. Tạo đợt đầu tiên rồi mới thêm được tên, mô tả cho sản phẩm.'));
-}
-
-function batchDialog(b, reload) {
-    const dlg = dialog(b ? 'Sửa tên đợt' : 'Thêm đợt');
-    dlg.body.append(form([!b && field('Mã đợt', 'id', new Date().toLocaleDateString('sv-SE').slice(0, 7), { required: true, maxLength: 50, pattern: '[A-Za-z0-9._\\-]+', hint: 'Ví dụ 2026-12. Không đổi được về sau' }),
-        field('Tên đợt', 'name', b?.name, { required: true, maxLength: 150, hint: 'Khách thấy tên này trong app, ví dụ Đợt tháng 12/2026' })], 'Lưu', async (data) => {
-        await api(b ? 'PATCH' : 'POST', b ? `/batches/${encodeURIComponent(b.id)}` : '/batches', data);
-        dlg.close();
-        toast('Đã lưu');
-        await reload();
-    }));
-}
-
-// ------------------------------------------------------------------ cài đặt
-async function showSettings(main) {
+// ------------------------------------------------------------------ hệ thống
+async function showSettings(main, tab) {
     settings = await api('GET', '/settings');
     const s = settings;
-    main.replaceChildren(h('h1', {}, 'Hệ thống'), h('div', { className: 'card' }, form([
-        field('Liên hệ', 'contact', s.contact, { maxLength: 200, hint: 'Hiện trong app và trong câu báo khi tài khoản hết hạn hoặc bị khóa, ví dụ "Zalo 09xx"' }),
-        h('h2', {}, 'Bản mới của phần mềm'),
-        h('div', { className: 'grid' }, field('Số phiên bản', 'app_version', s.app_version, { hint: 'Ví dụ 0.19.0' }),
-            field('Bắt buộc từ phiên bản', 'min_version', s.min_version, { hint: 'App cũ hơn số này phải cài bản mới mới dùng tiếp. Bỏ trống là không bắt buộc' })),
-        field('Link tải file zip', 'app_url', s.app_url, { type: 'url', hint: 'Link https khách tải được' }),
-        field('Mã SHA256 của file zip', 'app_sha256', s.app_sha256, { maxLength: 64, hint: 'Lấy trên Windows: certutil -hashfile AppShoppe-windows.zip SHA256' }),
-        field('Nội dung thay đổi', 'app_notes', s.app_notes, { type: 'textarea', hint: 'Mỗi dòng một ý' }),
-    ], 'Lưu', async (data) => {
-        settings = await api('PUT', '/settings', data);
-        toast('Đã lưu');
-    }), h('section', {}, h('h2', {}, 'Google Drive'), h('p', {}, s.google_api_key_set ? tag('Đã có khóa Google', 'ok') : tag('Chưa có khóa Google', 'warn')),
-        !s.google_api_key_set && h('p', { className: 'muted' }, 'Điền GOOGLE_API_KEY trong file .env để máy chủ đọc được thư mục Google Drive. Chưa có khóa thì dán link từng file.'))));
+    const part = (children, text, done) => {
+        const box = form(children, text, async (data) => {
+            settings = await api('PUT', '/settings', data);
+            delete box.dataset.dirty;
+            toast(done);
+        });
+        return box;
+    };
+    const contact = part([h('div', { className: 'narrow-form' }, field('Cách liên hệ với bạn', 'contact', s.contact, { maxLength: 200, placeholder: 'Zalo 09xx xxx xxx', hint: 'Hiện ở trang đăng nhập của app và trong câu báo khi tài khoản hết hạn hoặc bị khóa' }))], 'Lưu liên hệ', 'Đã lưu liên hệ');
+    const release = part([h('div', { className: 'grid' }, field('Số phiên bản mới', 'app_version', s.app_version, { placeholder: '0.19.0' }),
+        field('Bắt buộc từ phiên bản', 'min_version', s.min_version, { placeholder: 'Không bắt buộc', hint: 'App cũ hơn số này phải cài bản mới mới dùng tiếp' })),
+    field('Link tải file zip', 'app_url', s.app_url, { type: 'url', placeholder: 'https://', hint: 'Khách mở được mà không cần đăng nhập' }),
+    field('Mã SHA256 của file zip', 'app_sha256', s.app_sha256, { maxLength: 64, className: 'code', hint: 'Lấy trên Windows: certutil -hashfile AppShoppe-windows.zip SHA256' }),
+    field('Nội dung thay đổi', 'app_notes', s.app_notes, { type: 'textarea', hint: 'Mỗi dòng một ý, khách đọc trước khi cập nhật' })], 'Phát hành', 'Đã lưu bản phát hành');
+    const drive = h('div', {}, h('p', {}, s.google_api_key_set ? tag('Đã có khóa Google', 'ok') : tag('Chưa có khóa Google', 'warn')),
+        h('p', { className: 'muted' }, s.google_api_key_set ? 'Máy chủ đọc được ảnh, video từ thư mục Google Drive của từng sản phẩm.'
+            : 'Điền GOOGLE_API_KEY trong file .env trên hosting để máy chủ đọc được thư mục Google Drive. Chưa có khóa thì dán link từng file trong sản phẩm.'));
+    const card = h('div', { className: 'card' }, contact, release, drive);
+    const view = tabs([{ key: 'lien-he', label: 'Liên hệ', panel: contact }, { key: 'phat-hanh', label: 'Bản phát hành', panel: release }, { key: 'google-drive', label: 'Google Drive', panel: drive }],
+        tab, (key) => setTab('settings', key));
+    main.replaceChildren(pageHead('Hệ thống'), view.bar, card);
 }
 
 // ------------------------------------------------------------------ chạy
-if (token) start().catch((err) => { if (token) app.replaceChildren(h('main', { className: 'card narrow' }, h('p', { className: 'notice error' }, err.message), button('Thử lại', () => location.reload()))); });
-else showLogin();
+addEventListener('DOMContentLoaded', () => {
+    if (!token) { showLogin(); return; }
+    start().catch((err) => {
+        if (token) app.replaceChildren(h('main', { className: 'card narrow' }, h('p', { className: 'notice error' }, err.message), button('Thử lại', () => location.reload())));
+    });
+});

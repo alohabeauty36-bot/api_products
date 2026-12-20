@@ -51,9 +51,9 @@ Vào `/quan-tri`, mục **Cài đặt app**. Cần app từ bản 0.19.0. Thay �
 | Đặt sẵn, khách đổi được | App đổi theo mỗi khi bạn đổi giá trị, sau đó khách vẫn chỉnh lại được |
 | Bắt buộc | App luôn dùng giá trị này, ô trong app bị khóa. Lượt đăng đã xếp lịch cũng theo |
 
-Ô **Áp dụng cho** có ba tầng, tầng sau đè tầng trước: **Mọi khách**, từng **gói**, từng **tài khoản** (mở từ cửa sổ tài khoản, nút **Cài đặt app riêng**). Chuyển một mục từ Bắt buộc về Khách tự chọn thì máy khách giữ giá trị đang có và đổi được từ đó.
+Ô **Áp dụng cho** có ba tầng, tầng sau đè tầng trước: **Mọi khách**, từng **gói**, từng **tài khoản** (mở khách đó trong Tài khoản, tab **Quản lý**). Chuyển một mục từ Bắt buộc về Khách tự chọn thì máy khách giữ giá trị đang có và đổi được từ đó.
 
-- **Nâng cao: khi Shopee đổi giao diện**: sửa tên nút, vị trí ô trong form đăng cho mọi app mà không phải ra bản mới.
+- Tab **Form Shopee**: khi Shopee đổi giao diện, sửa tên nút, vị trí ô trong form đăng cho mọi app mà không phải ra bản mới.
 - **Máy khách**: mọi máy đang dùng app, bản app, đã nhận cài đặt mới chưa.
 - **Gói**: tên gói, số ảnh, video, nhiều tên, số giờ dùng tạm khi mất mạng. Số shop, số máy ở đây là mức điền sẵn cho tài khoản mới.
 - **Hệ thống**: câu liên hệ hiện trong app, bản mới của app, bắt buộc lên bản.
@@ -63,11 +63,11 @@ Bot token, Chat ID, proxy và shop của khách nằm trên máy khách, trang q
 ## Đưa sản phẩm lên kho
 
 1. **Đợt nội dung → Thêm đợt**, ví dụ mã `2026-12`.
-2. **Kho sản phẩm → Thêm sản phẩm**. Mã sản phẩm không đổi được về sau.
-3. Viết các bộ tên và mô tả cho đợt. Gói Thường nhận bộ 1, gói VIP nhận tất cả.
-4. Thêm ảnh, video: lấy từ thư mục Google Drive hoặc dán link từng file.
+2. **Sản phẩm → Thêm sản phẩm**. Mã sản phẩm không đổi được về sau.
+3. Tab **Tên và mô tả**: viết các bộ tên và mô tả cho đợt. Gói Thường nhận bộ 1, gói VIP nhận tất cả.
+4. Tab **Ảnh và video**: lấy từ thư mục Google Drive hoặc dán link từng file.
 
-Cột **Trạng thái** ghi **Đăng được** là đủ. Sản phẩm chưa có tên trong đợt đang dùng thì không gửi cho khách.
+Cột **Trạng thái** ghi **Đăng được** là đủ; tab lọc **Cần bổ sung** gom các sản phẩm còn thiếu. Sản phẩm chưa có tên trong đợt đang dùng thì không gửi cho khách.
 
 Mọi khách thấy cùng một kho.
 
@@ -77,7 +77,7 @@ Mỗi sản phẩm một thư mục, bên trong có `anh-dai-dien`, `anh-san-pha
 
 Tạo khóa một lần: vào [Google Cloud Console](https://console.cloud.google.com), tạo dự án, bật **Google Drive API**, vào **Credentials → Create credentials → API key**, giới hạn khóa chỉ dùng cho Google Drive API. Chép khóa vào `GOOGLE_API_KEY` trong `.env`.
 
-Bấm **Đọc lại từ Google Drive** trong sản phẩm khi thêm, bớt ảnh. Muốn tự cập nhật mỗi giờ thì đặt Cron Job:
+Bấm **Đọc lại thư mục** ở tab **Ảnh và video** khi thêm, bớt ảnh. Muốn tự cập nhật mỗi giờ thì đặt Cron Job:
 
 ```
 0 * * * * cd ~/api && php artisan kho:dong-bo >/dev/null 2>&1
@@ -92,14 +92,14 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | API (dưới `/v1/admin`) | Việc |
 |---|---|
 | `POST /login`, `POST /logout` | Đăng nhập, đăng xuất |
-| `GET /accounts?q=&status=&page=` | Danh sách; `status`: `soon`, `expired`, `locked` |
+| `GET /accounts?q=&status=&page=` | Danh sách, kèm `counts`; `status`: `soon`, `expired`, `locked` |
 | `POST /accounts` | Tạo: `username`, `password`, `plan`, `full_name`, `max_shops`, `max_devices`, `expires_at`, `note` |
 | `GET`, `PATCH`, `DELETE /accounts/{id}` | Xem (kèm danh sách máy), sửa, xóa. Khóa: `{"locked": true}` |
 | `POST /accounts/{id}/renew` | Gia hạn: `{"months": 3}` |
 | `DELETE /accounts/{id}/devices/{máy}` | Xóa máy cũ |
 | `GET`, `POST /batches`, `PATCH`, `DELETE /batches/{id}` | Đợt nội dung |
 | `POST /batches/{id}/activate` | Chuyển mọi sản phẩm đã viết nội dung sang đợt này |
-| `GET`, `POST /products`, `GET`, `PATCH`, `DELETE /products/{id}` | Sản phẩm |
+| `GET`, `POST /products`, `GET`, `PATCH`, `DELETE /products/{id}` | Sản phẩm; lọc danh sách bằng `status`: `ready`, `missing`, `hidden` |
 | `PUT /products/{id}/contents/{đợt}` | Thay các bộ tên, mô tả: `{"contents": [{"name", "description"}]}` |
 | `PUT /products/{id}/media` | Thay link dán tay: `{"covers": [], "images": [], "videos": []}` |
 | `POST /products/{id}/drive` | Đọc lại thư mục Google Drive |

@@ -46,7 +46,6 @@ class DeviceController
         $page = min($pages, max(1, $request->integer('page', 1)));
 
         return response()->json(['page' => $page, 'total_pages' => $pages, 'total' => $found->count(), 'counts' => $counts,
-            'config_app_version' => config('shoppe.config_app_version'),
             'items' => $found->forPage($page, self::PER_PAGE)->values()]);
     }
 }
