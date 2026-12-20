@@ -35,7 +35,7 @@ Xong thì vào `/quan-tri` để tạo tài khoản và sản phẩm.
 | Trang trắng hoặc lỗi 500 | Kiểm tra phiên bản PHP, quyền ghi của `storage` và `bootstrap/cache` (755). Chi tiết nằm trong `storage/logs` |
 | Mở `/` được nhưng `/v1/me` báo 404 của hosting | Hosting chưa bật `mod_rewrite` hoặc không đọc `.htaccess`. Nhờ hosting bật |
 | App luôn báo phiên hết hiệu lực ngay sau khi đăng nhập | Hosting bỏ header `Authorization`. Kiểm tra file `public/.htaccess` còn đủ |
-| Quên mật khẩu quản trị | Điền lại `SETUP_KEY`, mở `/cai-dat`, gõ đúng tên cũ với mật khẩu mới, rồi xóa trống `SETUP_KEY` |
+| Quên mật khẩu quản trị | Điền lại `SETUP_KEY`, mở `/cai-dat`, gõ đúng tên cũ với mật khẩu mới, rồi xóa trống `SETUP_KEY`. Có dòng lệnh thì chạy `php artisan quan-tri:tao` |
 
 ### Lên bản mới
 
@@ -96,6 +96,7 @@ Giới hạn của từng gói nằm trong `config/shoppe.php`.
 composer install
 cp .env.example .env            # điền MySQL
 php artisan migrate
+php artisan quan-tri:tao        # tạo tài khoản quản trị, hoặc đặt lại mật khẩu
 php artisan serve               # http://127.0.0.1:8000/v1
 vendor/bin/phpunit              # cần database trống tên shoppe_test
 ```

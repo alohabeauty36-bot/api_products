@@ -44,4 +44,25 @@ class SetupTest extends TestCase
     {
         $this->get('/quan-tri')->assertOk()->assertHeader('Content-Security-Policy');
     }
+
+    public function test_lenh_tao_quan_tri(): void
+    {
+        $ask = 'Mật khẩu, từ 10 ký tự (gõ sẽ không hiện chữ)';
+        $this->artisan('quan-tri:tao')->expectsQuestion('Tên đăng nhập', ' Chu@Shop.vn ')
+            ->expectsQuestion($ask, 'matkhau-dai')->expectsQuestion('Gõ lại mật khẩu', 'matkhau-dai')->assertSuccessful();
+        $admin = Account::query()->sole();
+        $this->assertTrue($admin->isAdmin() && $admin->username === 'chu@shop.vn' && $admin->max_shops === null);
+        $this->postJson('/v1/admin/login', ['username' => 'chu@shop.vn', 'password' => 'matkhau-dai'])->assertOk();
+
+        $this->artisan('quan-tri:tao', ['username' => 'chu@shop.vn'])->expectsQuestion($ask, 'matkhau-moi')
+            ->expectsQuestion('Gõ lại mật khẩu', 'matkhau-moi')->assertSuccessful();
+        $this->assertTrue(Hash::check('matkhau-moi', $admin->fresh()->password_hash));
+        $this->assertSame(0, $admin->tokens()->count());
+
+        $this->artisan('quan-tri:tao', ['username' => 'b'])->expectsQuestion($ask, 'ngan')->assertFailed();
+        $this->artisan('quan-tri:tao', ['username' => 'có dấu'])->assertFailed();
+        $this->account('khach');
+        $this->artisan('quan-tri:tao', ['username' => 'khach'])->assertFailed();
+        $this->assertSame(2, Account::query()->count());
+    }
 }

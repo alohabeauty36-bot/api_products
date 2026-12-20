@@ -2,11 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Account;
+use App\Services\AdminAccount;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use PDOException;
 
@@ -45,50 +44,29 @@ class PageController
             return $this->page('setup', ['error' => 'Mã cài đặt không khớp với SETUP_KEY trong file .env.'], 403);
         }
 
-        $username = mb_strtolower(trim((string) $request->input('username')));
+        $username = AdminAccount::normalize($request->input('username'));
         $password = (string) $request->input('password');
-        $error = match (true) {
-            $username === '' && $password === '' => '',     // chỉ cập nhật bảng
-            ! preg_match('/^[a-z0-9._@+-]{1,100}$/', $username) => 'Tên đăng nhập chỉ gồm chữ không dấu, số và các ký tự . _ - @ +',
-            mb_strlen($password) < 10 || strlen($password) > 72 => 'Mật khẩu quản trị phải có từ 10 đến 72 ký tự.',
-            default => '',
-        };
+        $withAccount = $username !== '' || $password !== '';      // bỏ trống cả hai: chỉ cập nhật bảng
+        $error = $withAccount ? AdminAccount::usernameProblem($username) ?: AdminAccount::passwordProblem($password) : '';
         if ($error) {
             return $this->page('setup', ['error' => $error, 'username' => $username], 422);
         }
 
         try {
             Artisan::call('migrate', ['--force' => true]);
-            if ($username !== '') {
-                $account = Account::query()->firstOrNew(['username' => $username]);
-                if ($account->exists && ! $account->isAdmin()) {
-                    return $this->page('setup', ['error' => "\"$username\" là tài khoản của khách. Chọn tên khác cho tài khoản quản trị.",
-                        'username' => $username], 422);
+            if ($withAccount) {
+                if ($error = AdminAccount::takenProblem($username)) {
+                    return $this->page('setup', ['error' => $error, 'username' => $username], 422);
                 }
-                $account->fill(['plan' => 'admin', 'password_hash' => Hash::make($password), 'locked' => false,
-                    'expires_at' => null, 'full_name' => $account->full_name ?: 'Quản trị viên'])->save();
-                $account->tokens()->delete();
+                AdminAccount::save($username, $password);
             }
         } catch (PDOException $e) {
             report($e);
 
-            return $this->page('setup', ['error' => $this->databaseError($e), 'username' => $username], 500);
+            return $this->page('setup', ['error' => AdminAccount::databaseError($e), 'username' => $username], 500);
         }
 
         return $this->page('setup', ['done' => true, 'username' => $username]);
-    }
-
-    private function databaseError(PDOException $e): string
-    {
-        $text = $e->getMessage();
-
-        return match (true) {
-            str_contains($text, '[1045]'), str_contains($text, '[1698]') => 'MySQL không nhận tên hoặc mật khẩu. Kiểm tra DB_USERNAME, DB_PASSWORD trong file .env.',
-            str_contains($text, '[1044]') => 'Tài khoản MySQL chưa được cấp quyền trên database. Vào mục MySQL của hosting, thêm user vào database với toàn bộ quyền.',
-            str_contains($text, '[1049]') => 'Không có database tên này. Kiểm tra DB_DATABASE trong file .env.',
-            str_contains($text, '[2002]') => 'Không nối được MySQL. Kiểm tra DB_HOST, DB_PORT trong file .env.',
-            default => 'MySQL báo lỗi. Xem chi tiết trong storage/logs.',
-        };
     }
 
     private function assertSetupOpen(): void
