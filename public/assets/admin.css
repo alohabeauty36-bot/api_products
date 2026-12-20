@@ -140,9 +140,22 @@ td.act button { min-height: 32px; padding: 4px 11px; margin-left: 8px; }
 .search svg { position: absolute; left: 12px; top: 10px; color: var(--muted); }
 .search input { padding-left: 38px; }
 
+td.wide { min-width: 220px; overflow-wrap: anywhere; }
+td.slow { color: var(--bad); font-weight: 600; }
+td.slow .muted { font-weight: 400; }
+label.live { margin: -2px 0 14px; }
+.files select { width: auto; max-width: 100%; }
+.files { margin-bottom: 14px; }
+.files p { margin: 0; }
+pre { margin: 8px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--sunken); font: 12.5px/1.6 Consolas, ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; }
+summary { cursor: pointer; }
+.details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 9px 24px; margin: 0 0 18px; }
+.details dt { color: var(--muted); }
+.details dd { margin: 0; overflow-wrap: anywhere; }
+
 /* ---- tổng quan */
 .facts { display: flex; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 26px; overflow: hidden; }
-.facts button { flex: 1 1 180px; display: block; padding: 14px 18px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: none; text-align: left; font-weight: 400; color: var(--muted); }
+.facts button { flex: 1 1 150px; display: block; padding: 14px 18px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: none; text-align: left; white-space: normal; font-weight: 400; color: var(--muted); }
 .facts button:last-child { border-right: 0; }
 .facts button:hover { background: var(--bg); }
 .facts button:focus-visible { outline-offset: -2px; }

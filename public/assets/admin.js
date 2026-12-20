@@ -9,9 +9,9 @@ const PAGES = {
     accounts: ['Tài khoản', 'users', (m) => showAccounts(m)], devices: ['Máy khách', 'device', (m) => showDevices(m)], plans: ['Gói', 'plan', (m) => showPlans(m)],
     app: ['Cài đặt app', 'sliders', (m, tab) => showAppSettings(m, tab)],
     products: ['Sản phẩm', 'box', (m) => showProducts(m)], batches: ['Đợt nội dung', 'layers', (m) => showBatches(m)],
-    settings: ['Hệ thống', 'server', (m, tab) => showSettings(m, tab)],
+    settings: ['Hệ thống', 'server', (m, tab) => showSettings(m, tab)], logs: ['Nhật ký', 'log', (m, tab) => showLogs(m, tab)],
 };
-const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'devices', 'plans']], ['Phần mềm', ['app', 'settings']], ['Kho hàng', ['products', 'batches']]];
+const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'devices', 'plans']], ['Phần mềm', ['app', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']]];
 
 // ------------------------------------------------------------------ đăng nhập
 function brand() {
@@ -41,6 +41,7 @@ let route = '';
 async function open(page, tab = '') {
     if (!(await leavePage())) { history.replaceState(null, '', `#${route}`); return; }
     setRoute(page, tab);
+    clearInterval(logTimer);
     app.classList.remove('menu-open');
     document.title = `${PAGES[page][0]} | App Shoppe`;
     document.querySelectorAll('aside nav a').forEach((a) => (a.dataset.page === page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
@@ -80,13 +81,15 @@ async function start() {
     app.replaceChildren(h('div', { className: 'shell' },
         h('aside', {}, h('div', { className: 'side-top' }, brand(), h('button', { type: 'button', className: 'icon menu', ariaLabel: 'Mở menu', onclick: () => app.classList.toggle('menu-open') }, icon('menu'))), nav, out),
         h('div', { className: 'page' }, settings.setup_open && h('p', { className: 'notice error banner' },
-            'Trang cài đặt đang mở cho mọi người. Xóa trống dòng SETUP_KEY= trong file .env trên hosting để đóng lại.'), h('main', {}))));
+            'Trang cài đặt đang mở cho mọi người. Xóa trống dòng SETUP_KEY= trong file .env trên hosting để đóng lại.'),
+        settings.needs_update && h('p', { className: 'notice error banner' }, 'Cơ sở dữ liệu chưa cập nhật theo bản mới, app của khách đang không nối được. Điền SETUP_KEY trong file .env, mở trang /cai-dat, bỏ trống tên và mật khẩu rồi bấm Cài đặt.'),
+        h('main', {}))));
     await open(...parseRoute());
 }
 
 // ------------------------------------------------------------------ tổng quan
 async function showHome(main) {
-    const [soon, devices, missing] = await Promise.all([api('GET', '/accounts?status=soon'), api('GET', '/devices'), api('GET', '/products?status=missing')]);
+    const [soon, devices, missing, calls, server] = await Promise.all([api('GET', '/accounts?status=soon'), api('GET', '/devices'), api('GET', '/products?status=missing'), api('GET', '/logs?days=1'), api('GET', '/server-errors')]);
     const go = (page, filter, status) => () => { Object.assign(filter, { q: '', status }); open(page); };
     const fact = (n, text, run, cls = '') => h('button', { type: 'button', className: cls, onclick: run }, h('b', {}, n.toLocaleString('vi-VN')), text);
     const a = soon.counts, d = devices.counts, p = missing.counts;
@@ -96,9 +99,10 @@ async function showHome(main) {
         h('div', { className: 'facts' },
             fact(a.active, 'khách đang dùng', go('accounts', accountFilter, '')),
             fact(a.expired, 'khách đã hết hạn', go('accounts', accountFilter, 'expired'), a.expired ? 'bad' : ''),
-            fact(d.total, 'máy đã đăng nhập', go('devices', deviceFilter, '')),
             fact(d.waiting + d.unsupported, 'máy chưa nhận cài đặt', go('devices', deviceFilter, d.unsupported > d.waiting ? 'unsupported' : 'waiting'), d.waiting + d.unsupported ? 'warn' : ''),
-            fact(p.ready, 'sản phẩm đăng được', go('products', productFilter, 'ready'))),
+            fact(p.ready, 'sản phẩm đăng được', go('products', productFilter, 'ready')),
+            fact(calls.counts.error, 'lượt gọi lỗi trong 24 giờ', () => { Object.assign(logFilter, { q: '', status: 'error', days: '1' }); open('logs', 'luot-goi'); }, calls.counts.error ? 'warn' : ''),
+            fact(server.items.length, 'lỗi máy chủ chưa xử lý', () => open('logs', 'may-chu'), server.items.length ? 'bad' : '')),
         h('div', { className: 'two' },
             h('section', {}, h('h2', {}, 'Hết hạn trong 7 ngày tới'), table(['Khách', 'Gói', 'Còn lại', ''], soon.items.slice(0, 8).map((x) => ({ open: () => accountDialog(x.id, reload), cells: [
                 h('td', {}, link(x.username, () => accountDialog(x.id, reload)), sub(x.full_name)), x.plan_name, num(`${left(x.expires_at)} ngày`),
@@ -193,8 +197,9 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
             toast('Đã xóa tài khoản');
             await reload();
         }, 'danger')));
+    const logs = accountLogs(id);
     const view = dlg.tabs([{ key: 'thong-tin', label: 'Thông tin', panel: info }, a.plan !== 'admin' && { key: 'gia-han', label: 'Gia hạn', panel: renew },
-        { key: 'may', label: 'Máy đang dùng', count: a.devices.length, panel: devices }, { key: 'quan-ly', label: 'Quản lý', panel: manage }], tab);
+        { key: 'may', label: 'Máy đang dùng', count: a.devices.length, panel: devices }, { key: 'nhat-ky', label: 'Nhật ký', panel: logs.box, load: logs.load }, { key: 'quan-ly', label: 'Quản lý', panel: manage }], tab);
 }
 
 // ------------------------------------------------------------------ hệ thống

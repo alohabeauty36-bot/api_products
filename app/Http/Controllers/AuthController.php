@@ -22,6 +22,7 @@ class AuthController
             'device_id' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
             'device_name' => 'nullable|string', 'app_version' => 'nullable|string',
         ]);
+        $request->attributes->set('device', new Device(['device_id' => $data['device_id']]));       // cho nhật ký, kể cả khi bị từ chối
         $account = $login->check($request);
         $account->assertUsable();
 
@@ -73,7 +74,11 @@ class AuthController
     /** Luôn trả 204, kể cả khi phiên đã mất hay tài khoản bị khóa, để khách thoát ra được. */
     public function logout(Request $request): Response
     {
-        Token::find($request->bearerToken(), Token::APP)?->delete();
+        if ($token = Token::find($request->bearerToken(), Token::APP)) {
+            $request->attributes->set('account', $token->account);
+            $request->attributes->set('device', $token->device);
+            $token->delete();
+        }
 
         return response()->noContent();
     }

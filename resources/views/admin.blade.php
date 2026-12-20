@@ -12,6 +12,7 @@
     <script src="assets/ui.js?v={{ filemtime(public_path("assets/ui.js")) }}" defer></script>
     <script src="assets/app-settings.js?v={{ filemtime(public_path("assets/app-settings.js")) }}" defer></script>
     <script src="assets/kho.js?v={{ filemtime(public_path("assets/kho.js")) }}" defer></script>
+    <script src="assets/nhat-ky.js?v={{ filemtime(public_path("assets/nhat-ky.js")) }}" defer></script>
     <script src="assets/admin.js?v={{ filemtime(public_path("assets/admin.js")) }}" defer></script>
 </head>
 <body>

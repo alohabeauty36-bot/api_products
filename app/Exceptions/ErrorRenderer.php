@@ -3,6 +3,7 @@
 namespace App\Exceptions;
 
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -20,6 +21,7 @@ class ErrorRenderer
             $e instanceof ModelNotFoundException => self::http(404),
             $e instanceof HttpExceptionInterface => $e->getPrevious() instanceof ModelNotFoundException
                 ? self::http(404) : self::http($e->getStatusCode()),
+            $e instanceof QueryException && in_array($e->getCode(), ['42S02', '42S22'], true) => self::needsUpdate(),
             default => self::http(500),
         };
         if ($status >= 500 && config('app.debug')) {
@@ -27,6 +29,14 @@ class ErrorRenderer
         }
 
         return response()->json(['error' => ['code' => $code, 'message' => $message] + $extra], $status);
+    }
+
+    /** Đã chép mã mới lên hosting nhưng chưa cập nhật bảng. App coi 503 là lỗi tạm, khách vẫn dùng tạm được. */
+    private static function needsUpdate(): array
+    {
+        return [503, 'NEEDS_UPDATE', request()->is('v1/admin', 'v1/admin/*')
+            ? 'Cơ sở dữ liệu chưa cập nhật theo bản mới. Điền SETUP_KEY trong file .env, mở trang /cai-dat, bỏ trống tên và mật khẩu rồi bấm Cài đặt.'
+            : 'Máy chủ đang bảo trì. Thử lại sau ít phút.', []];
     }
 
     private static function http(int $status): array

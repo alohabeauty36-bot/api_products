@@ -15,6 +15,7 @@ class LoginService
     {
         $data = $request->validate(['username' => 'required|string|max:100', 'password' => 'required|string|max:200']);
         $username = mb_strtolower(trim($data['username']));
+        $request->attributes->set('tried', $username);      // cho nhật ký, kể cả khi bị từ chối
         $keys = [
             'login:'.sha1($username.'|'.$request->ip()) => config('shoppe.login_tries'),
             'login-ip:'.$request->ip() => config('shoppe.login_tries') * 10,     // một máy dò nhiều tên

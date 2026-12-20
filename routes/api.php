@@ -4,10 +4,12 @@ use App\Http\Controllers\Admin\AccountController;
 use App\Http\Controllers\Admin\AppSettingController;
 use App\Http\Controllers\Admin\BatchController;
 use App\Http\Controllers\Admin\DeviceController;
+use App\Http\Controllers\Admin\LogController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\SessionController;
 use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ErrorReportController;
 use App\Http\Controllers\LibraryController;
 use Illuminate\Support\Facades\Route;
 
@@ -20,6 +22,7 @@ Route::middleware('app.version')->group(function () {
         Route::get('me', [AuthController::class, 'me']);
         Route::get('products', [LibraryController::class, 'index']);
         Route::get('products/{id}/media', [LibraryController::class, 'media']);
+        Route::post('app/errors', ErrorReportController::class);
     });
 });
 
@@ -46,6 +49,12 @@ Route::prefix('admin')->group(function () {
         Route::put('plans', [SettingController::class, 'plans']);
 
         Route::get('devices', [DeviceController::class, 'index']);
+        Route::get('logs', [LogController::class, 'index']);
+        Route::get('logs/summary', [LogController::class, 'summary']);
+        Route::get('server-errors', [LogController::class, 'errors']);
+        Route::delete('server-errors/{error}', [LogController::class, 'resolve'])->whereNumber('error');
+        Route::get('log-files', [LogController::class, 'files']);
+
         Route::get('app-settings', [AppSettingController::class, 'show']);
         Route::put('app-settings', [AppSettingController::class, 'update']);
     });

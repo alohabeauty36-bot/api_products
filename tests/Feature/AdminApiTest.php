@@ -59,6 +59,15 @@ class AdminApiTest extends TestCase
         $this->assertApiError($this->postJson('/v1/admin/accounts', ['username' => 'a', 'password' => '123', 'plan' => 'vip']), 422, 'INVALID_INPUT');
     }
 
+    public function test_nguoi_la_khong_do_duoc_ma_nao_co_that(): void
+    {
+        $id = $this->account()->id;
+        $this->withToken('sai');
+        foreach (["accounts/$id", 'accounts/999999', 'products/khong-co'] as $path) {
+            $this->assertApiError($this->getJson("/v1/admin/$path"), 401, 'TOKEN_INVALID');
+        }
+    }
+
     public function test_dem_theo_trang_thai(): void
     {
         $this->account('con-han');

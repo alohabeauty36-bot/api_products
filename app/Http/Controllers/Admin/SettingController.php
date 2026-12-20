@@ -8,6 +8,7 @@ use App\Models\Setting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 
 class SettingController
 {
@@ -16,8 +17,10 @@ class SettingController
         return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['plans_json']) + [
             'google_api_key_set' => config('shoppe.google_api_key') !== '',
             'setup_open' => config('shoppe.setup_key') !== '',
+            'needs_update' => count(glob(database_path('migrations/*.php'))) > DB::table('migrations')->count(),
             'plans' => Plan::all(),
             'plans_editable' => Plan::EDITABLE,
+            'log_days' => config('shoppe.log_days'),
             'config_app_version' => config('shoppe.config_app_version'),
             'product_lines' => config('shoppe.product_lines'),
         ]);
