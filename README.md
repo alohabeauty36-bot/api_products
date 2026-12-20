@@ -58,6 +58,22 @@ Vào `/quan-tri`, mục **Cài đặt app**. Cần app từ bản 0.19.0. Thay �
 - **Gói**: tên gói, số ảnh, video, nhiều tên, số giờ dùng tạm khi mất mạng. Số shop, số máy ở đây là mức điền sẵn cho tài khoản mới.
 - **Hệ thống**: câu liên hệ hiện trong app, bản mới của app, bắt buộc lên bản.
 
+### Nhật ký
+
+Mục **Nhật ký** cho biết khách nào đang gọi API nào, gặp lỗi gì, và lỗi bên trong máy chủ.
+
+| Tab | Xem gì |
+|---|---|
+| Lượt gọi API | Từng lượt gọi: lúc nào, khách, mã máy, API, kết quả, mất bao lâu. Tự cập nhật 10 giây một lần. Bấm một dòng để xem mã lỗi, IP, bản app và cách xử lý |
+| Theo khách, Theo lỗi, Theo API | Tổng hợp trong 24 giờ, 7 ngày hoặc 30 ngày |
+| Lỗi máy chủ | Lỗi 500 trong mã hoặc cấu hình, cùng lỗi gộp một dòng kèm số lần |
+| File log | Đọc file trong `storage/logs` và `error_log` của PHP ngay trên trang, gồm cả lỗi có từ trước |
+
+- "Không tới được máy chủ" là lượt app gọi khi mất mạng hoặc hosting trả trang lỗi. Máy chủ không tự biết, app từ bản 0.19.0 báo lại khi có mạng.
+- Lượt gọi giữ 30 ngày, lỗi máy chủ giữ 90 ngày, tự dọn. Đổi ở `log_days`, `error_days` trong `config/shoppe.php`.
+- Không ghi mật khẩu, token, nội dung gửi lên. Lượt gọi của chính trang quản trị chỉ ghi khi lỗi.
+- Lỗi xảy ra trước khi phần mềm kịp chạy (sai phiên bản PHP, thiếu file) không vào đây được, trừ khi hosting ghi vào `error_log`. Khi trang quản trị không mở được thì xem mục lỗi trong trang quản lý hosting.
+
 Bot token, Chat ID, proxy và shop của khách nằm trên máy khách, trang quản trị không xem và không đổi được.
 
 ## Đưa sản phẩm lên kho
@@ -107,6 +123,10 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `PUT /plans` | Sửa gói: `{"offline_hours": 24, "plans": {"standard": {...}, "vip": {...}}}` |
 | `GET /app-settings?scope=` | Cài đặt app của một tầng: `all`, `plan:vip`, `account:15` |
 | `PUT /app-settings` | Thay cả tầng: `{"scope": "all", "items": {"post_brand": {"mode": "locked", "value": "..."}}}`; `mode`: `free`, `preset`, `locked`. Mục không gửi là theo tầng trên |
+| `GET /logs?q=&status=&days=&account=&code=&page=` | Lượt gọi API; `status`: `error`, `client`, `slow`; `days`: 1, 7, 30 |
+| `GET /logs/summary?days=` | Tổng hợp theo khách, API, loại lỗi |
+| `GET /server-errors`, `DELETE /server-errors/{id}` | Lỗi bên trong máy chủ, đánh dấu đã xử lý |
+| `GET /log-files?name=` | Đọc file log trên hosting |
 | `GET /devices?q=&status=&page=` | Mọi máy; `status`: `synced`, `waiting`, `unsupported`, `old_app`, `blocked` |
 
 Hosting chặn `PUT`, `PATCH`, `DELETE` thì gửi `POST` kèm header `X-HTTP-Method-Override`.

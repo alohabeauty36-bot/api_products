@@ -23,7 +23,7 @@ const ICONS = {
     home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6', users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8',
     device: 'M4 5h16v11H4zM9 20h6M12 16v4', sliders: 'M4 6h9M17 6h3M15 4v4M4 12h3M11 12h9M9 10v4M4 18h11M19 18h1M17 16v4', plan: 'M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z',
     box: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9', layers: 'M12 4l9 5-9 5-9-5zM3 14l9 5 9-5', server: 'M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01',
-    search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', close: 'M6 6l12 12M18 6L6 18', menu: 'M4 7h16M4 12h16M4 17h16', plus: 'M12 5v14M5 12h14', logout: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9',
+    search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', log: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3', close: 'M6 6l12 12M18 6L6 18', menu: 'M4 7h16M4 12h16M4 17h16', plus: 'M12 5v14M5 12h14', logout: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9',
     eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
 };
 function icon(name) {
@@ -194,7 +194,7 @@ function form(children, submitText, submit, extra = []) {
 // ------------------------------------------------------------------ tab
 /**
  * Thanh tab. Mỗi mục: { key, label, count, panel, part }. Nhiều tab dùng chung một panel (một form dài) thì
- * mỗi tab có part riêng trong panel đó.
+ * mỗi tab có part riêng trong panel đó. load: việc chạy khi mở tab lần đầu.
  */
 function tabs(items, start, onchange) {
     items = clean(items);
@@ -226,6 +226,7 @@ function tabs(items, start, onchange) {
         bar.scrollTo({ left: b.offsetLeft - 40 });
         const changed = self.current !== null && self.current !== now.key;
         self.current = now.key;
+        if (now.load) { now.load(); now.load = null; }      // chỉ tải khi mở tab lần đầu
         if (changed) onchange?.(now.key);
     }
     for (const it of items) {
@@ -256,10 +257,10 @@ function pageHead(title, text, ...actions) {
 }
 
 /**
- * Trang danh sách: tab lọc theo trạng thái có số đếm, ô tìm tự chạy khi gõ, bảng, phân trang.
- * o: { title, text, actions(reload), path, filter: {q, status}, states: [[key, nhãn, tên số đếm]], search, heads, row(item, reload), empty }
+ * Danh sách: tab lọc theo trạng thái có số đếm, ô tìm tự chạy khi gõ, bảng, phân trang.
+ * o: { path, filter: {q, status...}, states: [[key, nhãn, tên số đếm]], search, heads, row(item, reload), empty, nested }
  */
-async function listPage(main, o) {
+async function listBox(o) {
     const box = h('div');
     let page = 1;
     let turn = 0;
@@ -280,7 +281,13 @@ async function listPage(main, o) {
     const search = h('input', { type: 'search', value: o.filter.q, placeholder: o.search, ariaLabel: o.search,
         oninput: (e) => { e.stopPropagation(); o.filter.q = e.target.value; clearTimeout(wait); wait = setTimeout(go, 250); } });
     await load();
-    main.replaceChildren(...clean([pageHead(o.title, o.text, o.actions?.(load) ?? []), filter.bar, h('div', { className: 'search' }, icon('search'), search), box]));
+    return { load, page: () => page, nodes: [o.nested ? h('div', { className: 'sub-tabs' }, filter.bar) : filter.bar, h('div', { className: 'search' }, icon('search'), search), box] };
+}
+
+/** Cả trang là một danh sách. Thêm title, text, actions(reload). */
+async function listPage(main, o) {
+    const list = await listBox(o);
+    main.replaceChildren(pageHead(o.title, o.text, o.actions?.(list.load) ?? []), ...list.nodes);
 }
 
 // ------------------------------------------------------------------ cửa sổ

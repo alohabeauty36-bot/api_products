@@ -16,6 +16,9 @@ class TokenAuth
         if (! $token || ($scope === Token::ADMIN && ! $token->account->isAdmin())) {
             throw ApiException::tokenInvalid();
         }
+        // Gắn trước khi kiểm tra khóa, hết hạn để nhật ký biết là ai
+        $request->attributes->set('token', $token);
+        $request->attributes->set('account', $token->account);
         $token->account->assertUsable();
 
         $device = $token->device;
@@ -25,8 +28,6 @@ class TokenAuth
                 $device->update(['last_seen' => now(), 'app_version' => $version]);
             }
         }
-        $request->attributes->set('token', $token);
-        $request->attributes->set('account', $token->account);
 
         return $next($request);
     }

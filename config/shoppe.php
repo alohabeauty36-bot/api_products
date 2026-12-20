@@ -13,6 +13,9 @@ return [
     // Đăng nhập sai quá số lần này trong số phút này thì phải chờ
     'login_tries' => 5,
     'login_minutes' => 5,
+    // Giữ nhật ký gọi API, lỗi máy chủ trong số ngày này
+    'log_days' => 30,
+    'error_days' => 90,
     // Phiên của trang quản trị
     'admin_hours' => 12,
 
