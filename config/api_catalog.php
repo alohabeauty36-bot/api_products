@@ -1,0 +1,21 @@
+<?php
+
+// Các API app khách gọi, hiện ở trang quản trị, mục Quản lý API. Khóa là "PHƯƠNG THỨC địa-chỉ" như trong routes/api.php.
+// auth: none | signed (đăng nhập và có chữ ký của máy). per: đếm giới hạn theo ip hay account. limit: lượt mỗi phút.
+// off: cho tắt hay không; off_warning: hậu quả khi tắt.
+return [
+    'POST v1/auth/login' => ['name' => 'Đăng nhập', 'about' => 'Khách gõ tên, mật khẩu. App gửi kèm khóa công khai của máy', 'auth' => 'none', 'per' => 'ip', 'limit' => 20, 'off' => true,
+        'off_warning' => 'Không ai đăng nhập mới được. Khách đang dùng không bị ảnh hưởng.'],
+    'GET v1/me' => ['name' => 'Kiểm tra tài khoản, nhận cài đặt', 'about' => 'App hỏi khi mở và 30 phút một lần', 'auth' => 'signed', 'per' => 'account', 'limit' => 30, 'off' => true,
+        'off_warning' => 'App của mọi khách chỉ dùng tạm được hết số giờ mất mạng trong mục Gói, sau đó dừng. Cài đặt mới không tới được app.'],
+    'GET v1/products' => ['name' => 'Đồng bộ kho', 'about' => 'Danh sách sản phẩm, tên và mô tả', 'auth' => 'signed', 'per' => 'account', 'limit' => 60, 'off' => true,
+        'off_warning' => 'Khách không đồng bộ được kho. Sản phẩm đã có trên máy vẫn còn.'],
+    'GET v1/products/{id}/media' => ['name' => 'Lấy link ảnh, video', 'about' => 'App gọi trước mỗi lượt đăng', 'auth' => 'signed', 'per' => 'account', 'limit' => 180, 'off' => true,
+        'off_warning' => 'Khách không đăng được sản phẩm lấy từ kho.'],
+    'GET v1/app/latest' => ['name' => 'Hỏi bản mới', 'about' => 'App kiểm tra có bản cập nhật không', 'auth' => 'none', 'per' => 'ip', 'limit' => 60, 'off' => true,
+        'off_warning' => 'App không biết có bản mới.'],
+    'POST v1/app/errors' => ['name' => 'App báo lỗi', 'about' => 'App gửi lại các lượt gọi bị mất mạng', 'auth' => 'signed', 'per' => 'account', 'limit' => 10, 'off' => true,
+        'off_warning' => 'Nhật ký không còn các lượt gọi không tới được máy chủ.'],
+    'POST v1/auth/logout' => ['name' => 'Đăng xuất', 'about' => 'Hủy phiên trên máy đó', 'auth' => 'none', 'per' => 'ip', 'limit' => 60, 'off' => false, 'off_warning' => ''],
+    'v1/admin' => ['name' => 'Trang quản trị', 'about' => 'Mọi API của trang này', 'auth' => 'admin', 'per' => 'ip', 'limit' => 300, 'off' => false, 'off_warning' => ''],
+];

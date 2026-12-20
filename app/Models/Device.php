@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\Sealed;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -11,7 +12,7 @@ class Device extends Model
 
     protected $guarded = ['id'];
 
-    protected $casts = ['first_seen' => 'datetime', 'last_seen' => 'datetime', 'config_at' => 'datetime'];
+    protected $casts = ['first_seen' => 'datetime', 'last_seen' => 'datetime', 'config_at' => 'datetime', 'device_name' => Sealed::class];
 
     public function account(): BelongsTo
     {

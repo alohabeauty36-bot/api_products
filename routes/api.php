@@ -1,11 +1,13 @@
 <?php
 
 use App\Http\Controllers\Admin\AccountController;
+use App\Http\Controllers\Admin\ApiController;
 use App\Http\Controllers\Admin\AppSettingController;
 use App\Http\Controllers\Admin\BatchController;
 use App\Http\Controllers\Admin\DeviceController;
 use App\Http\Controllers\Admin\LogController;
 use App\Http\Controllers\Admin\ProductController;
+use App\Http\Controllers\Admin\SecurityController;
 use App\Http\Controllers\Admin\SessionController;
 use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\AuthController;
@@ -14,11 +16,13 @@ use App\Http\Controllers\LibraryController;
 use Illuminate\Support\Facades\Route;
 
 // ---------------------------------------------------------------- app của khách (docs/API.md)
-Route::get('app/latest', [LibraryController::class, 'latestApp']);
-Route::post('auth/logout', [AuthController::class, 'logout']);
+Route::middleware('api.rule')->group(function () {
+    Route::get('app/latest', [LibraryController::class, 'latestApp']);
+    Route::post('auth/logout', [AuthController::class, 'logout']);
+});
 Route::middleware('app.version')->group(function () {
-    Route::post('auth/login', [AuthController::class, 'login']);
-    Route::middleware('token:app')->group(function () {
+    Route::post('auth/login', [AuthController::class, 'login'])->middleware('api.rule');
+    Route::middleware(['token:app', 'api.rule'])->group(function () {
         Route::get('me', [AuthController::class, 'me']);
         Route::get('products', [LibraryController::class, 'index']);
         Route::get('products/{id}/media', [LibraryController::class, 'media']);
@@ -27,7 +31,7 @@ Route::middleware('app.version')->group(function () {
 });
 
 // ---------------------------------------------------------------- quản trị (README.md)
-Route::prefix('admin')->group(function () {
+Route::prefix('admin')->middleware('api.rule')->group(function () {
     Route::post('login', [SessionController::class, 'login']);
     Route::middleware('token:admin')->group(function () {
         Route::post('logout', [SessionController::class, 'logout']);
@@ -47,6 +51,18 @@ Route::prefix('admin')->group(function () {
         Route::get('settings', [SettingController::class, 'show']);
         Route::put('settings', [SettingController::class, 'update']);
         Route::put('plans', [SettingController::class, 'plans']);
+
+        Route::get('apis', [ApiController::class, 'index']);
+        Route::put('apis', [ApiController::class, 'update']);
+        Route::get('security', [SecurityController::class, 'show']);
+        Route::put('security', [SecurityController::class, 'update']);
+        Route::post('security/blocks', [SecurityController::class, 'block']);
+        Route::delete('security/blocks/{block}', [SecurityController::class, 'unblock'])->whereNumber('block');
+        Route::delete('security/sessions/{session}', [SecurityController::class, 'endSession'])->whereNumber('session');
+        Route::delete('security/app-sessions', [SecurityController::class, 'endAppSessions']);
+        Route::post('security/two-step', [SecurityController::class, 'startTwoStep']);
+        Route::put('security/two-step', [SecurityController::class, 'enableTwoStep']);
+        Route::delete('security/two-step', [SecurityController::class, 'disableTwoStep']);
 
         Route::get('devices', [DeviceController::class, 'index']);
         Route::get('logs', [LogController::class, 'index']);

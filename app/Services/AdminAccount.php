@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use PDOException;
 
-/** Tạo tài khoản quản trị hoặc đặt lại mật khẩu. Dùng chung cho lệnh quan-tri:tao và trang /cai-dat. */
+/** Tạo tài khoản quản trị hoặc đặt lại mật khẩu (tắt luôn xác minh 2 bước). Dùng chung cho lệnh quan-tri:tao và trang /cai-dat. */
 class AdminAccount
 {
     public static function normalize(?string $username): string
@@ -43,8 +43,10 @@ class AdminAccount
             $created = ! $account->exists;
             $account->fill(['plan' => 'admin', 'password_hash' => Hash::make($password), 'locked' => false,
                 'max_shops' => null, 'max_devices' => null, 'expires_at' => null,
-                'full_name' => $account->full_name ?: 'Quản trị viên'])->save();
+                'full_name' => $account->full_name ?: 'Quản trị viên',
+                'totp_secret' => null, 'totp_pending' => null, 'recovery_codes' => null])->save();
             $account->tokens()->delete();
+            Security::put(['admin_ips' => []]);      // đường cứu khi tự khóa mình ở ngoài
 
             return $created;
         });

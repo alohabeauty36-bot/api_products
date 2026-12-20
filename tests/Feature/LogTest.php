@@ -39,7 +39,7 @@ class LogTest extends TestCase
         $this->getJson('/v1/me')->assertForbidden();
 
         $data = $this->logs();
-        $this->assertSame(['total' => 5, 'error' => 3, 'client' => 0, 'slow' => 0], $data['counts']);
+        $this->assertSame(['total' => 5, 'error' => 3, 'client' => 0, 'slow' => 0, 'admin' => 0], $data['counts']);
         $rows = collect($data['items'])->reverse()->values();
         $this->assertSame(['INVALID_CREDENTIALS', '', '', 'NOT_FOUND', 'ACCOUNT_LOCKED'], $rows->pluck('code')->all());
         $this->assertSame(['thuong'], $rows->pluck('username')->unique()->values()->all());

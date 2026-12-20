@@ -35,6 +35,15 @@ const CODE_HELP = {
     BAD_RESPONSE: 'Máy chủ trả về thứ không phải dữ liệu, thường là trang báo lỗi hoặc trang chặn của hosting.',
     SERVER_ERROR: 'Lỗi bên trong máy chủ. Xem tab Lỗi máy chủ.',
     NEEDS_UPDATE: 'Đã chép bản mới lên hosting nhưng chưa cập nhật bảng. Mở /cai-dat để cập nhật.',
+    SIGNATURE_INVALID: 'Gọi bằng token của khách nhưng không có khóa của máy đó. Khách cài lại Windows thì đăng nhập lại là được. Lặp lại từ IP lạ là có người lấy được token: xóa máy đó và chặn IP.',
+    REQUEST_REPLAYED: 'Có nơi chép lại gói tin cũ để gửi lần nữa. Máy chủ đã từ chối. Lặp lại nhiều thì chặn IP.',
+    CLOCK_SKEW: 'Đồng hồ máy khách sai giờ. App tự chỉnh theo giờ máy chủ và gọi lại.',
+    OTP_REQUIRED: 'Đăng nhập quản trị đúng mật khẩu, đang chờ mã xác minh. Không phải bạn thì đổi mật khẩu ngay.',
+    OTP_INVALID: 'Đúng mật khẩu quản trị nhưng sai mã xác minh. Không phải bạn thì đổi mật khẩu ngay.',
+    IP_BLOCKED: 'Địa chỉ này đang bị chặn. Bỏ chặn trong Quản lý API, tab IP bị chặn.',
+    IP_NOT_ALLOWED: 'Có người mở trang quản trị từ nơi không nằm trong danh sách cho phép.',
+    API_DISABLED: 'API này đang tắt trong Quản lý API.',
+    TOO_LARGE: 'Gói tin lớn bất thường. App không gửi lớn như vậy, thường là người dò quét.',
     DRIVE_ERROR: 'Không đọc được thư mục Google Drive. Kiểm tra quyền chia sẻ của thư mục và khóa Google.',
 };
 const codeHelp = (code) => CODE_HELP[code] ?? (/^HTTP_5/.test(code) ? 'Hosting trả lỗi trước khi tới phần mềm của bạn: quá tải, hết tài nguyên hoặc đang bảo trì. Xem mục lỗi trong trang quản lý hosting.' : '');
@@ -57,7 +66,11 @@ function callDialog(r) {
         [r.source === 'client' ? 'Chi tiết kỹ thuật' : 'Câu khách thấy', r.message], ['Lúc', clock(r.created_at)], ['Mất', duration(r.ms)], ['Khách', r.username || 'Chưa đăng nhập'],
         ['Mã máy', r.device && h('code', {}, r.device)], ['Bản app', r.app_version], ['Địa chỉ IP', r.ip],
         ['Nguồn', { app: 'Máy chủ ghi lại', client: 'App báo lại khi có mạng', admin: 'Trang quản trị' }[r.source]]]),
-    r.account_id && h('div', { className: 'bar end' }, button('Mở tài khoản này', async () => { dlg.close(); await accountDialog(r.account_id, async () => {}); }))));
+    h('div', { className: 'bar end' }, r.ip && r.status >= 400 && button('Chặn IP này', async () => {
+        if (!(await ask(`Chặn ${r.ip}?`, 'Mọi máy trên địa chỉ này không gọi được máy chủ, kể cả khách thật dùng chung mạng.', 'Chặn địa chỉ', true))) return;
+        await api('POST', '/security/blocks', { ip: r.ip, reason: `${r.code || `HTTP ${r.status}`} lúc ${clock(r.created_at)}`, minutes: null });
+        toast('Đã chặn địa chỉ');
+    }, 'danger'), r.account_id && button('Mở tài khoản này', async () => { dlg.close(); await accountDialog(r.account_id, async () => {}); }))));
 }
 
 async function showLogs(main, tab) {
@@ -73,7 +86,7 @@ async function showLogs(main, tab) {
     const calls = h('div');
     const fillCalls = guard(calls, async () => {
         const list = await listBox({ path: '/logs', filter: logFilter, search: 'Tìm khách, mã máy, địa chỉ API, mã lỗi, IP', nested: true,
-            states: [['', 'Tất cả', 'total'], ['error', 'Có lỗi', 'error'], ['client', 'Không tới được máy chủ', 'client'], ['slow', 'Chậm trên 3 giây', 'slow']],
+            states: [['', 'Tất cả', 'total'], ['error', 'Có lỗi', 'error'], ['client', 'Không tới được máy chủ', 'client'], ['slow', 'Chậm trên 3 giây', 'slow'], ['admin', 'Trang quản trị', 'admin']],
             heads: ['Lúc', 'Khách', 'API', 'Kết quả', 'Mất'], empty: 'Chưa có lượt gọi nào trong khoảng thời gian này.', row: (r) => callRow(r) });
         const live = h('input', { type: 'checkbox', checked: true });
         calls.replaceChildren(...list.nodes);

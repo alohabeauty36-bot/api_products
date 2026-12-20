@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\Sealed;
 use App\Exceptions\ApiException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -10,12 +11,13 @@ class Account extends Model
 {
     protected $guarded = ['id'];
 
-    protected $hidden = ['password_hash'];
+    protected $hidden = ['password_hash', 'totp_secret', 'totp_pending', 'recovery_codes'];
 
     protected $attributes = ['full_name' => '', 'plan' => 'standard', 'locked' => false, 'note' => ''];
 
     protected $casts = ['max_shops' => 'integer', 'max_devices' => 'integer', 'locked' => 'boolean',
-        'expires_at' => 'datetime'];
+        'expires_at' => 'datetime', 'full_name' => Sealed::class, 'note' => Sealed::class,
+        'totp_secret' => Sealed::class, 'totp_pending' => Sealed::class, 'recovery_codes' => 'array'];
 
     public function devices(): HasMany
     {
