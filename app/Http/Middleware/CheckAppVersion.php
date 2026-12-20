@@ -7,7 +7,7 @@ use App\Models\Setting;
 use Closure;
 use Illuminate\Http\Request;
 
-/** Bắt buộc lên bản mới khi app cũ hơn "phiên bản tối thiểu" trong Cài đặt. */
+/** Bắt buộc lên bản mới khi app cũ hơn "phiên bản tối thiểu" ở trang quản trị, mục Hệ thống. */
 class CheckAppVersion
 {
     public function handle(Request $request, Closure $next)

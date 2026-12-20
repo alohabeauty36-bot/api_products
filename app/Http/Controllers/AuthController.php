@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\ApiException;
 use App\Models\Account;
+use App\Models\AppSetting;
 use App\Models\Device;
 use App\Models\Setting;
 use App\Models\Token;
@@ -24,16 +25,27 @@ class AuthController
         $account = $login->check($request);
         $account->assertUsable();
 
-        $token = DB::transaction(function () use ($account, $data) {
+        [$token, $device] = DB::transaction(function () use ($account, $data) {
             // Khóa dòng tài khoản: hai máy đăng nhập cùng lúc không lách được giới hạn số máy
             Account::query()->whereKey($account->id)->lockForUpdate()->first();
             $device = $this->device($account, $data);
             $account->tokens()->where('device_id', $device->id)->delete();   // mỗi máy một phiên
 
-            return Token::issue($account, Token::APP, $device);
+            return [Token::issue($account, Token::APP, $device), $device];
         });
 
-        return response()->json(['token' => $token, 'account' => $account->toApi()]);
+        return response()->json(['token' => $token] + $this->session($account, $device));
+    }
+
+    /** Tài khoản kèm cài đặt cho app; ghi lại máy này đã được gửi bộ cài đặt nào. */
+    private function session(Account $account, ?Device $device): array
+    {
+        $config = AppSetting::forApp($account);
+        if ($device && $device->config_version !== $config['version']) {
+            $device->update(['config_version' => $config['version'], 'config_at' => now()]);
+        }
+
+        return ['account' => $account->toApi(), 'config' => $config];
     }
 
     private function device(Account $account, array $data): Device
@@ -55,7 +67,7 @@ class AuthController
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json(['account' => $request->attributes->get('account')->toApi()]);
+        return response()->json($this->session($request->attributes->get('account'), $request->attributes->get('token')->device));
     }
 
     /** Luôn trả 204, kể cả khi phiên đã mất hay tài khoản bị khóa, để khách thoát ra được. */

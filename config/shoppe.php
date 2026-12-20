@@ -5,7 +5,10 @@ return [
     'setup_key' => (string) env('SETUP_KEY', ''),
     'google_api_key' => (string) env('GOOGLE_API_KEY', ''),
 
-    // Số giờ khách được dùng tạm khi app không nối được máy chủ
+    // Bản app đầu tiên nhận được cài đặt từ trang quản trị
+    'config_app_version' => '0.19.0',
+
+    // Số giờ khách được dùng tạm khi app không nối được máy chủ (đổi được ở trang quản trị, mục Gói)
     'offline_hours' => 24,
     // Đăng nhập sai quá số lần này trong số phút này thì phải chờ
     'login_tries' => 5,
@@ -14,7 +17,7 @@ return [
     'admin_hours' => 12,
 
     // Các gói. null = không giới hạn. max_shops, max_devices là mức điền sẵn khi tạo tài khoản,
-    // sau đó đổi được cho từng tài khoản.
+    // sau đó đổi được cho từng tài khoản. Gói Thường, VIP sửa được ở trang quản trị, mục Gói.
     'plans' => [
         'standard' => ['name' => 'Thường', 'max_shops' => 3, 'max_devices' => 1,
             'max_images' => 9, 'max_videos' => 2, 'multi_content' => false],

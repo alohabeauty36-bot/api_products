@@ -3,18 +3,21 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\ApiException;
+use App\Models\Plan;
 use App\Models\Setting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 class SettingController
 {
     public function show(): JsonResponse
     {
-        return response()->json(Setting::all() + [
+        return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['plans_json']) + [
             'google_api_key_set' => config('shoppe.google_api_key') !== '',
             'setup_open' => config('shoppe.setup_key') !== '',
-            'plans' => config('shoppe.plans'),
+            'plans' => Plan::all(),
+            'plans_editable' => Plan::EDITABLE,
             'product_lines' => config('shoppe.product_lines'),
         ]);
     }
@@ -29,7 +32,11 @@ class SettingController
             'app_sha256' => ['nullable', 'string', 'regex:/^[0-9a-fA-F]{64}$/'],
             'app_notes' => 'nullable|string|max:5000',
             'min_version' => $version,
+            'app_form' => 'nullable|string|max:20000',
         ]);
+        if (isset($data['app_form'])) {
+            $data['app_form'] = self::cleanForm($data['app_form']);
+        }
         if (isset($data['app_sha256'])) {
             $data['app_sha256'] = strtolower($data['app_sha256']);
         }
@@ -48,5 +55,44 @@ class SettingController
         Setting::put($new);
 
         return $this->show();
+    }
+
+    /** Sửa các gói. Số shop, số máy ở đây chỉ là mức điền sẵn khi tạo tài khoản hoặc đổi gói. */
+    public function plans(Request $request): JsonResponse
+    {
+        // Mỗi lượt đăng cần 1 ảnh đại diện và đủ ảnh sản phẩm, cho ít hơn thì khách không đăng được
+        $minImages = config('shoppe.gallery_need') + 1;
+        $rules = ['offline_hours' => 'required|integer|min:1|max:720'];
+        foreach (Plan::EDITABLE as $key) {
+            $rules += ["plans.$key.name" => 'required|string|max:50',
+                "plans.$key.max_shops" => 'present|nullable|integer|min:1|max:100000',
+                "plans.$key.max_devices" => 'present|nullable|integer|min:1|max:1000',
+                "plans.$key.max_images" => "present|nullable|integer|min:$minImages|max:10000",
+                "plans.$key.max_videos" => 'present|nullable|integer|min:1|max:10000',
+                "plans.$key.multi_content" => 'required|boolean'];
+        }
+        $names = ['name' => 'tên', 'max_shops' => 'số shop', 'max_devices' => 'số máy', 'max_images' => 'số ảnh',
+            'max_videos' => 'số video', 'multi_content' => 'nhiều tên, mô tả'];
+        $labels = ['offline_hours' => 'số giờ dùng tạm'];
+        foreach (Plan::all() as $key => $plan) {
+            foreach ($names as $field => $label) {
+                $labels["plans.$key.$field"] = "$label của gói {$plan['name']}";
+            }
+        }
+        $data = $request->validate($rules, [], $labels);
+        Setting::put(['plans_json' => json_encode($data['plans'], JSON_UNESCAPED_UNICODE), 'offline_hours' => $data['offline_hours']]);
+
+        return $this->show();
+    }
+
+    /** Phần đè lên cấu hình điền form Shopee (data/shopee_form.json của app). */
+    private static function cleanForm(string $text): string
+    {
+        $form = json_decode($text);
+        if (! $form instanceof \stdClass) {
+            throw ApiException::invalid('Cấu hình form Shopee không phải JSON hợp lệ. Nội dung phải nằm trong cặp ngoặc { } và không có dấu phẩy thừa.');
+        }
+
+        return $text;
     }
 }

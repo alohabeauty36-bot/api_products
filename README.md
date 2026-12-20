@@ -1,6 +1,6 @@
 # Máy chủ App Shoppe
 
-API tài khoản và kho sản phẩm theo [docs/API.md](docs/API.md), kèm trang quản trị để tạo tài khoản khách, gia hạn, đưa sản phẩm lên kho.
+API tài khoản và kho sản phẩm theo [docs/API.md](docs/API.md), kèm trang quản trị để tạo tài khoản khách, gia hạn, đưa sản phẩm lên kho và chỉnh cài đặt trên mọi app.
 
 - Laravel 13, PHP 8.3 trở lên (8.3, 8.4, 8.5).
 - MySQL 5.7 trở lên hoặc MariaDB 10.3 trở lên.
@@ -40,6 +40,25 @@ Xong thì vào `/quan-tri` để tạo tài khoản và sản phẩm.
 ### Lên bản mới
 
 Sao lưu database, giải nén zip mới đè lên (file zip không có `.env` nên cấu hình được giữ). Sau đó điền `SETUP_KEY`, mở `/cai-dat`, bỏ trống ô tên và mật khẩu, bấm **Cài đặt** để cập nhật bảng, rồi xóa trống `SETUP_KEY`.
+
+## Chỉnh cài đặt trên mọi app
+
+Vào `/quan-tri`, mục **Cài đặt app**. Cần app từ bản 0.19.0. Thay đổi tới máy khách trong vòng 30 phút, hoặc ngay khi khách mở lại app hay bấm **Tài khoản → Kiểm tra lại**.
+
+| Chọn | Nghĩa là |
+|---|---|
+| Khách tự chọn | Bạn không can thiệp |
+| Đặt sẵn, khách đổi được | App đổi theo mỗi khi bạn đổi giá trị, sau đó khách vẫn chỉnh lại được |
+| Bắt buộc | App luôn dùng giá trị này, ô trong app bị khóa. Lượt đăng đã xếp lịch cũng theo |
+
+Ô **Áp dụng cho** có ba tầng, tầng sau đè tầng trước: **Mọi khách**, từng **gói**, từng **tài khoản** (mở từ cửa sổ tài khoản, nút **Cài đặt app riêng**). Chuyển một mục từ Bắt buộc về Khách tự chọn thì máy khách giữ giá trị đang có và đổi được từ đó.
+
+- **Nâng cao: khi Shopee đổi giao diện**: sửa tên nút, vị trí ô trong form đăng cho mọi app mà không phải ra bản mới.
+- **Máy khách**: mọi máy đang dùng app, bản app, đã nhận cài đặt mới chưa.
+- **Gói**: tên gói, số ảnh, video, nhiều tên, số giờ dùng tạm khi mất mạng. Số shop, số máy ở đây là mức điền sẵn cho tài khoản mới.
+- **Hệ thống**: câu liên hệ hiện trong app, bản mới của app, bắt buộc lên bản.
+
+Bot token, Chat ID, proxy và shop của khách nằm trên máy khách, trang quản trị không xem và không đổi được.
 
 ## Đưa sản phẩm lên kho
 
@@ -84,11 +103,15 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `PUT /products/{id}/contents/{đợt}` | Thay các bộ tên, mô tả: `{"contents": [{"name", "description"}]}` |
 | `PUT /products/{id}/media` | Thay link dán tay: `{"covers": [], "images": [], "videos": []}` |
 | `POST /products/{id}/drive` | Đọc lại thư mục Google Drive |
-| `GET`, `PUT /settings` | Liên hệ, bản mới của app, phiên bản tối thiểu |
+| `GET`, `PUT /settings` | Liên hệ, bản mới của app, phiên bản tối thiểu, `app_form` (cấu hình form Shopee) |
+| `PUT /plans` | Sửa gói: `{"offline_hours": 24, "plans": {"standard": {...}, "vip": {...}}}` |
+| `GET /app-settings?scope=` | Cài đặt app của một tầng: `all`, `plan:vip`, `account:15` |
+| `PUT /app-settings` | Thay cả tầng: `{"scope": "all", "items": {"post_brand": {"mode": "locked", "value": "..."}}}`; `mode`: `free`, `preset`, `locked`. Mục không gửi là theo tầng trên |
+| `GET /devices?q=&status=&page=` | Mọi máy; `status`: `synced`, `waiting`, `unsupported`, `old_app`, `blocked` |
 
 Hosting chặn `PUT`, `PATCH`, `DELETE` thì gửi `POST` kèm header `X-HTTP-Method-Override`.
 
-Giới hạn của từng gói nằm trong `config/shoppe.php`.
+Mức gốc của từng gói nằm trong `config/shoppe.php`, phần sửa ở trang quản trị đè lên. Danh sách cài đặt app nằm trong `config/app_settings.php`.
 
 ## Dành cho người sửa code
 

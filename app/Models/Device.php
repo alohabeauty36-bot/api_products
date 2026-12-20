@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Device extends Model
 {
@@ -10,7 +11,12 @@ class Device extends Model
 
     protected $guarded = ['id'];
 
-    protected $casts = ['first_seen' => 'datetime', 'last_seen' => 'datetime'];
+    protected $casts = ['first_seen' => 'datetime', 'last_seen' => 'datetime', 'config_at' => 'datetime'];
+
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(Account::class);
+    }
 
     /** Mã máy rút gọn như trang đăng nhập của app: 5F0C-9A3B. */
     public function shortCode(): string

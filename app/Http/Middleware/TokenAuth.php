@@ -19,9 +19,11 @@ class TokenAuth
         $token->account->assertUsable();
 
         $device = $token->device;
-        if ($device && $device->last_seen->lt(now()->subMinutes(10))) {
-            $device->update(['last_seen' => now(),
-                'app_version' => mb_substr((string) $request->header('X-App-Version', $device->app_version), 0, 20)]);
+        if ($device) {
+            $version = mb_substr((string) $request->header('X-App-Version', $device->app_version), 0, 20);
+            if ($version !== $device->app_version || $device->last_seen->lt(now()->subMinutes(10))) {
+                $device->update(['last_seen' => now(), 'app_version' => $version]);
+            }
         }
         $request->attributes->set('token', $token);
         $request->attributes->set('account', $token->account);
