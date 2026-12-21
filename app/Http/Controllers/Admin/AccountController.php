@@ -6,6 +6,7 @@ use App\Exceptions\ApiException;
 use App\Models\Account;
 use App\Models\Device;
 use App\Models\Plan;
+use App\Models\Shop;
 use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,7 +23,7 @@ class AccountController
     public function index(Request $request): JsonResponse
     {
         $q = trim((string) $request->query('q'));
-        $page = Account::query()->withCount('devices')
+        $page = Account::query()->withCount(['devices', 'shops'])
             ->when($q !== '', fn ($query) => $query->whereKey($this->search($q)))
             ->when($request->query('status'), fn ($query, $status) => match ($status) {
                 'locked' => $query->where('locked', true),
@@ -66,6 +67,10 @@ class AccountController
             'devices' => $account->devices()->orderBy('id')->get()->map(fn (Device $d) => [
                 'id' => $d->id, 'code' => $d->shortCode(), 'name' => $d->device_name, 'app_version' => $d->app_version,
                 'first_seen' => $d->first_seen->toIso8601String(), 'last_seen' => $d->last_seen->toIso8601String()]),
+            // Gói N shop thì N shop dùng trước được đăng, các shop sau bị chặn tới khi xóa bớt
+            'shops' => $account->shops()->with('device')->get()->values()->map(fn (Shop $s, int $i) => $s->toApi() + [
+                'id' => $s->id, 'device' => $s->device?->shortCode() ?? '', 'allowed' => $account->max_shops === null || $i < $account->max_shops,
+                'posted' => $account->posts()->where('shop_key', $s->shop_key)->where('status', 'posted')->count()]),
         ]);
     }
 
@@ -140,6 +145,14 @@ class AccountController
         return response()->noContent();
     }
 
+    /** Xóa shop khách không dùng nữa để khách đăng được shop khác. Lượt đăng cũ vẫn giữ trong thống kê. */
+    public function removeShop(Account $account, int $shop): Response
+    {
+        $account->shops()->findOrFail($shop)->delete();
+
+        return response()->noContent();
+    }
+
     private function validated(Request $request, ?Account $account): array
     {
         $need = $account ? 'sometimes|required' : 'required';
@@ -201,7 +214,7 @@ class AccountController
 
     private static function toApi(Account $a): array
     {
-        return $a->toApi() + ['max_devices' => $a->max_devices, 'devices_count' => $a->devices_count,
+        return $a->toApi() + ['max_devices' => $a->max_devices, 'devices_count' => $a->devices_count, 'shops_count' => $a->shops_count ?? $a->shops()->count(),
             'locked' => $a->locked, 'expired' => $a->expired(), 'note' => $a->note,
             'created_at' => $a->created_at->toIso8601String()];
     }

@@ -6,12 +6,12 @@ let settings = {};
 
 const PAGES = {
     home: ['Tổng quan', 'home', (m) => showHome(m)],
-    accounts: ['Tài khoản', 'users', (m) => showAccounts(m)], devices: ['Máy khách', 'device', (m) => showDevices(m)], plans: ['Gói', 'plan', (m) => showPlans(m)],
+    accounts: ['Tài khoản', 'users', (m) => showAccounts(m)], posts: ['Lượt đăng', 'upload', (m, tab) => showPosts(m, tab)], devices: ['Máy khách', 'device', (m) => showDevices(m)], plans: ['Gói', 'plan', (m) => showPlans(m)],
     app: ['Cài đặt app', 'sliders', (m, tab) => showAppSettings(m, tab)],
     products: ['Sản phẩm', 'box', (m) => showProducts(m)], batches: ['Đợt nội dung', 'layers', (m) => showBatches(m)],
     settings: ['Hệ thống', 'server', (m, tab) => showSettings(m, tab)], apis: ['Quản lý API', 'shield', (m, tab) => showApis(m, tab)], logs: ['Nhật ký', 'log', (m, tab) => showLogs(m, tab)],
 };
-const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']]];
+const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'posts', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']]];
 
 // ------------------------------------------------------------------ đăng nhập
 function brand() {
@@ -103,7 +103,7 @@ async function start() {
 
 // ------------------------------------------------------------------ tổng quan
 async function showHome(main) {
-    const [soon, devices, missing, calls, server] = await Promise.all([api('GET', '/accounts?status=soon'), api('GET', '/devices'), api('GET', '/products?status=missing'), api('GET', '/logs?days=1'), api('GET', '/server-errors')]);
+    const [soon, devices, missing, calls, server, posts] = await Promise.all([api('GET', '/accounts?status=soon'), api('GET', '/devices'), api('GET', '/products?status=missing'), api('GET', '/logs?days=1'), api('GET', '/server-errors'), api('GET', '/posts/summary?days=7')]);
     const go = (page, filter, status) => () => { Object.assign(filter, { q: '', status }); open(page); };
     const fact = (n, text, run, cls = '') => h('button', { type: 'button', className: cls, onclick: run }, h('b', {}, n.toLocaleString('vi-VN')), text);
     const a = soon.counts, d = devices.counts, p = missing.counts;
@@ -115,6 +115,7 @@ async function showHome(main) {
             fact(a.expired, 'khách đã hết hạn', go('accounts', accountFilter, 'expired'), a.expired ? 'bad' : ''),
             fact(d.waiting + d.unsupported, 'máy chưa nhận cài đặt', go('devices', deviceFilter, d.unsupported > d.waiting ? 'unsupported' : 'waiting'), d.waiting + d.unsupported ? 'warn' : ''),
             fact(p.ready, 'sản phẩm đăng được', go('products', productFilter, 'ready')),
+            fact(posts.counts.posted, 'sản phẩm khách đăng trong 7 ngày', () => { postFilter.days = '7'; open('posts'); }),
             fact(calls.counts.error, 'lượt gọi lỗi trong 24 giờ', () => { Object.assign(logFilter, { q: '', status: 'error', days: '1' }); open('logs', 'luot-goi'); }, calls.counts.error ? 'warn' : ''),
             fact(server.items.length, 'lỗi máy chủ chưa xử lý', () => open('logs', 'may-chu'), server.items.length ? 'bad' : '')),
         h('div', { className: 'two' },
@@ -142,7 +143,7 @@ const showAccounts = (main) => listPage(main, {
     heads: ['Khách', 'Gói', 'Số shop', 'Số máy', 'Dùng đến', 'Trạng thái'], empty: 'Chưa có tài khoản nào. Bấm Thêm tài khoản để tạo.',
     row: (a, reload) => ({ open: () => accountDialog(a.id, reload), cells: [
         h('td', {}, link(a.username, () => accountDialog(a.id, reload)), sub([a.full_name, a.note].filter(Boolean).join(', '))), tag(a.plan_name, a.plan === 'vip' ? 'vip' : ''),
-        num(a.limits.max_shops ?? 'Không giới hạn'), num(a.max_devices ? `${a.devices_count} / ${a.max_devices}` : a.devices_count), num(day(a.expires_at) || 'Không có hạn'), accountState(a)] }),
+        num(a.limits.max_shops ? `${a.shops_count} / ${a.limits.max_shops}` : a.shops_count), num(a.max_devices ? `${a.devices_count} / ${a.max_devices}` : a.devices_count), num(day(a.expires_at) || 'Không có hạn'), accountState(a)] }),
 });
 
 async function accountDialog(id, reload, tab = 'thong-tin') {
@@ -212,8 +213,11 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
             await reload();
         }, 'danger')));
     const logs = accountLogs(id);
+    const posts = accountPosts(id);
+    const over = a.limits.max_shops !== null && a.shops.length > a.limits.max_shops;
     const view = dlg.tabs([{ key: 'thong-tin', label: 'Thông tin', panel: info }, a.plan !== 'admin' && { key: 'gia-han', label: 'Gia hạn', panel: renew },
-        { key: 'may', label: 'Máy đang dùng', count: a.devices.length, panel: devices }, { key: 'nhat-ky', label: 'Nhật ký', panel: logs.box, load: logs.load }, { key: 'quan-ly', label: 'Quản lý', panel: manage }], tab);
+        { key: 'may', label: 'Máy đang dùng', count: a.devices.length, panel: devices }, { key: 'shop', label: over ? 'Shop (vượt gói)' : 'Shop', count: a.shops.length, panel: accountShops(a, refresh) },
+        { key: 'luot-dang', label: 'Lượt đăng', panel: posts.box, load: posts.load }, { key: 'nhat-ky', label: 'Nhật ký', panel: logs.box, load: logs.load }, { key: 'quan-ly', label: 'Quản lý', panel: manage }], tab);
 }
 
 // ------------------------------------------------------------------ hệ thống

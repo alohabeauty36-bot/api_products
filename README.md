@@ -91,6 +91,14 @@ Vào `/quan-tri`, mục **Cài đặt app**. Cần app từ bản 0.19.0. Thay �
 - **Gói**: tên gói, số ảnh, video, nhiều tên, số giờ dùng tạm khi mất mạng. Số shop, số máy ở đây là mức điền sẵn cho tài khoản mới.
 - **Hệ thống**: câu liên hệ hiện trong app, bản mới của app, bắt buộc lên bản.
 
+### Lượt đăng và số shop
+
+Từ app 0.21.0, trước mỗi lượt đăng app khai shop Shopee sắp đăng cho máy chủ, sau đó báo lại kết quả.
+
+- **Số shop của gói do máy chủ giữ**, tính chung mọi máy của khách. Shop vượt gói không đăng được. Khách đổi shop thì mở khách đó trong **Tài khoản**, tab **Shop**, xóa shop cũ.
+- Mục **Lượt đăng**: sản phẩm kho được đăng nhiều nhất, khách đăng nhiều nhất, và tab **Khách không đăng** liệt kê khách còn hạn mà không đăng gì, để hỏi thăm trước khi họ hết hạn.
+- Gói Thường: mỗi khách nhận 1 bộ tên và 9 ảnh khác nhau trong kho, cố định theo tài khoản, để các shop gói Thường không đăng trùng hệt nhau.
+
 ### Nhật ký
 
 Mục **Nhật ký** cho biết khách nào đang gọi API nào, gặp lỗi gì, và lỗi bên trong máy chủ.
@@ -151,6 +159,9 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `GET`, `PATCH`, `DELETE /accounts/{id}` | Xem (kèm danh sách máy), sửa, xóa. Khóa: `{"locked": true}` |
 | `POST /accounts/{id}/renew` | Gia hạn: `{"months": 3}` |
 | `DELETE /accounts/{id}/devices/{máy}` | Xóa máy cũ |
+| `DELETE /accounts/{id}/shops/{shop}` | Xóa shop khách không dùng nữa, để đăng được shop khác |
+| `GET /posts?q=&status=&days=&account=&product=&page=` | Lượt đăng app báo lại; `status`: `posted`, `exists`, `failed`; `days`: 1, 7, 30, 90 |
+| `GET /posts/summary?days=` | Sản phẩm đăng nhiều, khách đăng nhiều, khách còn hạn không đăng gì |
 | `GET`, `POST /batches`, `PATCH`, `DELETE /batches/{id}` | Đợt nội dung |
 | `POST /batches/{id}/activate` | Chuyển mọi sản phẩm đã viết nội dung sang đợt này |
 | `GET`, `POST /products`, `GET`, `PATCH`, `DELETE /products/{id}` | Sản phẩm; lọc danh sách bằng `status`: `ready`, `missing`, `hidden` |

@@ -24,6 +24,16 @@ class Account extends Model
         return $this->hasMany(Device::class);
     }
 
+    public function shops(): HasMany
+    {
+        return $this->hasMany(Shop::class)->orderBy('first_seen')->orderBy('id');
+    }
+
+    public function posts(): HasMany
+    {
+        return $this->hasMany(Post::class);
+    }
+
     public function tokens(): HasMany
     {
         return $this->hasMany(Token::class);

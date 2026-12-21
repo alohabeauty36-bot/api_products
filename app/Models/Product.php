@@ -63,8 +63,9 @@ class Product extends Model
     {
         $plan = $account->plan();
         $contents = $this->currentContents();
-        if (! $plan['multi_content']) {
-            $contents = $contents->take(1);
+        if (! $plan['multi_content'] && $contents->count() > 1) {
+            // Mỗi khách một bộ, cố định theo tài khoản: các shop gói Thường không cùng một tên
+            $contents = collect([$contents[self::pick($account, $this->id) % $contents->count()]]);
         }
         $out = [
             'id' => $this->id,
@@ -89,11 +90,22 @@ class Product extends Model
             fn ($kind) => $byKind->get($kind, collect())->count(), array_values(ProductMedia::KINDS)));
         $out = [];
         foreach (ProductMedia::KINDS as $key => $kind) {
-            $out[$key] = $byKind->get($kind, collect())->take($cut[$key])
-                ->map(fn ($m) => ['id' => $m->media_key, 'name' => $m->name, 'url' => $m->url])->values()->all();
+            $list = $byKind->get($kind, collect());
+            if ($cut[$key] < $list->count()) {
+                // Gói bị cắt: mỗi khách nhận một tập khác nhau, cố định theo tài khoản (gọi lại không gom thêm được).
+                // Xếp theo mã băm của từng file nên thêm, bớt ảnh trên kho chỉ đổi vài ảnh của khách
+                $list = $list->sortBy(fn ($m) => self::pick($account, "$this->id|$m->media_key"))->take($cut[$key]);
+            }
+            $out[$key] = $list->map(fn ($m) => ['id' => $m->media_key, 'name' => $m->name, 'url' => $m->url])->values()->all();
         }
 
         return $out;
+    }
+
+    /** Số cố định cho một tài khoản và một khóa: cùng khách cùng kết quả, khác khách thì khác. */
+    private static function pick(Account $account, string $key): int
+    {
+        return (int) hexdec(substr(hash('sha256', "$account->id|$key"), 0, 7));
     }
 
     /** Số ảnh, video tài khoản được thấy. max_images tính cả ảnh đại diện. */

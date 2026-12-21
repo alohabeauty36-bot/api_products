@@ -173,6 +173,8 @@ textarea.short { min-height: 76px; }
 .facts { display: flex; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 26px; overflow: hidden; }
 .facts button { flex: 1 1 150px; display: block; padding: 14px 18px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: none; text-align: left; white-space: normal; font-weight: 400; color: var(--muted); }
 .facts button:last-child { border-right: 0; }
+.facts > div { flex: 1 1 150px; padding: 14px 18px; border-right: 1px solid var(--line); color: var(--muted); }
+.facts > div:last-child { border-right: 0; }
 .facts button:hover { background: var(--bg); }
 .facts button:focus-visible { outline-offset: -2px; }
 .facts b { display: block; font-size: 26px; line-height: 1.25; color: var(--ink); font-variant-numeric: tabular-nums; }

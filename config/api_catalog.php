@@ -16,6 +16,12 @@ return [
         'off_warning' => 'App không biết có bản mới.'],
     'POST v1/app/errors' => ['name' => 'App báo lỗi', 'about' => 'App gửi lại các lượt gọi bị mất mạng', 'auth' => 'signed', 'per' => 'account', 'limit' => 10, 'off' => true,
         'off_warning' => 'Nhật ký không còn các lượt gọi không tới được máy chủ.'],
+    'POST v1/shops' => ['name' => 'Khai shop trước khi đăng', 'about' => 'App gửi mã shop Shopee, máy chủ kiểm tra số shop của gói', 'auth' => 'signed', 'per' => 'account', 'limit' => 120, 'off' => true,
+        'off_warning' => 'App mới không đăng được lượt nào cho tới khi bật lại. App cũ hơn 0.21.0 không bị ảnh hưởng.'],
+    'POST v1/posts' => ['name' => 'Báo lượt đăng', 'about' => 'App gửi kết quả từng lượt đăng', 'auth' => 'signed', 'per' => 'account', 'limit' => 60, 'off' => true,
+        'off_warning' => 'Không còn thống kê lượt đăng. App giữ lại và gửi khi bật lại.'],
+    'GET v1/posts' => ['name' => 'Nhật ký đăng chung', 'about' => 'App lấy các lượt đăng của máy khác cùng tài khoản', 'auth' => 'signed', 'per' => 'account', 'limit' => 30, 'off' => true,
+        'off_warning' => 'Các máy của cùng một khách không thấy lượt đăng của nhau. Kiểm tra trùng tên trên shop vẫn chạy.'],
     'POST v1/auth/logout' => ['name' => 'Đăng xuất', 'about' => 'Hủy phiên trên máy đó', 'auth' => 'none', 'per' => 'ip', 'limit' => 60, 'off' => false, 'off_warning' => ''],
     'v1/admin' => ['name' => 'Trang quản trị', 'about' => 'Mọi API của trang này', 'auth' => 'admin', 'per' => 'ip', 'limit' => 300, 'off' => false, 'off_warning' => ''],
 ];

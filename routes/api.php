@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\AppSettingController;
 use App\Http\Controllers\Admin\BatchController;
 use App\Http\Controllers\Admin\DeviceController;
 use App\Http\Controllers\Admin\LogController;
+use App\Http\Controllers\Admin\PostController as AdminPostController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\SecurityController;
 use App\Http\Controllers\Admin\SessionController;
@@ -13,6 +14,8 @@ use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ErrorReportController;
 use App\Http\Controllers\LibraryController;
+use App\Http\Controllers\PostController;
+use App\Http\Controllers\ShopController;
 use Illuminate\Support\Facades\Route;
 
 // ---------------------------------------------------------------- app của khách (docs/API.md)
@@ -27,6 +30,9 @@ Route::middleware('app.version')->group(function () {
         Route::get('products', [LibraryController::class, 'index']);
         Route::get('products/{id}/media', [LibraryController::class, 'media']);
         Route::post('app/errors', ErrorReportController::class);
+        Route::post('shops', [ShopController::class, 'store']);
+        Route::get('posts', [PostController::class, 'index']);
+        Route::post('posts', [PostController::class, 'store']);
     });
 });
 
@@ -39,6 +45,9 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::apiResource('accounts', AccountController::class);
         Route::post('accounts/{account}/renew', [AccountController::class, 'renew']);
         Route::delete('accounts/{account}/devices/{device}', [AccountController::class, 'removeDevice']);
+        Route::delete('accounts/{account}/shops/{shop}', [AccountController::class, 'removeShop'])->whereNumber('shop');
+        Route::get('posts', [AdminPostController::class, 'index']);
+        Route::get('posts/summary', [AdminPostController::class, 'summary']);
 
         Route::apiResource('batches', BatchController::class)->except('show');
         Route::post('batches/{batch}/activate', [BatchController::class, 'activate']);

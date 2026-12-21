@@ -94,7 +94,27 @@ class AppApiTest extends TestCase
 
         $media = $this->getJson('/v1/products/tra-hoa-cuc/media')->assertOk()->json();
         $this->assertSame([1, 8, 2], [count($media['covers']), count($media['images']), count($media['videos'])]);
-        $this->assertStringNotContainsString('image-9', json_encode($media));
+        $this->assertSame($media, $this->getJson('/v1/products/tra-hoa-cuc/media')->json(), 'Gọi lại phải ra đúng bộ cũ');
+    }
+
+    public function test_goi_thuong_moi_khach_mot_bo_anh_va_ten_khac_nhau(): void
+    {
+        $this->product(contents: 4, covers: 6, images: 40);
+        $seen = ['name' => [], 'cover' => [], 'images' => []];
+        for ($i = 1; $i <= 6; $i++) {
+            $this->account("khach$i");
+            $this->withToken($this->login("khach$i", "may-$i")->json('token'));
+            $seen['name'][] = $this->getJson('/v1/products')->json('items.0.contents.0.name');
+            $media = $this->getJson('/v1/products/tra-hoa-cuc/media')->json();
+            $seen['cover'][] = $media['covers'][0]['id'];
+            $ids = array_column($media['images'], 'id');
+            $this->assertCount(8, array_unique($ids));
+            sort($ids);
+            $seen['images'][] = implode(',', $ids);
+        }
+        $this->assertGreaterThan(1, count(array_unique($seen['name'])), 'Các khách gói Thường phải nhận bộ tên khác nhau');
+        $this->assertGreaterThan(1, count(array_unique($seen['cover'])));
+        $this->assertCount(6, array_unique($seen['images']), 'Mỗi khách một bộ 8 ảnh');
     }
 
     public function test_kho_goi_vip_du_het_va_chi_dot_dang_dung(): void
