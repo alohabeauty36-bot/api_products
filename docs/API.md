@@ -232,7 +232,7 @@ Từ app 0.21.0. Bạn bật thanh toán ở trang quản trị thì `/auth/logi
 }
 ```
 
-App hiện số tài khoản, nội dung `code` và bảng giá trong hộp thoại Tài khoản và khi sắp hết hạn. `qr` là chuỗi VietQR (chuẩn NAPAS) đã có số tiền và nội dung, để vẽ mã QR. Khách chuyển đúng số tiền với nội dung có `code` thì máy chủ tự gia hạn khi SePay báo tiền về; sai số tiền hoặc thiếu mã thì chờ người bán xử lý tay.
+App hiện số tài khoản, nội dung `code` và bảng giá trong hộp thoại Tài khoản và khi sắp hết hạn. `qr` là chuỗi VietQR (chuẩn NAPAS) đã có số tiền và nội dung, để vẽ mã QR. Khách chuyển đúng số tiền với nội dung có `code` thì máy chủ tự gia hạn khi SePay báo tiền về; sai số tiền hoặc thiếu mã thì chờ người bán xử lý tay. Tài khoản đã hết hạn thì `message` của lỗi `ACCOUNT_EXPIRED` cũng ghi sẵn cách chuyển khoản, vì khách đang ở trang đăng nhập.
 
 ## 3. Đăng xuất: `POST /auth/logout`
 

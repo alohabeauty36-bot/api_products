@@ -57,6 +57,15 @@ class PaymentTest extends TestCase
         $this->assertMatchesRegularExpression('/6304[0-9A-F]{4}$/', $qr);
     }
 
+    public function test_het_han_thi_cau_bao_co_cach_chuyen_khoan(): void
+    {
+        $account = $this->account(with: ['expires_at' => now()->subDay()]);
+        $this->assertStringNotContainsString('Tự gia hạn', $this->login()->json('error.message'));
+        $this->setup_pay();
+        $message = $this->login()->assertStatus(403)->json('error.message');
+        $this->assertStringContainsString("chuyển 150.000đ (1 tháng) tới Vietcombank 0123456789 NGUYEN VAN CHU, nội dung GH$account->id", $message);
+    }
+
     public function test_vietqr_dung_ma_kiem_tra(): void
     {
         // Mẫu tính tay: CRC16-CCITT (0xFFFF) của chuỗi chuẩn "123456789" là 29B1
