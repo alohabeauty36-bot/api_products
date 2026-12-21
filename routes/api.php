@@ -70,6 +70,8 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::get('settings', [SettingController::class, 'show']);
         Route::put('settings', [SettingController::class, 'update']);
         Route::put('plans', [SettingController::class, 'plans']);
+        Route::get('notices', [SettingController::class, 'notices']);
+        Route::put('notices', [SettingController::class, 'saveNotices']);
 
         Route::get('apis', [ApiController::class, 'index']);
         Route::put('apis', [ApiController::class, 'update']);

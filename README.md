@@ -54,7 +54,7 @@ Mục **Quản lý API** trong `/quan-tri`:
 | Tab | Làm gì |
 |---|---|
 | Danh sách API | Từng API đang được gọi bao nhiêu, lỗi bao nhiêu. Bấm vào để tắt, đặt giới hạn lượt mỗi phút, viết câu khách thấy khi tắt |
-| Chống tấn công | Bắt app ký từng lượt gọi, tự chặn IP gọi sai liên tục, thời hạn phiên, chỉ cho vào trang quản trị từ một số IP |
+| Chống tấn công | Bắt app ký từng lượt gọi, chỉ đưa ảnh kho cho shop được đăng, tự chặn IP gọi sai liên tục, thời hạn phiên, chỉ cho vào trang quản trị từ một số IP |
 | IP bị chặn | Chặn, bỏ chặn. Cũng chặn được ngay từ một dòng trong Nhật ký |
 | Phiên đăng nhập | Ai đang vào trang quản trị, cho thoát từ xa, đăng xuất mọi app |
 | Xác minh 2 bước | Mật khẩu kèm mã trên điện thoại, 8 mã dự phòng |
@@ -89,13 +89,16 @@ Vào `/quan-tri`, mục **Cài đặt app**. Cần app từ bản 0.19.0. Thay �
 - Tab **Form Shopee**: khi Shopee đổi giao diện, sửa tên nút, vị trí ô trong form đăng cho mọi app mà không phải ra bản mới.
 - **Máy khách**: mọi máy đang dùng app, bản app, đã nhận cài đặt mới chưa.
 - **Gói**: tên gói, số ảnh, video, nhiều tên, số giờ dùng tạm khi mất mạng. Số shop, số máy ở đây là mức điền sẵn cho tài khoản mới.
-- **Hệ thống**: câu liên hệ hiện trong app, bản mới của app, bắt buộc lên bản.
+- **Hệ thống**: câu liên hệ hiện trong app, thông báo cho khách, bản mới của app, bắt buộc lên bản.
+- **Hệ thống → Thông báo cho khách** (app từ 0.21.0): tối đa 10 thông báo, gửi mọi khách hoặc theo gói, có ngày tự ẩn. App hiện thành dải trên cùng cửa sổ, khách bấm **Đã đọc** thì ẩn trên máy đó. Sửa nội dung thì khách thấy lại.
 
 ### Lượt đăng và số shop
 
 Từ app 0.21.0, trước mỗi lượt đăng app khai shop Shopee sắp đăng cho máy chủ, sau đó báo lại kết quả.
 
 - **Số shop của gói do máy chủ giữ**, tính chung mọi máy của khách. Shop vượt gói không đăng được. Khách đổi shop thì mở khách đó trong **Tài khoản**, tab **Shop**, xóa shop cũ.
+- App gửi kèm mã shop khi lấy ảnh kho; máy chủ chỉ đưa link cho shop đã khai và còn trong gói. Khi mọi máy ở mục **Máy khách** đã lên app 0.21.0, bật **Quản lý API → Chống tấn công → Chỉ đưa ảnh kho cho shop được đăng**: lúc đó app bị sửa để bỏ bước khai shop cũng không lấy được ảnh kho.
+- Danh sách **Sản phẩm** có cột **Đã đăng 30 ngày**; cửa sổ sản phẩm có tab **Lượt đăng** (khách nào đăng lên shop nào).
 - Mục **Lượt đăng**: sản phẩm kho được đăng nhiều nhất, khách đăng nhiều nhất, và tab **Khách không đăng** liệt kê khách còn hạn mà không đăng gì, để hỏi thăm trước khi họ hết hạn.
 - Gói Thường: mỗi khách nhận 1 bộ tên và 9 ảnh khác nhau trong kho, cố định theo tài khoản, để các shop gói Thường không đăng trùng hệt nhau.
 

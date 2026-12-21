@@ -27,6 +27,7 @@ class PostController
             ->orderByDesc('id')->paginate(self::PER_PAGE);
         $counts = Post::query()->where('posted_at', '>=', now()->subDays($days))
             ->when($request->query('account'), fn ($query, $id) => $query->where('account_id', $id))
+            ->when($request->query('product'), fn ($query, $id) => $query->where('product_id', $id))
             ->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
 
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(),

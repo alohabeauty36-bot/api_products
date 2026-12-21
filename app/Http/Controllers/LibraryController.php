@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Exceptions\ApiException;
 use App\Models\Product;
 use App\Models\Setting;
+use App\Models\Shop;
+use App\Services\Security;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -26,10 +28,35 @@ class LibraryController
 
     public function media(Request $request, string $id): JsonResponse
     {
+        $this->assertShop($request);
         $product = Product::query()->ready()->with('media')->find($id)
             ?? throw ApiException::notFound('Sản phẩm này không còn trong kho. Hãy bấm Đồng bộ kho.');
 
         return response()->json($product->mediaToApi($request->attributes->get('account')));
+    }
+
+    /**
+     * Link ảnh, video chỉ đưa cho shop được đăng: app gửi kèm ?shop= (mã Shopee đã khai ở POST /shops).
+     * Bật "Bắt khai shop khi lấy ảnh kho" thì thiếu mã cũng bị từ chối, sửa app bỏ bước khai shop không lấy được ảnh.
+     */
+    private function assertShop(Request $request): void
+    {
+        $key = (string) $request->query('shop', '');
+        $account = $request->attributes->get('account');
+        if ($key === '') {
+            if (Security::get('require_shop') && ! $account->isAdmin()) {
+                throw new ApiException(409, 'SHOP_REQUIRED', 'Bản app này chưa gửi mã shop khi lấy ảnh kho. Bấm Cập nhật để lên bản mới rồi đăng lại.');
+            }
+
+            return;
+        }
+        $state = preg_match('/^[A-Za-z0-9_-]{1,40}$/', $key) ? Shop::check($account, $key) : 'unknown';
+        if ($state === 'unknown') {
+            throw new ApiException(409, 'SHOP_UNKNOWN', 'Shop này chưa được khai với máy chủ. Đăng nhập Shopee trong profile của shop rồi đăng lại.');
+        }
+        if ($state === 'limit') {
+            throw new ApiException(409, 'SHOP_LIMIT', "Shop này vượt số shop của gói {$account->plan()['name']}. Liên hệ ".Setting::contact().' để đổi shop hoặc nâng gói.');
+        }
     }
 
     public function latestApp(): JsonResponse

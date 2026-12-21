@@ -25,6 +25,18 @@ class Shop extends Model
         return $this->belongsTo(Device::class);
     }
 
+    /** Shop này có được đăng không: '' = được, 'unknown' = chưa khai, 'limit' = vượt số shop của gói. */
+    public static function check(Account $account, string $key): string
+    {
+        $keys = $account->shops()->pluck('shop_key');
+        $at = $keys->search($key);
+        if ($at === false) {
+            return 'unknown';
+        }
+
+        return $account->max_shops !== null && $at >= $account->max_shops ? 'limit' : '';
+    }
+
     public function toApi(): array
     {
         return ['key' => $this->shop_key, 'name' => $this->name, 'first_seen' => $this->first_seen->toIso8601String(),

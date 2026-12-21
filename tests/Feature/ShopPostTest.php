@@ -128,4 +128,38 @@ class ShopPostTest extends TestCase
         $this->assertSame(1, $this->withHeaders($admin)->getJson('/v1/admin/posts?q=riêng')->json('total'));
         $this->assertSame(3, $this->withHeaders($admin)->getJson('/v1/admin/posts?q=an')->json('total'));
     }
+
+    public function test_anh_kho_chi_dua_cho_shop_duoc_dang(): void
+    {
+        $this->product();
+        $account = $this->account(with: ['max_shops' => 1]);
+        $this->withToken($this->login()->json('token'));
+        $this->getJson('/v1/products/tra-hoa-cuc/media')->assertOk();                  // chưa bật: app cũ vẫn lấy được
+        $this->assertApiError($this->getJson('/v1/products/tra-hoa-cuc/media?shop=111'), 409, 'SHOP_UNKNOWN');
+        $this->shop('111')->assertOk();
+        $this->getJson('/v1/products/tra-hoa-cuc/media?shop=111')->assertOk()->assertJsonCount(8, 'images');
+        $account->shops()->create(['shop_key' => '222', 'first_seen' => now()->addMinute(), 'last_seen' => now()]);
+        $this->assertApiError($this->getJson('/v1/products/tra-hoa-cuc/media?shop=222'), 409, 'SHOP_LIMIT');
+
+        $this->withHeaders($this->adminHeaders())->putJson('/v1/admin/security', ['require_shop' => true])->assertOk()
+            ->assertJsonPath('settings.require_shop', true);
+        $this->withHeaders(['Authorization' => 'Bearer '.$this->login()->json('token')]);
+        $this->assertApiError($this->getJson('/v1/products/tra-hoa-cuc/media'), 409, 'SHOP_REQUIRED');
+        $this->getJson('/v1/products/tra-hoa-cuc/media?shop=111')->assertOk();
+    }
+
+    public function test_quan_tri_thay_luot_dang_theo_san_pham(): void
+    {
+        $this->product();
+        $this->product('tra-gung');
+        $this->account();
+        $this->withToken($this->login()->json('token'))->postJson('/v1/posts', ['posts' => [
+            ['ref' => '1', 'shop' => '111', 'product_id' => 'tra-hoa-cuc', 'name' => 'Trà', 'status' => 'posted', 'ago' => 10],
+            ['ref' => '2', 'shop' => '222', 'product_id' => 'tra-hoa-cuc', 'name' => 'Trà', 'status' => 'posted', 'ago' => 10],
+            ['ref' => '3', 'shop' => '222', 'product_id' => 'tra-gung', 'name' => 'Gừng', 'status' => 'failed', 'ago' => 10]]])->assertOk();
+        $admin = $this->adminHeaders();
+        $items = collect($this->withHeaders($admin)->getJson('/v1/admin/products')->assertOk()->json('items'))->pluck('posted_30d', 'id')->all();
+        $this->assertSame(['tra-gung' => 0, 'tra-hoa-cuc' => 2], $items);
+        $this->getJson('/v1/admin/posts?product=tra-gung')->assertJson(['total' => 1, 'counts' => ['total' => 1, 'failed' => 1, 'posted' => 0]]);
+    }
 }

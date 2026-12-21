@@ -77,3 +77,16 @@ function accountPosts(id) {
     };
     return { box, load };
 }
+
+/** Tab Lượt đăng trong cửa sổ sản phẩm: khách nào đăng sản phẩm này lên shop nào. */
+function productPosts(id) {
+    const box = h('div');
+    const load = async () => {
+        try {
+            const d = await api('GET', `/posts?${new URLSearchParams({ product: id, days: 30 })}`);
+            box.replaceChildren(h('p', { className: 'muted' }, d.total ? `30 ngày qua: ${d.counts.posted} lượt đã đăng, ${d.counts.exists} lượt shop có sẵn, ${d.counts.failed} lượt lỗi. Dưới đây là ${d.items.length} lượt gần nhất.`
+                : 'Chưa khách nào báo đăng sản phẩm này trong 30 ngày.'), ...(d.total ? [table(['Lúc', 'Khách', 'Tên đã đăng', 'Kết quả'], d.items.map((r) => postRow(r)), '')] : []));
+        } catch (err) { box.replaceChildren(h('p', { className: 'notice error' }, err.message)); }
+    };
+    return { box, load };
+}

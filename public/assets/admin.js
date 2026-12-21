@@ -236,10 +236,45 @@ async function showSettings(main, tab) {
     const drive = h('div', {}, h('p', {}, s.google_api_key_set ? tag('Đã có khóa Google', 'ok') : tag('Chưa có khóa Google', 'warn')),
         h('p', { className: 'muted' }, s.google_api_key_set ? 'Máy chủ đọc được ảnh, video từ thư mục Google Drive của từng sản phẩm.'
             : 'Điền GOOGLE_API_KEY trong file .env trên hosting để máy chủ đọc được thư mục Google Drive. Chưa có khóa thì dán link từng file trong sản phẩm.'));
-    const card = h('div', { className: 'card' }, contact, release, drive);
-    const view = tabs([{ key: 'lien-he', label: 'Liên hệ', panel: contact }, { key: 'phat-hanh', label: 'Bản phát hành', panel: release }, { key: 'google-drive', label: 'Google Drive', panel: drive }],
+    const notices = await noticeEditor();
+    const card = h('div', { className: 'card' }, contact, release, drive, notices.box);
+    const view = tabs([{ key: 'lien-he', label: 'Liên hệ', panel: contact }, { key: 'thong-bao', label: 'Thông báo cho khách', count: notices.live, panel: notices.box },
+        { key: 'phat-hanh', label: 'Bản phát hành', panel: release }, { key: 'google-drive', label: 'Google Drive', panel: drive }],
         tab, (key) => setTab('settings', key));
     main.replaceChildren(pageHead('Hệ thống'), view.bar, card);
+}
+
+/** Thông báo cho khách: app hiện thành dải trên cùng cửa sổ, khách bấm Đã đọc thì ẩn. */
+async function noticeEditor() {
+    const d = await api('GET', '/notices');
+    const list = h('div', { className: 'notices' });
+    const opts = (map) => Object.entries(map);
+    const row = (n = { level: 'info', target: 'all', until: null, text: '' }) => {
+        const item = h('fieldset', { className: 'notice-item' }, h('input', { type: 'hidden', name: 'id', value: n.id ?? '' }),
+            field('Nội dung', 'text', n.text, { type: 'textarea', required: true, maxLength: 500, placeholder: 'Ví dụ: Tối nay 22h-23h máy chủ bảo trì, app vẫn dùng được, chỉ chưa đồng bộ kho.' }),
+            h('div', { className: 'grid' }, field('Mức', 'level', n.level, { options: opts(d.levels) }), field('Gửi cho', 'target', n.target, { options: opts(d.targets) }),
+                field('Tự ẩn sau ngày', 'until', n.until ?? '', { type: 'date', hint: n.expired ? 'Đã quá ngày, khách không còn thấy' : 'Bỏ trống là hiện tới khi bạn xóa' })),
+            h('div', { className: 'bar end' }, button('Xóa thông báo này', () => { item.remove(); box.dataset.dirty = '1'; }, 'danger')));
+        return item;
+    };
+    list.append(...d.items.map(row));
+    const add = button('Thêm thông báo', () => {
+        if (list.children.length >= d.max) { toast(`Tối đa ${d.max} thông báo. Xóa bớt thông báo cũ rồi thêm.`, true); return; }
+        list.append(row());
+        list.lastElementChild.querySelector('textarea').focus();
+    });
+    const box = form([h('p', { className: 'muted' }, 'App hiện thông báo thành dải trên cùng cửa sổ, nhận trong vòng 30 phút. Khách bấm Đã đọc thì thông báo đó ẩn trên máy họ; sửa nội dung thì khách thấy lại.'),
+        list, h('div', { className: 'bar' }, add)], 'Lưu thông báo', async () => {
+        const items = [...list.children].map((el) => {
+            const v = (name) => el.querySelector(`[name=${name}]`).value.trim();
+            return { id: v('id') ? Number(v('id')) : null, text: v('text'), level: v('level'), target: v('target'), until: v('until') || null };
+        });
+        await api('PUT', '/notices', { items });
+        delete box.dataset.dirty;
+        toast(items.length ? 'Đã lưu thông báo, app nhận trong vòng 30 phút' : 'Đã xóa hết thông báo');
+        await open('settings', 'thong-bao');
+    });
+    return { box, live: d.items.filter((n) => !n.expired).length };
 }
 
 // ------------------------------------------------------------------ chạy

@@ -10,6 +10,7 @@ return [
     'array' => ':Attribute không đúng định dạng.',
     'list' => ':Attribute không đúng định dạng.',
     'date' => ':Attribute không phải ngày hợp lệ.',
+    'date_format' => ':Attribute không phải ngày hợp lệ.',
     'in' => ':Attribute không hợp lệ.',
     'exists' => ':Attribute không có trong hệ thống.',
     'unique' => ':Attribute đã có, hãy dùng tên khác.',

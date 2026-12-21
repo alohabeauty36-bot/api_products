@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Models\AppSetting;
 use App\Models\Device;
+use App\Models\Notice;
 use App\Models\Setting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,7 +26,7 @@ class DeviceController
             ->map(function (Device $d) use ($layers, &$expected, $latest) {
                 $a = $d->account;
                 $scopes = AppSetting::scopes($a->plan, $a->id);
-                $expected[$a->id] ??= AppSetting::build($layers, $scopes)['version'];
+                $expected[$a->id] ??= AppSetting::build($layers, $scopes, Notice::forPlan($a->plan))['version'];
 
                 return ['id' => $d->id, 'code' => $d->shortCode(), 'name' => $d->device_name, 'app_version' => $d->app_version,
                     'last_seen' => $d->last_seen->toIso8601String(), 'config_at' => $d->config_at?->toIso8601String(),
