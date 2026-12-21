@@ -7,6 +7,8 @@ use App\Models\Account;
 use App\Models\Device;
 use App\Models\Plan;
 use App\Models\Shop;
+use App\Services\Payment;
+use App\Services\Renewal;
 use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -71,6 +73,10 @@ class AccountController
             'shops' => $account->shops()->with('device')->get()->values()->map(fn (Shop $s, int $i) => $s->toApi() + [
                 'id' => $s->id, 'device' => $s->device?->shortCode() ?? '', 'allowed' => $account->max_shops === null || $i < $account->max_shops,
                 'posted' => $account->posts()->where('shop_key', $s->shop_key)->where('status', 'posted')->count()]),
+            'renewals' => DB::table('renewals')->where('account_id', $account->id)->orderByDesc('id')->limit(50)->get()
+                ->map(fn ($r) => ['months' => $r->months, 'amount' => (int) $r->amount, 'source' => $r->source, 'note' => $r->note, 'by' => $r->by,
+                    'expires_after' => Carbon::parse($r->expires_after)->toIso8601String(), 'at' => Carbon::parse($r->created_at)->toIso8601String()]),
+            'pay' => Payment::forAccount($account),
         ]);
     }
 
@@ -111,18 +117,14 @@ class AccountController
         return response()->json(self::toApi($account->loadCount('devices')));
     }
 
-    /** Gia hạn thêm số tháng, tính từ ngày hết hạn cũ; đã hết hạn thì tính từ hôm nay. */
+    /** Gia hạn thêm số tháng, tính từ ngày hết hạn cũ; đã hết hạn thì tính từ hôm nay. Ghi lại số tiền để tính doanh thu. */
     public function renew(Request $request, Account $account): JsonResponse
     {
-        $months = (int) $request->validate(['months' => 'required|integer|min:1|max:60'])['months'];
-        if ($account->isAdmin()) {
-            throw ApiException::invalid('Tài khoản quản trị không có hạn, không cần gia hạn.');
-        }
-        DB::transaction(function () use ($account, $months) {
-            $fresh = Account::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
-            $from = $fresh->expires_at?->isFuture() ? $fresh->expires_at : now();
-            $account->update(['expires_at' => self::endOfDay($from->copy()->addMonthsNoOverflow($months))]);
-        });
+        $data = $request->validate(['months' => 'required|integer|min:1|max:60', 'amount' => 'nullable|integer|min:0|max:1000000000',
+            'note' => 'nullable|string|max:300']);
+        $amount = $data['amount'] ?? Payment::price($account, (int) $data['months']) ?? 0;
+        Renewal::apply($account, (int) $data['months'], (int) $amount, 'admin', (string) ($data['note'] ?? ''),
+            by: (string) $request->attributes->get('account')->username);
 
         return response()->json(self::toApi($account->loadCount('devices')));
     }
@@ -209,7 +211,7 @@ class AccountController
 
     private static function endOfDay(CarbonInterface $date): CarbonInterface
     {
-        return $date->setTime(23, 59, 59);
+        return Renewal::endOfDay($date);
     }
 
     private static function toApi(Account $a): array

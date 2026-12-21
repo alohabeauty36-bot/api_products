@@ -99,6 +99,22 @@ Từ app 0.21.0, trước mỗi lượt đăng app khai shop Shopee sắp đăng
 - Mục **Lượt đăng**: sản phẩm kho được đăng nhiều nhất, khách đăng nhiều nhất, và tab **Khách không đăng** liệt kê khách còn hạn mà không đăng gì, để hỏi thăm trước khi họ hết hạn.
 - Gói Thường: mỗi khách nhận 1 bộ tên và 9 ảnh khác nhau trong kho, cố định theo tài khoản, để các shop gói Thường không đăng trùng hệt nhau.
 
+### Doanh thu và tự gia hạn bằng chuyển khoản
+
+Mục **Doanh thu**: mỗi lần gia hạn được ghi lại kèm số tiền, cộng theo tháng, tách phần khách tự chuyển khoản và phần bạn gia hạn tay. Gia hạn tay ở cửa sổ khách, tab **Gia hạn**: chọn số tháng, số tiền tự điền theo bảng giá, sửa được.
+
+Cho khách tự gia hạn (cần tài khoản [SePay](https://my.sepay.vn), gói miễn phí đủ dùng cho ít giao dịch):
+
+1. **Doanh thu → Cài đặt thanh toán**: chọn ngân hàng, số tài khoản, tên chủ tài khoản, tiền tố mã khách (mặc định `GH`), điền bảng giá từng gói. Bấm **Lưu**, máy chủ tạo khóa webhook.
+2. Trên SePay: thêm tài khoản ngân hàng; đặt **Cấu trúc mã thanh toán** tiền tố giống ở bước 1; thêm **Webhook** sự kiện *Có tiền vào*, địa chỉ `https://api.tenmien.vn/v1/pay/sepay`, xác thực **API Key** dán khóa ở bước 1, kiểu nội dung `application/json`.
+3. Tích **Cho khách tự gia hạn** rồi lưu. App của khách (từ 0.21.0) hiện số tài khoản, nội dung kiểu `GH15` và bảng giá trong hộp thoại Tài khoản. Tab Gia hạn của từng khách có mã VietQR theo từng mức giá để gửi qua Zalo.
+4. **Chuyển thử** một khoản nhỏ đúng giá với nội dung có mã của một tài khoản thử, rồi xem tab **Chuyển khoản**. Quét thử mã VietQR bằng app ngân hàng của bạn trước khi gửi khách.
+
+- Tiền về đúng mã khách và đúng một mức trong bảng giá thì tự cộng tháng ngay, app khách thấy trong vòng 30 phút hoặc khi bấm **Kiểm tra lại**.
+- Sai số tiền, thiếu mã, mã không có khách: nằm ở tab **Chuyển khoản**, lọc **Cần xử lý**. Bấm **Gia hạn**, gõ tên đăng nhập của khách và số tháng; hoặc **Bỏ qua** nếu không phải tiền gia hạn.
+- SePay gửi lại cùng một giao dịch thì không cộng hai lần. Khóa webhook sai thì bị từ chối, gọi sai nhiều lần thì IP bị tự chặn. Nghi lộ khóa thì bấm **Đổi khóa** và dán khóa mới vào SePay.
+- Xóa khách thì doanh thu cũ vẫn giữ.
+
 ### Nhật ký
 
 Mục **Nhật ký** cho biết khách nào đang gọi API nào, gặp lỗi gì, và lỗi bên trong máy chủ.
@@ -156,8 +172,12 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `POST`, `PUT`, `DELETE /security/two-step` | Lấy khóa, bật, tắt xác minh 2 bước. Bật và tắt cần `otp` |
 | `GET /accounts?q=&status=&page=` | Danh sách, kèm `counts`; `status`: `soon`, `expired`, `locked` |
 | `POST /accounts` | Tạo: `username`, `password`, `plan`, `full_name`, `max_shops`, `max_devices`, `expires_at`, `note` |
-| `GET`, `PATCH`, `DELETE /accounts/{id}` | Xem (kèm danh sách máy), sửa, xóa. Khóa: `{"locked": true}` |
-| `POST /accounts/{id}/renew` | Gia hạn: `{"months": 3}` |
+| `GET`, `PATCH`, `DELETE /accounts/{id}` | Xem (kèm máy, shop, lịch sử gia hạn, mã chuyển khoản), sửa, xóa. Khóa: `{"locked": true}` |
+| `POST /accounts/{id}/renew` | Gia hạn: `{"months": 3, "amount": 400000, "note": ""}`; thiếu `amount` thì lấy theo bảng giá |
+| `GET /revenue` | Doanh thu 12 tháng, các lần gia hạn gần đây, số khoản chuyển khoản cần xử lý |
+| `GET /payments?q=&status=&page=` | Khoản SePay báo về; `status`: `applied`, `unmatched`, `ignored` |
+| `POST /payments/{id}/apply`, `DELETE /payments/{id}` | Gia hạn từ khoản không khớp: `{"account_id", "months"}`; bỏ qua khoản đó |
+| `GET`, `PUT /pay-settings`, `POST /pay-settings/key` | Cài đặt thanh toán, bảng giá; đổi khóa webhook |
 | `DELETE /accounts/{id}/devices/{máy}` | Xóa máy cũ |
 | `DELETE /accounts/{id}/shops/{shop}` | Xóa shop khách không dùng nữa, để đăng được shop khác |
 | `GET /posts?q=&status=&days=&account=&product=&page=` | Lượt đăng app báo lại; `status`: `posted`, `exists`, `failed`; `days`: 1, 7, 30, 90 |

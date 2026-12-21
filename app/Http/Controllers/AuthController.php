@@ -9,6 +9,7 @@ use App\Models\Device;
 use App\Models\Setting;
 use App\Models\Token;
 use App\Services\LoginService;
+use App\Services\Payment;
 use App\Services\RequestSignature;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -53,7 +54,7 @@ class AuthController
             $device->update(['config_version' => $config['version'], 'config_at' => now()]);
         }
 
-        return ['account' => $account->toApi(), 'config' => $config];
+        return ['account' => $account->toApi(), 'config' => $config] + (($pay = Payment::forAccount($account)) ? ['renew' => $pay] : []);
     }
 
     private function device(Account $account, array $data): Device

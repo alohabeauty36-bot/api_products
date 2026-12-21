@@ -10,7 +10,7 @@ class Setting
     public const DEFAULTS = ['contact' => '', 'app_version' => '', 'app_url' => '', 'app_sha256' => '',
         'app_notes' => '', 'app_published_at' => '', 'min_version' => '',
         'app_form' => '', 'plans_json' => '', 'offline_hours' => '',
-        'api_rules' => '', 'security_json' => '', 'vault_check' => ''];
+        'api_rules' => '', 'security_json' => '', 'vault_check' => '', 'pay_json' => ''];
 
     /** Nhớ trong một lượt gọi, vì gói và câu liên hệ được hỏi nhiều lần. */
     private const CACHE = 'shoppe.settings';

@@ -6,12 +6,12 @@ let settings = {};
 
 const PAGES = {
     home: ['Tổng quan', 'home', (m) => showHome(m)],
-    accounts: ['Tài khoản', 'users', (m) => showAccounts(m)], posts: ['Lượt đăng', 'upload', (m, tab) => showPosts(m, tab)], devices: ['Máy khách', 'device', (m) => showDevices(m)], plans: ['Gói', 'plan', (m) => showPlans(m)],
+    accounts: ['Tài khoản', 'users', (m) => showAccounts(m)], posts: ['Lượt đăng', 'upload', (m, tab) => showPosts(m, tab)], revenue: ['Doanh thu', 'money', (m, tab) => showRevenue(m, tab)], devices: ['Máy khách', 'device', (m) => showDevices(m)], plans: ['Gói', 'plan', (m) => showPlans(m)],
     app: ['Cài đặt app', 'sliders', (m, tab) => showAppSettings(m, tab)],
     products: ['Sản phẩm', 'box', (m) => showProducts(m)], batches: ['Đợt nội dung', 'layers', (m) => showBatches(m)],
     settings: ['Hệ thống', 'server', (m, tab) => showSettings(m, tab)], apis: ['Quản lý API', 'shield', (m, tab) => showApis(m, tab)], logs: ['Nhật ký', 'log', (m, tab) => showLogs(m, tab)],
 };
-const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'posts', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']]];
+const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'posts', 'revenue', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']]];
 
 // ------------------------------------------------------------------ đăng nhập
 function brand() {
@@ -176,12 +176,7 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
     });
     if (!id) { dlg.body.append(info); return; }
 
-    const renew = h('div', {}, h('p', {}, a.expired ? `Đã hết hạn ngày ${day(a.expires_at)}. Gia hạn tính từ hôm nay.` : a.expires_at ? `Đang dùng đến ${day(a.expires_at)}. Gia hạn cộng thêm vào ngày này.` : 'Đang không có hạn. Gia hạn sẽ đặt hạn tính từ hôm nay.'),
-        h('div', { className: 'choices' }, [1, 3, 6, 12].map((m) => button(`Thêm ${m} tháng`, async () => {
-            const r = await api('POST', `/accounts/${id}/renew`, { months: m });
-            toast(`Đã gia hạn đến ${day(r.expires_at)}`);
-            await refresh();
-        }))));
+    const renew = accountRenew(a, refresh);
     const devices = h('div', {}, table(['Máy', 'Bản app', 'Dùng gần nhất', ''], a.devices.map((d) => [
         h('td', {}, h('code', {}, d.code), sub(d.name)), d.app_version, num(time(d.last_seen)), h('td', { className: 'act' }, button('Xóa máy', async () => {
             if (!(await ask(`Xóa máy ${d.code}?`, 'Máy này phải đăng nhập lại mới dùng tiếp được.', 'Xóa máy', true))) return;

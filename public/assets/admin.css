@@ -163,6 +163,8 @@ textarea.short { min-height: 76px; }
 .steps { margin: 0 0 16px; padding-left: 20px; }
 .qr-row { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; margin-bottom: 18px; }
 .qr-row > div { flex: 1 1 240px; }
+.qr-row figure { margin: 0; text-align: center; color: var(--muted); }
+.prices input { width: 120px; }
 .qr { width: 200px; height: 200px; border-radius: 8px; border: 1px solid var(--line); }
 .secret { font-size: 15px; overflow-wrap: anywhere; }
 .otp { display: block; font-size: 18px; max-width: 260px; }

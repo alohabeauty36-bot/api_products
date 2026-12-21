@@ -215,6 +215,25 @@ Các mục trong `settings`:
 
 App bỏ qua từng mục lạ hoặc sai kiểu, các mục còn lại vẫn áp dụng. Thiếu hẳn `config` thì app giữ cài đặt nhận lần trước. Bot token, Chat ID và proxy của khách không điều khiển được từ máy chủ.
 
+### Tự gia hạn bằng chuyển khoản: `renew`
+
+Từ app 0.21.0. Bạn bật thanh toán ở trang quản trị thì `/auth/login` và `/me` trả thêm `renew` (gói của khách không có giá thì không có trường này):
+
+```json
+"renew": {
+  "code": "GH15",
+  "bank": "Vietcombank",
+  "account_no": "0123456789",
+  "account_name": "NGUYEN VAN CHU",
+  "prices": [
+    {"months": 1, "amount": 150000, "qr": "00020101021238570010A000000727..."},
+    {"months": 3, "amount": 400000, "qr": "..."}
+  ]
+}
+```
+
+App hiện số tài khoản, nội dung `code` và bảng giá trong hộp thoại Tài khoản và khi sắp hết hạn. `qr` là chuỗi VietQR (chuẩn NAPAS) đã có số tiền và nội dung, để vẽ mã QR. Khách chuyển đúng số tiền với nội dung có `code` thì máy chủ tự gia hạn khi SePay báo tiền về; sai số tiền hoặc thiếu mã thì chờ người bán xử lý tay.
+
 ## 3. Đăng xuất: `POST /auth/logout`
 
 Thu hồi token, trả `204` không có nội dung. Không cần xóa máy khỏi danh sách.
@@ -370,6 +389,7 @@ Trả `200`:
 - Bạn hạ số shop của tài khoản: các shop khai trước được giữ, shop khai sau bị trả `SHOP_LIMIT` cho tới khi bạn xóa bớt ở trang quản trị (Tài khoản, tab **Shop**).
 - App không đọc được mã shop (profile chưa đăng nhập Shopee) thì không khai; bước kiểm tra đăng nhập sau đó sẽ báo lỗi.
 - Không nối được máy chủ (mất mạng, 5xx) thì app cho đăng tiếp trên shop đã khai được trước đó, chặn shop chưa khai lần nào.
+- Máy chủ trả `404` (chưa có API này) hoặc `503 API_DISABLED` (bạn tắt ở Quản lý API) thì app không chặn shop nào.
 
 ## 9. Lượt đăng: `POST /posts`, `GET /posts`
 

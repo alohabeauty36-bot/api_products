@@ -155,12 +155,12 @@ function otpDialog(title, yes, run) {
 }
 
 /** Mã QR vẽ ngay trên trình duyệt, khóa không gửi qua dịch vụ nào khác. */
-function qrImage(text) {
+function qrImage(text, label = 'Mã QR để quét bằng ứng dụng xác minh') {
     const qr = qrcode(0, 'M');
     qr.addData(text);
     qr.make();
     const n = qr.getModuleCount();
-    const c = h('canvas', { width: (n + 8) * 5, height: (n + 8) * 5, className: 'qr', role: 'img', ariaLabel: 'Mã QR để quét bằng ứng dụng xác minh' });
+    const c = h('canvas', { width: (n + 8) * 5, height: (n + 8) * 5, className: 'qr', role: 'img', ariaLabel: label });
     const g = c.getContext('2d');
     g.fillStyle = '#fff';
     g.fillRect(0, 0, c.width, c.height);

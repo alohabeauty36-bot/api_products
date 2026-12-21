@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\AppSettingController;
 use App\Http\Controllers\Admin\BatchController;
 use App\Http\Controllers\Admin\DeviceController;
 use App\Http\Controllers\Admin\LogController;
+use App\Http\Controllers\Admin\PaymentController;
 use App\Http\Controllers\Admin\PostController as AdminPostController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\SecurityController;
@@ -14,6 +15,7 @@ use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ErrorReportController;
 use App\Http\Controllers\LibraryController;
+use App\Http\Controllers\PaymentWebhookController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\ShopController;
 use Illuminate\Support\Facades\Route;
@@ -21,6 +23,7 @@ use Illuminate\Support\Facades\Route;
 // ---------------------------------------------------------------- app của khách (docs/API.md)
 Route::middleware('api.rule')->group(function () {
     Route::get('app/latest', [LibraryController::class, 'latestApp']);
+    Route::post('pay/sepay', [PaymentWebhookController::class, 'sepay']);
     Route::post('auth/logout', [AuthController::class, 'logout']);
 });
 Route::middleware('app.version')->group(function () {
@@ -46,6 +49,13 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::post('accounts/{account}/renew', [AccountController::class, 'renew']);
         Route::delete('accounts/{account}/devices/{device}', [AccountController::class, 'removeDevice']);
         Route::delete('accounts/{account}/shops/{shop}', [AccountController::class, 'removeShop'])->whereNumber('shop');
+        Route::get('revenue', [PaymentController::class, 'revenue']);
+        Route::get('payments', [PaymentController::class, 'index']);
+        Route::post('payments/{payment}/apply', [PaymentController::class, 'apply'])->whereNumber('payment');
+        Route::delete('payments/{payment}', [PaymentController::class, 'ignore'])->whereNumber('payment');
+        Route::get('pay-settings', [PaymentController::class, 'settings']);
+        Route::put('pay-settings', [PaymentController::class, 'update']);
+        Route::post('pay-settings/key', [PaymentController::class, 'newKey']);
         Route::get('posts', [AdminPostController::class, 'index']);
         Route::get('posts/summary', [AdminPostController::class, 'summary']);
 
