@@ -59,6 +59,7 @@ class ShopPostTest extends TestCase
         $detail = $this->withHeaders($this->adminHeaders())->getJson("/v1/admin/accounts/$account->id")->assertOk();
         $this->assertSame([['key' => '111', 'name' => 'Shop cũ', 'allowed' => true]], array_map(fn ($s) => array_intersect_key($s, array_flip(['key', 'name', 'allowed'])), $detail->json('shops')));
         $this->assertSame('MAY--1', $detail->json('shops.0.device'));
+        $this->assertSame(0, $detail->json('shops.0.posted'));
         $this->deleteJson("/v1/admin/accounts/$account->id/shops/".$detail->json('shops.0.id'))->assertNoContent();
 
         $this->withToken($token)->withHeaders(['Authorization' => "Bearer $token"]);
@@ -160,6 +161,10 @@ class ShopPostTest extends TestCase
         $admin = $this->adminHeaders();
         $items = collect($this->withHeaders($admin)->getJson('/v1/admin/products')->assertOk()->json('items'))->pluck('posted_30d', 'id')->all();
         $this->assertSame(['tra-gung' => 0, 'tra-hoa-cuc' => 2], $items);
+        $account = \App\Models\Account::query()->firstWhere('username', 'thuong');
+        $account->shops()->create(['shop_key' => '222', 'first_seen' => now(), 'last_seen' => now()]);
+        $account->shops()->create(['shop_key' => '111', 'first_seen' => now()->addSecond(), 'last_seen' => now()]);
+        $this->assertSame(['222' => 1, '111' => 1], collect($this->getJson("/v1/admin/accounts/$account->id")->json('shops'))->pluck('posted', 'key')->all());
         $this->getJson('/v1/admin/posts?product=tra-gung')->assertJson(['total' => 1, 'counts' => ['total' => 1, 'failed' => 1, 'posted' => 0]]);
     }
 }

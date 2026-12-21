@@ -65,6 +65,8 @@ class AccountController
 
     public function show(Account $account): JsonResponse
     {
+        // Số lượt đã đăng của mọi shop trong một truy vấn
+        $posted = $account->posts()->where('status', 'posted')->selectRaw('shop_key, count(*) as n')->groupBy('shop_key')->pluck('n', 'shop_key');
         return response()->json(self::toApi($account->loadCount('devices')) + [
             'devices' => $account->devices()->orderBy('id')->get()->map(fn (Device $d) => [
                 'id' => $d->id, 'code' => $d->shortCode(), 'name' => $d->device_name, 'app_version' => $d->app_version,
@@ -72,7 +74,7 @@ class AccountController
             // Gói N shop thì N shop dùng trước được đăng, các shop sau bị chặn tới khi xóa bớt
             'shops' => $account->shops()->with('device')->get()->values()->map(fn (Shop $s, int $i) => $s->toApi() + [
                 'id' => $s->id, 'device' => $s->device?->shortCode() ?? '', 'allowed' => $account->max_shops === null || $i < $account->max_shops,
-                'posted' => $account->posts()->where('shop_key', $s->shop_key)->where('status', 'posted')->count()]),
+                'posted' => (int) ($posted[$s->shop_key] ?? 0)]),
             'renewals' => DB::table('renewals')->where('account_id', $account->id)->orderByDesc('id')->limit(50)->get()
                 ->map(fn ($r) => ['months' => $r->months, 'amount' => (int) $r->amount, 'source' => $r->source, 'note' => $r->note, 'by' => $r->by,
                     'expires_after' => Carbon::parse($r->expires_after)->toIso8601String(), 'at' => Carbon::parse($r->created_at)->toIso8601String()]),

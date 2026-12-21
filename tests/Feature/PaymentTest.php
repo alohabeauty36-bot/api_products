@@ -116,6 +116,24 @@ class PaymentTest extends TestCase
         $this->getJson('/v1/admin/payments')->assertJson(['counts' => ['unmatched' => 2, 'applied' => 1, 'ignored' => 1]]);
     }
 
+    public function test_sepay_gui_trung_cung_luc_khong_loi(): void
+    {
+        $account = $this->account();
+        $this->setup_pay();
+        // Lượt kia ghi xong ngay sau khi lượt này kiểm tra trùng: giả lập bằng cách chen một dòng vào đúng lúc đó
+        $done = false;
+        DB::beforeExecuting(function (string $sql) use (&$done) {
+            if (! $done && str_contains($sql, 'from `payments`') && str_contains($sql, 'exists')) {
+                $done = true;
+                DB::table('payments')->insert(['provider' => 'sepay', 'provider_ref' => '777', 'amount' => 150000, 'status' => 'applied',
+                    'paid_at' => now(), 'created_at' => now()]);
+            }
+        });
+        $this->sepay(['id' => 777, 'content' => "GH$account->id"])->assertOk()->assertJson(['success' => true, 'status' => 'duplicate']);
+        $this->assertSame(0, DB::table('renewals')->count());
+        $this->assertSame(0, DB::table('server_errors')->count());
+    }
+
     public function test_sai_khoa_webhook(): void
     {
         $this->setup_pay();

@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Account;
 use App\Models\Setting;
+use Carbon\CarbonInterface;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -127,6 +129,17 @@ class Payment
         $months = $account ? self::monthsFor($account, $amount, $config) : null;
         $paidAt = rescue(fn () => \Illuminate\Support\Carbon::parse($paidAt, config('app.timezone')), now(), false);
 
+        try {
+            return self::store($ref, $amount, $content, $bankRef, $paidAt, $account, $status, $note, $months);
+        } catch (UniqueConstraintViolationException) {
+            // SePay gửi lại cùng giao dịch gần như cùng lúc: lượt kia đã ghi và gia hạn rồi
+            return ['status' => 'duplicate', 'note' => 'Giao dịch đã nhận trước đó'];
+        }
+    }
+
+    private static function store(string $ref, int $amount, string $content, string $bankRef, CarbonInterface $paidAt, ?Account $account,
+        string $status, string $note, ?int $months): array
+    {
         return DB::transaction(function () use ($ref, $amount, $content, $bankRef, $paidAt, $account, $status, $note, $months) {
             $id = DB::table('payments')->insertGetId(['provider' => 'sepay', 'provider_ref' => $ref, 'amount' => $amount,
                 'content' => mb_substr($content, 0, 500), 'bank_ref' => mb_substr($bankRef, 0, 100), 'account_id' => $account?->id,
