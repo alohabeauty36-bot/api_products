@@ -6,6 +6,10 @@ use App\Exceptions\ApiException;
 use App\Models\Notice;
 use App\Models\Plan;
 use App\Models\Setting;
+use App\Services\DriveSync;
+use App\Services\GoogleAccount;
+use App\Services\MediaLink;
+use App\Services\Vault;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -16,8 +20,10 @@ class SettingController
 {
     public function show(): JsonResponse
     {
-        return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['plans_json', 'api_rules', 'security_json', 'vault_check', 'pay_json', 'notices_json']) + [
+        return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['plans_json', 'api_rules', 'security_json', 'vault_check', 'pay_json', 'notices_json', 'google_sa']) + [
             'google_api_key_set' => config('shoppe.google_api_key') !== '',
+            'google_sa_email' => GoogleAccount::saved()?->email,
+            'google_sa_broken' => Setting::all()['google_sa'] !== '' && GoogleAccount::saved() === null,
             'setup_open' => config('shoppe.setup_key') !== '',
             'two_step' => request()->attributes->get('account')->totp_secret !== null,
             'needs_update' => count(glob(database_path('migrations/*.php'))) > DB::table('migrations')->count(),
@@ -64,6 +70,34 @@ class SettingController
         return $this->show();
     }
 
+    /** Kho VIP: file JSON của tài khoản dịch vụ (gửi chuỗi rỗng để gỡ) và thư mục VIP gốc. */
+    public function google(Request $request): JsonResponse
+    {
+        $data = $request->validate(['service_account' => 'sometimes|nullable|string|max:20000', 'vip_folder' => 'sometimes|nullable|string|max:300']);
+        $put = [];
+        if (array_key_exists('service_account', $data)) {
+            $json = trim((string) $data['service_account']);
+            if ($json !== '') {
+                GoogleAccount::parse($json);
+                // Chỉ giữ ba mục cần để đăng nhập Google, bỏ các mục khác của file
+                $json = json_encode(array_intersect_key(json_decode($json, true), array_flip(['type', 'client_email', 'private_key'])));
+            }
+            $put['google_sa'] = $json === '' ? '' : Vault::seal($json);
+        }
+        if (array_key_exists('vip_folder', $data)) {
+            $put['vip_folder_id'] = MediaLink::folderId((string) $data['vip_folder']);
+        }
+        Setting::put($put);
+
+        return $this->show();
+    }
+
+    /** Thử đọc thư mục VIP gốc như lúc đọc sản phẩm, báo các thư mục sản phẩm thấy được. */
+    public function googleCheck(DriveSync $drive): JsonResponse
+    {
+        return response()->json($drive->checkVip());
+    }
+
     /** Sửa các gói. Số shop, số máy ở đây chỉ là mức điền sẵn khi tạo tài khoản hoặc đổi gói. */
     public function plans(Request $request): JsonResponse
     {
@@ -76,10 +110,11 @@ class SettingController
                 "plans.$key.max_devices" => 'present|nullable|integer|min:1|max:1000',
                 "plans.$key.max_images" => "present|nullable|integer|min:$minImages|max:10000",
                 "plans.$key.max_videos" => 'present|nullable|integer|min:1|max:10000',
-                "plans.$key.multi_content" => 'required|boolean'];
+                "plans.$key.multi_content" => 'required|boolean',
+                "plans.$key.vip_media" => 'sometimes|boolean'];
         }
         $names = ['name' => 'tên', 'max_shops' => 'số shop', 'max_devices' => 'số máy', 'max_images' => 'số ảnh',
-            'max_videos' => 'số video', 'multi_content' => 'nhiều tên, mô tả'];
+            'max_videos' => 'số video', 'multi_content' => 'nhiều tên, mô tả', 'vip_media' => 'kho VIP'];
         $labels = ['offline_hours' => 'số giờ dùng tạm'];
         foreach (Plan::all() as $key => $plan) {
             foreach ($names as $field => $label) {

@@ -96,14 +96,16 @@ function mediaSection(p, refresh) {
     const areas = Object.fromEntries([['covers', 'Link ảnh đại diện'], ['images', 'Link ảnh sản phẩm'], ['videos', 'Link video MP4']]
         .map(([k, label]) => [k, field(label, '', manual(k), { type: 'textarea', hint: 'Mỗi dòng một link https' })]));
     const c = p.media_counts;
+    const v = p.vip_counts;
     const drive = h('div', {}, p.drive_folder_id ? h('div', { className: 'option' }, h('div', {}, h('strong', {}, 'Thư mục Google Drive'), h('p', { className: 'muted' }, `Đọc lần gần nhất: ${time(p.drive_synced_at)}`)),
         button('Đọc lại thư mục', async () => {
             let r;
             try { r = await api('POST', `/products/${p.id}/drive`); } catch (err) { await refresh(); throw err; }
-            toast(r.skipped.length ? `Đã đọc, bỏ qua ${r.skipped.length} file: ${r.skipped.slice(0, 3).join('; ')}` : 'Đã đọc xong thư mục');
+            toast(r.skipped.length ? `Đã đọc xong. Lưu ý: ${r.skipped.slice(0, 3).join('; ')}${r.skipped.length > 3 ? ` và ${r.skipped.length - 3} mục khác` : ''}` : 'Đã đọc xong thư mục');
             await refresh();
         }, 'primary')) : h('p', { className: 'muted' }, 'Muốn lấy tự động: điền thư mục Google Drive ở tab Cơ bản. Hoặc dán link từng file ở tab bên cạnh.'),
-    table(['Loại', 'Đang có', 'Cần'], [['Ảnh đại diện', num(c.covers), 'Ít nhất 1'], ['Ảnh sản phẩm', num(c.images), 'Ít nhất 8'], ['Video', num(c.videos), 'Không bắt buộc']]));
+    table(['Loại', 'Kho thường', 'Cần', 'Thêm cho VIP'], [['Ảnh đại diện', num(c.covers), 'Ít nhất 1', num(v.covers)], ['Ảnh sản phẩm', num(c.images), 'Ít nhất 8', num(v.images)], ['Video', num(c.videos), 'Không bắt buộc', num(v.videos)]]),
+    h('p', { className: 'muted' }, 'Kho thường: khách mọi gói nhận theo số ảnh của gói. Thêm cho VIP: đọc từ thư mục cùng tên trong thư mục VIP gốc, chỉ khách gói được nhận kho VIP tải được, qua máy chủ.'));
     const paste = track(h('div', {}, Object.values(areas), h('div', { className: 'foot' }, h('div', { className: 'bar' }, h('span', { className: 'unsaved' }, 'Có thay đổi chưa lưu'), button('Lưu link', async () => {
         const body = Object.fromEntries(Object.entries(areas).map(([k, el]) => [k, el.querySelector('textarea').value.split('\n').map((s) => s.trim()).filter(Boolean)]));
         await api('PUT', `/products/${p.id}/media`, body);

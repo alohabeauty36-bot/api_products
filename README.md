@@ -162,6 +162,21 @@ Bấm **Đọc lại thư mục** ở tab **Ảnh và video** khi thêm, bớt �
 
 Nếu lệnh `php` của hosting là bản cũ, hỏi hosting đường dẫn của PHP 8.3.
 
+### Kho VIP: ảnh, video chỉ khách VIP lấy được
+
+Thư mục kho thường mở bằng link nên người rành kỹ thuật có thể dò ra hết ảnh trong đó. Ảnh, video dành riêng cho VIP thì để ở **thư mục VIP gốc riêng tư**: chỉ máy chủ đọc được, khách VIP tải qua máy chủ, không ai có link Drive.
+
+1. Trên Drive, tạo thư mục VIP gốc **nằm ngoài** thư mục kho thường (nằm trong thì bị mở theo link của thư mục cha). Trong đó mỗi sản phẩm một thư mục **cùng tên** với thư mục ở kho thường, ví dụ `tra-dinh-lang`, bên trong chia `anh-dai-dien`, `anh-san-pham`, `video` như kho thường. Thư mục nào không cần thì bỏ.
+2. Trên Google Cloud, cùng dự án có khóa Google: **IAM & Admin → Service Accounts → Create service account**, không cần cấp vai trò. Vào tài khoản vừa tạo → **Keys → Add key → Create new key → JSON**, tải file về.
+3. `/quan-tri` → **Hệ thống → Google Drive** → **Tải file JSON lên**. File được mã hóa trong database bằng `storage/app/khoa-ma-hoa.php`. Xóa file JSON trên máy bạn hoặc cất kỹ.
+4. Trên Drive, chia sẻ thư mục VIP gốc cho email của tài khoản dịch vụ (hiện ngay trên trang), quyền **Người xem**. **Quyền truy cập chung** để **Bị hạn chế**.
+5. Dán link thư mục VIP gốc, **Lưu thư mục**, bấm **Kiểm tra kho VIP**: trang báo đọc được bao nhiêu thư mục sản phẩm, và cảnh báo nếu thư mục lỡ để mở bằng link.
+6. Mở từng sản phẩm bấm **Đọc lại thư mục**. Cột **Thêm cho VIP** ở tab **Ảnh và video** cho biết số file VIP.
+
+Gói nào nhận kho VIP: mục **Gói**, dòng **Ảnh, video kho VIP**. Khách cần app từ bản 0.23.0, app cũ hơn chỉ nhận ảnh thường.
+
+Mọi file VIP khách tải đều đi qua hosting nên tốn băng thông, video càng nặng càng tốn. Xem dung lượng đã dùng trong trang quản lý hosting; hết băng thông thì nâng gói hosting hoặc bớt video VIP.
+
 ## API quản trị
 
 Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Authorization: Bearer <token>`. Phiên tự thoát khi để không 120 phút, dài nhất 12 giờ. Token của app không dùng được ở đây và ngược lại. Lỗi trả về cùng dạng với docs/API.md, dữ liệu gửi sai thì mã 422 `INVALID_INPUT`.
@@ -169,6 +184,8 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | API (dưới `/v1/admin`) | Việc |
 |---|---|
 | `POST /login`, `POST /logout` | Đăng nhập, đăng xuất. Bật xác minh 2 bước thì trả 401 `OTP_REQUIRED`, gửi lại kèm `otp` |
+| `PUT /settings/google` | Kho VIP: `{"service_account": "<nội dung file JSON>", "vip_folder": "<link thư mục>"}`, gửi `service_account` rỗng để gỡ |
+| `POST /settings/google/check` | Thử đọc thư mục VIP gốc: email, các thư mục sản phẩm, `link_open` |
 | `GET`, `PUT /apis` | Danh sách API; sửa một API: `{"key": "GET v1/products", "enabled": true, "limit": 60, "message": ""}` |
 | `GET`, `PUT /security` | Cài đặt chống tấn công, kèm IP bị chặn, phiên đăng nhập, kết quả kiểm tra |
 | `POST /security/blocks`, `DELETE /security/blocks/{id}` | Chặn: `{"ip", "reason", "minutes"}`, `minutes` là `null` thì chặn tới khi bỏ |

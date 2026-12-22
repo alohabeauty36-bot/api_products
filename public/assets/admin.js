@@ -216,6 +216,56 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
 }
 
 // ------------------------------------------------------------------ hệ thống
+/** Kho VIP: tài khoản dịch vụ Google và thư mục VIP gốc riêng tư. */
+function vipDrive(s, reload) {
+    const file = h('input', { type: 'file', accept: '.json,application/json', className: 'file' });
+    file.addEventListener('change', async () => {
+        const f = file.files[0];
+        if (!f) return;
+        try {
+            if (f.size > 20000) throw new Error('File quá lớn, không phải file khóa JSON của tài khoản dịch vụ.');
+            await api('PUT', '/settings/google', { service_account: await f.text() });
+            toast('Đã cài tài khoản dịch vụ');
+            await reload();
+        } catch (err) {
+            toast(err.message, true);
+        } finally {
+            file.value = '';
+        }
+    });
+    const pick = (text, cls = '') => button(text, () => file.click(), cls);
+    const result = h('div');
+    const account = s.google_sa_email
+        ? h('div', { className: 'option' }, h('div', {}, h('strong', {}, 'Tài khoản dịch vụ'), h('p', {}, h('code', {}, s.google_sa_email)), h('p', { className: 'muted' }, 'Chia sẻ thư mục VIP gốc cho email này, quyền Người xem.')),
+            h('div', { className: 'bar' }, button('Chép email', async () => { await navigator.clipboard.writeText(s.google_sa_email); toast('Đã chép email'); }), pick('Đổi file'),
+                button('Gỡ', async () => {
+                    if (!(await ask('Gỡ tài khoản dịch vụ?', 'Máy chủ thôi đọc được kho VIP. Khách VIP chỉ đăng bằng ảnh thường tới khi cài lại.', 'Gỡ', true))) return;
+                    await api('PUT', '/settings/google', { service_account: '' });
+                    toast('Đã gỡ');
+                    await reload();
+                }, 'danger')))
+        : h('div', { className: 'option' }, h('div', {}, h('strong', {}, 'Tài khoản dịch vụ'), h('p', { className: s.google_sa_broken ? 'notice' : 'muted' }, s.google_sa_broken
+            ? 'Không đọc được tài khoản đã cài, có thể do file storage/app/khoa-ma-hoa.php bị thay. Tải lại file JSON.' : 'Chưa cài. Tải file JSON lấy từ Google Cloud lên đây.')), pick('Tải file JSON lên', 'primary'));
+    const folder = form([field('Thư mục VIP gốc', 'vip_folder', s.vip_folder_id && `https://drive.google.com/drive/folders/${s.vip_folder_id}`, { placeholder: 'https://drive.google.com/drive/folders/...',
+        hint: 'Trong đó mỗi sản phẩm một thư mục, tên giống thư mục sản phẩm ở kho thường. Quyền truy cập chung để Bị hạn chế' })], 'Lưu thư mục', async (data) => {
+        await api('PUT', '/settings/google', { vip_folder: data.vip_folder ?? '' });
+        toast('Đã lưu thư mục VIP');
+        await reload();
+    }, [s.google_sa_email && s.vip_folder_id && button('Kiểm tra kho VIP', async () => {
+        const r = await api('POST', '/settings/google/check');
+        result.replaceChildren(r.link_open
+            ? h('p', { className: 'notice' }, 'Thư mục VIP gốc đang mở bằng đường liên kết: ai có link cũng xem được. Trên Drive, đổi Quyền truy cập chung về Bị hạn chế.')
+            : h('p', { className: 'notice ok' }, `Đọc được thư mục VIP gốc. ${r.link_open === null ? '' : 'Thư mục không mở bằng link. '}Có ${r.folders.length} thư mục sản phẩm${r.folders.length ? `: ${r.folders.slice(0, 8).join(', ')}${r.folders.length > 8 ? '...' : ''}` : ''}.`));
+    })]);
+    return h('div', { className: 'after' }, h('h2', {}, 'Kho VIP'),
+        h('p', { className: 'muted' }, 'Thư mục riêng tư, chỉ máy chủ đọc được. Khách VIP tải ảnh, video qua máy chủ nên không ai có link Drive. Tốn băng thông hosting.'),
+        h('ol', { className: 'steps' }, h('li', {}, 'Trên Google Cloud, cùng dự án có khóa Google: IAM & Admin → Service Accounts → Create service account. Không cần cấp vai trò nào.'),
+            h('li', {}, 'Mở tài khoản vừa tạo → Keys → Add key → Create new key → JSON. Tải file về rồi tải lên ở dưới. Giữ file như mật khẩu.'),
+            h('li', {}, 'Trên Drive, chia sẻ thư mục VIP gốc cho email của tài khoản dịch vụ, quyền Người xem. Quyền truy cập chung để Bị hạn chế.'),
+            h('li', {}, 'Dán link thư mục VIP gốc, lưu, bấm Kiểm tra kho VIP. Rồi mở từng sản phẩm bấm Đọc lại thư mục.')),
+        account, file, result, folder);
+}
+
 async function showSettings(main, tab) {
     settings = await api('GET', '/settings');
     const s = settings;
@@ -233,9 +283,10 @@ async function showSettings(main, tab) {
     field('Link tải file zip', 'app_url', s.app_url, { type: 'url', placeholder: 'https://', hint: 'Khách mở được mà không cần đăng nhập' }),
     field('Mã SHA256 của file zip', 'app_sha256', s.app_sha256, { maxLength: 64, className: 'code', hint: 'Lấy trên Windows: certutil -hashfile AppShoppe-windows.zip SHA256' }),
     field('Nội dung thay đổi', 'app_notes', s.app_notes, { type: 'textarea', hint: 'Mỗi dòng một ý, khách đọc trước khi cập nhật' })], 'Phát hành', 'Đã lưu bản phát hành');
-    const drive = h('div', {}, h('p', {}, s.google_api_key_set ? tag('Đã có khóa Google', 'ok') : tag('Chưa có khóa Google', 'warn')),
+    const drive = h('div', {}, h('h2', {}, 'Kho thường'), h('p', {}, s.google_api_key_set ? tag('Đã có khóa Google', 'ok') : tag('Chưa có khóa Google', 'warn')),
         h('p', { className: 'muted' }, s.google_api_key_set ? 'Máy chủ đọc được ảnh, video từ thư mục Google Drive của từng sản phẩm.'
-            : 'Điền GOOGLE_API_KEY trong file .env trên hosting để máy chủ đọc được thư mục Google Drive. Chưa có khóa thì dán link từng file trong sản phẩm.'));
+            : 'Điền GOOGLE_API_KEY trong file .env trên hosting để máy chủ đọc được thư mục Google Drive. Chưa có khóa thì dán link từng file trong sản phẩm.'),
+        vipDrive(s, () => open('settings', 'google-drive')));
     const notices = await noticeEditor();
     const card = h('div', { className: 'card' }, contact, release, drive, notices.box);
     const view = tabs([{ key: 'lien-he', label: 'Liên hệ', panel: contact }, { key: 'thong-bao', label: 'Thông báo cho khách', count: notices.live, panel: notices.box },

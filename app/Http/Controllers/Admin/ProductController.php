@@ -181,6 +181,7 @@ class ProductController
         return ['id' => $p->id, 'name' => $contents->first()?->name ?? '', 'active' => $p->active,
             'batch' => $p->batch?->only(['id', 'name']), 'contents_count' => $contents->count(),
             'media_counts' => ['covers' => $p->covers_count, 'images' => $p->images_count, 'videos' => $p->videos_count],
+            'vip_counts' => ['covers' => $p->vip_covers_count, 'images' => $p->vip_images_count, 'videos' => $p->vip_videos_count],
             'drive_folder_id' => $p->drive_folder_id, 'drive_synced_at' => $p->drive_synced_at?->toIso8601String(),
             'problems' => $problems, 'state' => ! $p->active ? 'hidden' : ($problems ? 'missing' : 'ready')];
     }
@@ -190,7 +191,7 @@ class ProductController
         $p = Product::query()->with(['batch', 'contents', 'media'])->withMediaCounts()->findOrFail($id);
         $media = [];
         foreach (ProductMedia::KINDS as $key => $kind) {
-            $media[$key] = $p->media->where('kind', $kind)->map->only(['source', 'name', 'url'])->values();
+            $media[$key] = $p->media->where('kind', $kind)->map->only(['source', 'vip', 'name', 'url'])->values();
         }
 
         return $this->row($p) + $p->only(['batch_id', 'price', 'stock', ...Product::TEXT_FIELDS]) + [
