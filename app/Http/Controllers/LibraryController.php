@@ -8,7 +8,10 @@ use App\Models\Setting;
 use App\Models\Shop;
 use App\Services\Security;
 use Illuminate\Http\JsonResponse;
+use App\Models\ProductMedia;
+use App\Services\GoogleAccount;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LibraryController
 {
@@ -33,6 +36,42 @@ class LibraryController
             ?? throw ApiException::notFound('Sản phẩm này không còn trong kho. Hãy bấm Đồng bộ kho.');
 
         return response()->json($product->mediaToApi($request->attributes->get('account')));
+    }
+
+    /** Một file kho VIP: kiểm tra gói rồi chuyển thẳng từ Google Drive sang app, không lưu lại trên hosting. */
+    public function file(Request $request, string $id, string $key): StreamedResponse
+    {
+        $account = $request->attributes->get('account');
+        if (! ($account->plan()['vip_media'] ?? false)) {
+            throw new ApiException(409, 'VIP_ONLY', 'Ảnh, video này chỉ dành cho gói VIP. Liên hệ '.Setting::contact().' để nâng gói.');
+        }
+        $media = ProductMedia::query()->where('product_id', $id)->where('media_key', $key)->where('vip', true)
+            ->whereHas('product', fn ($q) => $q->ready())->first()
+            ?? throw ApiException::notFound('File này không còn trong kho VIP. Hãy bấm Đồng bộ kho.');
+        $res = GoogleAccount::require()->get(rtrim(config('shoppe.google_api_base'), '/')."/drive/v3/files/$media->media_key",
+            ['alt' => 'media', 'supportsAllDrives' => 'true'], stream: true, timeout: 600);
+        if ($res->failed()) {
+            throw new ApiException(502, 'DRIVE_ERROR', $res->status() === 404
+                ? 'Máy chủ không mở được file VIP này trên Google Drive. Người bán cần đọc lại thư mục sản phẩm.'
+                : "Google Drive báo lỗi {$res->status()} khi tải file VIP. Thử lại sau ít phút.");
+        }
+        $body = $res->toPsrResponse()->getBody();
+        $headers = ['Content-Type' => $media->kind === 'video' ? 'video/mp4' : ($res->header('Content-Type') ?: 'application/octet-stream'),
+            'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff'];
+        if ($res->header('Content-Length') !== '') {
+            $headers['Content-Length'] = $res->header('Content-Length');
+        }
+
+        return new StreamedResponse(function () use ($body) {
+            @set_time_limit(0);
+            while (! $body->eof()) {
+                echo $body->read(256 * 1024);
+                flush();
+                if (connection_aborted()) {
+                    break;
+                }
+            }
+        }, 200, $headers);
     }
 
     /**

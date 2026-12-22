@@ -12,6 +12,8 @@ return [
         'off_warning' => 'Khách không đồng bộ được kho. Sản phẩm đã có trên máy vẫn còn.'],
     'GET v1/products/{id}/media' => ['name' => 'Lấy link ảnh, video', 'about' => 'App gọi trước mỗi lượt đăng', 'auth' => 'signed', 'per' => 'account', 'limit' => 180, 'off' => true,
         'off_warning' => 'Khách không đăng được sản phẩm lấy từ kho.'],
+    'GET v1/products/{id}/media/{key}/file' => ['name' => 'Tải ảnh, video kho VIP', 'about' => 'Máy chủ lấy file trong thư mục VIP riêng tư rồi chuyển cho khách VIP', 'auth' => 'signed', 'per' => 'account', 'limit' => 120, 'off' => true,
+        'off_warning' => 'Khách VIP chỉ đăng được bằng ảnh, video thường. Lượt đăng chọn trúng ảnh VIP sẽ lấy ảnh khác.'],
     'GET v1/app/latest' => ['name' => 'Hỏi bản mới', 'about' => 'App kiểm tra có bản cập nhật không', 'auth' => 'none', 'per' => 'ip', 'limit' => 60, 'off' => true,
         'off_warning' => 'App không biết có bản mới.'],
     'POST v1/app/errors' => ['name' => 'App báo lỗi', 'about' => 'App gửi lại các lượt gọi bị mất mạng', 'auth' => 'signed', 'per' => 'account', 'limit' => 10, 'off' => true,

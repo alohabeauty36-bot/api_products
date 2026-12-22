@@ -32,6 +32,7 @@ Route::middleware('app.version')->group(function () {
         Route::get('me', [AuthController::class, 'me']);
         Route::get('products', [LibraryController::class, 'index']);
         Route::get('products/{id}/media', [LibraryController::class, 'media']);
+        Route::get('products/{id}/media/{key}/file', [LibraryController::class, 'file']);
         Route::post('app/errors', ErrorReportController::class);
         Route::post('shops', [ShopController::class, 'store']);
         Route::get('posts', [PostController::class, 'index']);
@@ -69,6 +70,8 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
 
         Route::get('settings', [SettingController::class, 'show']);
         Route::put('settings', [SettingController::class, 'update']);
+        Route::put('settings/google', [SettingController::class, 'google']);
+        Route::post('settings/google/check', [SettingController::class, 'googleCheck']);
         Route::put('plans', [SettingController::class, 'plans']);
         Route::get('notices', [SettingController::class, 'notices']);
         Route::put('notices', [SettingController::class, 'saveNotices']);

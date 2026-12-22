@@ -171,6 +171,9 @@ textarea.short { min-height: 76px; }
 .codes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
 .codes code { padding: 9px 12px; border-radius: 8px; background: var(--sunken); font-size: 15px; text-align: center; }
 
+input.file { display: none; }
+.after { margin-top: 26px; }
+
 /* ---- tổng quan */
 .facts { display: flex; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 26px; overflow: hidden; }
 .facts button { flex: 1 1 150px; display: block; padding: 14px 18px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: none; text-align: left; white-space: normal; font-weight: 400; color: var(--muted); }

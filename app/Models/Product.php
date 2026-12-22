@@ -65,11 +65,22 @@ class Product extends Model
         return ['version' => substr(hash('sha256', $text), 0, 16), 'count' => $products->count()];
     }
 
+    /** {covers,images,videos}_count: ảnh thường; vip_{...}_count: ảnh kho VIP. */
     public function scopeWithMediaCounts(Builder $q): void
     {
-        $q->withCount(array_combine(
-            array_map(fn ($k) => "media as {$k}_count", array_keys(ProductMedia::KINDS)),
-            array_map(fn ($kind) => fn (Builder $m) => $m->where('kind', $kind), ProductMedia::KINDS)));
+        foreach ([false => '', true => 'vip_'] as $vip => $prefix) {
+            $q->withCount(array_combine(
+                array_map(fn ($k) => "media as $prefix{$k}_count", array_keys(ProductMedia::KINDS)),
+                array_map(fn ($kind) => fn (Builder $m) => $m->where('kind', $kind)->where('vip', (bool) $vip), ProductMedia::KINDS)));
+        }
+    }
+
+    /** Khách nhận ảnh kho VIP: gói cho phép và app đủ mới để tải qua máy chủ. */
+    public static function seesVip(Account $account): bool
+    {
+        $app = (string) request()->header('X-App-Version');
+
+        return ($account->plan()['vip_media'] ?? false) && $app !== '' && version_compare($app, config('shoppe.vip_app_version'), '>=');
     }
 
     public function currentContents(): Collection
@@ -90,7 +101,8 @@ class Product extends Model
             'id' => $this->id,
             'batch' => ['id' => $this->batch_id, 'name' => $this->batch->name],
             'contents' => $contents->map->only(['name', 'description'])->all(),
-            'media_counts' => self::cut($plan, $this->covers_count, $this->images_count, $this->videos_count),
+            'media_counts' => self::addVip($account, self::cut($plan, $this->covers_count, $this->images_count, $this->videos_count),
+                [$this->vip_covers_count, $this->vip_images_count, $this->vip_videos_count]),
             'price' => $this->price,
             'stock' => $this->stock,
         ];
@@ -104,7 +116,7 @@ class Product extends Model
     /** GET /products/{id}/media: chỉ gửi đúng số link mà gói được dùng. */
     public function mediaToApi(Account $account): array
     {
-        $byKind = $this->media->groupBy('kind');
+        $byKind = $this->media->where('vip', false)->groupBy('kind');
         $cut = self::cut($account->plan(), ...array_map(
             fn ($kind) => $byKind->get($kind, collect())->count(), array_values(ProductMedia::KINDS)));
         $out = [];
@@ -116,6 +128,13 @@ class Product extends Model
                 $list = $list->sortBy(fn ($m) => self::pick($account, "$this->id|$m->media_key"))->take($cut[$key]);
             }
             $out[$key] = $list->map(fn ($m) => ['id' => $m->media_key, 'name' => $m->name, 'url' => $m->url])->values()->all();
+            if (self::seesVip($account)) {
+                // File riêng tư: app tải qua máy chủ bằng lượt gọi có chữ ký, url là đường dẫn sau phần /v1
+                foreach ($this->media->where('vip', true)->where('kind', $kind)->sortBy('position') as $m) {
+                    $out[$key][] = ['id' => $m->media_key, 'name' => $m->name, 'private' => true,
+                        'url' => "/products/$this->id/media/".rawurlencode($m->media_key).'/file'];
+                }
+            }
         }
 
         return $out;
@@ -125,6 +144,17 @@ class Product extends Model
     private static function pick(Account $account, string $key): int
     {
         return (int) hexdec(substr(hash('sha256', "$account->id|$key"), 0, 7));
+    }
+
+    private static function addVip(Account $account, array $counts, array $vip): array
+    {
+        if (self::seesVip($account)) {
+            foreach (array_keys(ProductMedia::KINDS) as $i => $key) {
+                $counts[$key] += (int) $vip[$i];
+            }
+        }
+
+        return $counts;
     }
 
     /** Số ảnh, video tài khoản được thấy. max_images tính cả ảnh đại diện. */

@@ -158,6 +158,7 @@ async function showPlans(main) {
         h('tbody', {}, line('Tên gói', 'Hiện trong app của khách', (k) => cell(k, 'name', 'Tên gói', { required: true, maxLength: 50 })),
             limit('Ảnh mỗi sản phẩm', 'max_images', 'Tính cả ảnh đại diện, ít nhất 9', 9), limit('Video mỗi sản phẩm', 'max_videos', 'Lấy từ kho của bạn'),
             line('Nhiều tên, mô tả', 'Mỗi shop một bộ nội dung', (k) => h('td', {}, checkbox('Được dùng', `${k}.multi_content`, value(k, 'multi_content')))),
+            line('Ảnh, video kho VIP', 'Thư mục riêng tư, tải qua máy chủ', (k) => h('td', {}, checkbox('Được nhận', `${k}.vip_media`, value(k, 'vip_media')))),
             limit('Số shop', 'max_shops', 'Điền sẵn khi tạo tài khoản mới'), limit('Số máy', 'max_devices', 'Điền sẵn khi tạo tài khoản mới'),
             h('tr', {}, h('th', { scope: 'row' }, 'Dùng tạm khi mất mạng', h('small', {}, 'Quá số giờ này app dừng tới khi có mạng lại')), h('td', { colSpan: keys.length }, h('div', { className: 'value' },
                 h('input', { name: 'offline_hours', type: 'number', min: 1, max: 720, required: true, value: settings.offline_hours, ariaLabel: 'Số giờ dùng tạm khi mất mạng' }), h('span', {}, 'giờ, cho mọi gói')))))))],
