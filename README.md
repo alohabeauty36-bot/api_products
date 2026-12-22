@@ -98,6 +98,7 @@ Từ app 0.21.0, trước mỗi lượt đăng app khai shop Shopee sắp đăng
 
 - **Số shop của gói do máy chủ giữ**, tính chung mọi máy của khách. Shop vượt gói không đăng được. Khách đổi shop thì mở khách đó trong **Tài khoản**, tab **Shop**, xóa shop cũ.
 - App gửi kèm mã shop khi lấy ảnh kho; máy chủ chỉ đưa link cho shop đã khai và còn trong gói. Khi mọi máy ở mục **Máy khách** đã lên app 0.21.0, bật **Quản lý API → Chống tấn công → Chỉ đưa ảnh kho cho shop được đăng**: lúc đó app bị sửa để bỏ bước khai shop cũng không lấy được ảnh kho.
+- Thêm, sửa, ẩn sản phẩm hay đổi đợt thì app khách (từ 0.22.0) hiện dải "Kho có sản phẩm mới" kèm nút **Đồng bộ ngay** trong vòng 30 phút; khách tự bấm, app không tự đồng bộ.
 - Danh sách **Sản phẩm** có cột **Đã đăng 30 ngày**; cửa sổ sản phẩm có tab **Lượt đăng** (khách nào đăng lên shop nào).
 - Mục **Lượt đăng**: sản phẩm kho được đăng nhiều nhất, khách đăng nhiều nhất, và tab **Khách không đăng** liệt kê khách còn hạn mà không đăng gì, để hỏi thăm trước khi họ hết hạn.
 - Gói Thường: mỗi khách nhận 1 bộ tên và 9 ảnh khác nhau trong kho, cố định theo tài khoản, để các shop gói Thường không đăng trùng hệt nhau.

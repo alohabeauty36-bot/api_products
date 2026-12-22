@@ -6,6 +6,7 @@ use App\Exceptions\ApiException;
 use App\Models\Account;
 use App\Models\AppSetting;
 use App\Models\Device;
+use App\Models\Product;
 use App\Models\Setting;
 use App\Models\Token;
 use App\Services\LoginService;
@@ -54,7 +55,7 @@ class AuthController
             $device->update(['config_version' => $config['version'], 'config_at' => now()]);
         }
 
-        return ['account' => $account->toApi(), 'config' => $config] + (($pay = Payment::forAccount($account)) ? ['renew' => $pay] : []);
+        return ['account' => $account->toApi(), 'config' => $config, 'library' => Product::libraryVersion()] + (($pay = Payment::forAccount($account)) ? ['renew' => $pay] : []);
     }
 
     private function device(Account $account, array $data): Device
