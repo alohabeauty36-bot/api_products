@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
@@ -44,6 +45,24 @@ class Product extends Model
     {
         $q->where('active', true)->whereHas('contents',
             fn (Builder $c) => $c->whereColumn('product_contents.batch_id', 'products.batch_id'));
+    }
+
+    /**
+     * Phiên bản kho app khách thấy: đổi khi thêm, ẩn, sửa sản phẩm, đổi đợt, thay tên hay ảnh.
+     * App so với lần đồng bộ trước để báo "Kho có sản phẩm mới" (docs/API.md mục 2, library).
+     */
+    public static function libraryVersion(): array
+    {
+        $products = self::query()->ready()->orderBy('id')->get(['id', 'batch_id', 'updated_at']);
+        $ids = $products->pluck('id');
+        $sig = fn (string $table) => DB::table($table)->whereIn('product_id', $ids)
+            ->selectRaw('count(*) as n, coalesce(max(id), 0) as m, coalesce(sum(id), 0) as s')->first();
+        $contents = $sig('product_contents');
+        $media = $sig('product_media');
+        $text = $products->map(fn ($p) => "$p->id|$p->batch_id|".$p->updated_at?->timestamp)->implode(',')
+            ."#$contents->n.$contents->m.$contents->s#$media->n.$media->m.$media->s";
+
+        return ['version' => substr(hash('sha256', $text), 0, 16), 'count' => $products->count()];
     }
 
     public function scopeWithMediaCounts(Builder $q): void
