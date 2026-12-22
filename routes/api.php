@@ -6,6 +6,8 @@ use App\Http\Controllers\Admin\AppSettingController;
 use App\Http\Controllers\Admin\BatchController;
 use App\Http\Controllers\Admin\DeviceController;
 use App\Http\Controllers\Admin\LogController;
+use App\Http\Controllers\Admin\PaymentController;
+use App\Http\Controllers\Admin\PostController as AdminPostController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\SecurityController;
 use App\Http\Controllers\Admin\SessionController;
@@ -13,11 +15,15 @@ use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ErrorReportController;
 use App\Http\Controllers\LibraryController;
+use App\Http\Controllers\PaymentWebhookController;
+use App\Http\Controllers\PostController;
+use App\Http\Controllers\ShopController;
 use Illuminate\Support\Facades\Route;
 
 // ---------------------------------------------------------------- app của khách (docs/API.md)
 Route::middleware('api.rule')->group(function () {
     Route::get('app/latest', [LibraryController::class, 'latestApp']);
+    Route::post('pay/sepay', [PaymentWebhookController::class, 'sepay']);
     Route::post('auth/logout', [AuthController::class, 'logout']);
 });
 Route::middleware('app.version')->group(function () {
@@ -27,6 +33,9 @@ Route::middleware('app.version')->group(function () {
         Route::get('products', [LibraryController::class, 'index']);
         Route::get('products/{id}/media', [LibraryController::class, 'media']);
         Route::post('app/errors', ErrorReportController::class);
+        Route::post('shops', [ShopController::class, 'store']);
+        Route::get('posts', [PostController::class, 'index']);
+        Route::post('posts', [PostController::class, 'store']);
     });
 });
 
@@ -39,6 +48,16 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::apiResource('accounts', AccountController::class);
         Route::post('accounts/{account}/renew', [AccountController::class, 'renew']);
         Route::delete('accounts/{account}/devices/{device}', [AccountController::class, 'removeDevice']);
+        Route::delete('accounts/{account}/shops/{shop}', [AccountController::class, 'removeShop'])->whereNumber('shop');
+        Route::get('revenue', [PaymentController::class, 'revenue']);
+        Route::get('payments', [PaymentController::class, 'index']);
+        Route::post('payments/{payment}/apply', [PaymentController::class, 'apply'])->whereNumber('payment');
+        Route::delete('payments/{payment}', [PaymentController::class, 'ignore'])->whereNumber('payment');
+        Route::get('pay-settings', [PaymentController::class, 'settings']);
+        Route::put('pay-settings', [PaymentController::class, 'update']);
+        Route::post('pay-settings/key', [PaymentController::class, 'newKey']);
+        Route::get('posts', [AdminPostController::class, 'index']);
+        Route::get('posts/summary', [AdminPostController::class, 'summary']);
 
         Route::apiResource('batches', BatchController::class)->except('show');
         Route::post('batches/{batch}/activate', [BatchController::class, 'activate']);
@@ -51,6 +70,8 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::get('settings', [SettingController::class, 'show']);
         Route::put('settings', [SettingController::class, 'update']);
         Route::put('plans', [SettingController::class, 'plans']);
+        Route::get('notices', [SettingController::class, 'notices']);
+        Route::put('notices', [SettingController::class, 'saveNotices']);
 
         Route::get('apis', [ApiController::class, 'index']);
         Route::put('apis', [ApiController::class, 'update']);

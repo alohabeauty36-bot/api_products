@@ -6,6 +6,9 @@ use App\Exceptions\ApiException;
 use App\Models\Account;
 use App\Models\Device;
 use App\Models\Plan;
+use App\Models\Shop;
+use App\Services\Payment;
+use App\Services\Renewal;
 use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,7 +25,7 @@ class AccountController
     public function index(Request $request): JsonResponse
     {
         $q = trim((string) $request->query('q'));
-        $page = Account::query()->withCount('devices')
+        $page = Account::query()->withCount(['devices', 'shops'])
             ->when($q !== '', fn ($query) => $query->whereKey($this->search($q)))
             ->when($request->query('status'), fn ($query, $status) => match ($status) {
                 'locked' => $query->where('locked', true),
@@ -62,10 +65,20 @@ class AccountController
 
     public function show(Account $account): JsonResponse
     {
+        // Số lượt đã đăng của mọi shop trong một truy vấn
+        $posted = $account->posts()->where('status', 'posted')->selectRaw('shop_key, count(*) as n')->groupBy('shop_key')->pluck('n', 'shop_key');
         return response()->json(self::toApi($account->loadCount('devices')) + [
             'devices' => $account->devices()->orderBy('id')->get()->map(fn (Device $d) => [
                 'id' => $d->id, 'code' => $d->shortCode(), 'name' => $d->device_name, 'app_version' => $d->app_version,
                 'first_seen' => $d->first_seen->toIso8601String(), 'last_seen' => $d->last_seen->toIso8601String()]),
+            // Gói N shop thì N shop dùng trước được đăng, các shop sau bị chặn tới khi xóa bớt
+            'shops' => $account->shops()->with('device')->get()->values()->map(fn (Shop $s, int $i) => $s->toApi() + [
+                'id' => $s->id, 'device' => $s->device?->shortCode() ?? '', 'allowed' => $account->max_shops === null || $i < $account->max_shops,
+                'posted' => (int) ($posted[$s->shop_key] ?? 0)]),
+            'renewals' => DB::table('renewals')->where('account_id', $account->id)->orderByDesc('id')->limit(50)->get()
+                ->map(fn ($r) => ['months' => $r->months, 'amount' => (int) $r->amount, 'source' => $r->source, 'note' => $r->note, 'by' => $r->by,
+                    'expires_after' => Carbon::parse($r->expires_after)->toIso8601String(), 'at' => Carbon::parse($r->created_at)->toIso8601String()]),
+            'pay' => Payment::forAccount($account),
         ]);
     }
 
@@ -106,18 +119,14 @@ class AccountController
         return response()->json(self::toApi($account->loadCount('devices')));
     }
 
-    /** Gia hạn thêm số tháng, tính từ ngày hết hạn cũ; đã hết hạn thì tính từ hôm nay. */
+    /** Gia hạn thêm số tháng, tính từ ngày hết hạn cũ; đã hết hạn thì tính từ hôm nay. Ghi lại số tiền để tính doanh thu. */
     public function renew(Request $request, Account $account): JsonResponse
     {
-        $months = (int) $request->validate(['months' => 'required|integer|min:1|max:60'])['months'];
-        if ($account->isAdmin()) {
-            throw ApiException::invalid('Tài khoản quản trị không có hạn, không cần gia hạn.');
-        }
-        DB::transaction(function () use ($account, $months) {
-            $fresh = Account::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
-            $from = $fresh->expires_at?->isFuture() ? $fresh->expires_at : now();
-            $account->update(['expires_at' => self::endOfDay($from->copy()->addMonthsNoOverflow($months))]);
-        });
+        $data = $request->validate(['months' => 'required|integer|min:1|max:60', 'amount' => 'nullable|integer|min:0|max:1000000000',
+            'note' => 'nullable|string|max:300']);
+        $amount = $data['amount'] ?? Payment::price($account, (int) $data['months']) ?? 0;
+        Renewal::apply($account, (int) $data['months'], (int) $amount, 'admin', (string) ($data['note'] ?? ''),
+            by: (string) $request->attributes->get('account')->username);
 
         return response()->json(self::toApi($account->loadCount('devices')));
     }
@@ -136,6 +145,14 @@ class AccountController
     public function removeDevice(Account $account, int $device): Response
     {
         $account->devices()->findOrFail($device)->delete();
+
+        return response()->noContent();
+    }
+
+    /** Xóa shop khách không dùng nữa để khách đăng được shop khác. Lượt đăng cũ vẫn giữ trong thống kê. */
+    public function removeShop(Account $account, int $shop): Response
+    {
+        $account->shops()->findOrFail($shop)->delete();
 
         return response()->noContent();
     }
@@ -196,12 +213,12 @@ class AccountController
 
     private static function endOfDay(CarbonInterface $date): CarbonInterface
     {
-        return $date->setTime(23, 59, 59);
+        return Renewal::endOfDay($date);
     }
 
     private static function toApi(Account $a): array
     {
-        return $a->toApi() + ['max_devices' => $a->max_devices, 'devices_count' => $a->devices_count,
+        return $a->toApi() + ['max_devices' => $a->max_devices, 'devices_count' => $a->devices_count, 'shops_count' => $a->shops_count ?? $a->shops()->count(),
             'locked' => $a->locked, 'expired' => $a->expired(), 'note' => $a->note,
             'created_at' => $a->created_at->toIso8601String()];
     }

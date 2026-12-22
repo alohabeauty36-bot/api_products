@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Casts\Sealed;
 use App\Exceptions\ApiException;
+use App\Services\Payment;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -22,6 +23,16 @@ class Account extends Model
     public function devices(): HasMany
     {
         return $this->hasMany(Device::class);
+    }
+
+    public function shops(): HasMany
+    {
+        return $this->hasMany(Shop::class)->orderBy('first_seen')->orderBy('id');
+    }
+
+    public function posts(): HasMany
+    {
+        return $this->hasMany(Post::class);
     }
 
     public function tokens(): HasMany
@@ -51,8 +62,13 @@ class Account extends Model
             throw new ApiException(403, 'ACCOUNT_LOCKED', "Tài khoản đang bị khóa. Liên hệ ".Setting::contact().'.');
         }
         if ($this->expired()) {
+            // Đã bật tự gia hạn: khách đang ở trang đăng nhập vẫn đọc được cách chuyển khoản
+            $pay = Payment::forAccount($this);
+            $self = $pay ? ' Tự gia hạn: chuyển '.number_format($pay['prices'][0]['amount'], 0, ',', '.')."đ ({$pay['prices'][0]['months']} tháng) "
+                ."tới {$pay['bank']} {$pay['account_no']} {$pay['account_name']}, nội dung {$pay['code']}, rồi đăng nhập lại sau ít phút. Hoặc liên hệ "
+                : ' Liên hệ ';
             throw new ApiException(403, 'ACCOUNT_EXPIRED',
-                'Tài khoản đã hết hạn từ '.$this->expires_at->format('d/m/Y').". Liên hệ ".Setting::contact().' để gia hạn.');
+                'Tài khoản đã hết hạn từ '.$this->expires_at->format('d/m/Y').'.'.$self.Setting::contact().' để gia hạn.');
         }
     }
 

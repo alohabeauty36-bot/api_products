@@ -30,6 +30,7 @@ async function showApis(main, tab) {
     const number = (label, name, unit, min, max, hint) => h('label', {}, h('span', {}, label), h('div', { className: 'value' }, h('input', { name, type: 'number', min, max, required: true, value: v[name] }), h('span', {}, unit)), h('small', {}, hint));
     const guard = form([
         checkbox('App phải ký từng lượt gọi bằng khóa riêng của máy', 'require_signature', v.require_signature, 'Lấy được token hay chép lại gói tin cũng không gọi được API. Cần app từ bản 0.20.0, app cũ hơn sẽ được yêu cầu cập nhật'),
+        checkbox('Chỉ đưa ảnh kho cho shop được đăng', 'require_shop', v.require_shop, 'App phải gửi mã một shop đã khai và còn trong số shop của gói mới lấy được link ảnh, video. Sửa app để bỏ bước khai shop cũng không lấy được ảnh. Chỉ bật khi mọi khách đã lên app 0.21.0, app cũ hơn sẽ không đăng được sản phẩm kho'),
         checkbox('Tự chặn địa chỉ IP gọi sai liên tục', 'auto_block', v.auto_block, 'Dò mật khẩu, token giả, quét địa chỉ. Khách đã đăng nhập đúng trên cùng mạng không bị ảnh hưởng'),
         h('div', { className: 'grid' }, number('Chặn khi gọi sai', 'block_after', 'lần trong 10 phút', 10, 10000, 'Đặt quá thấp dễ chặn nhầm khách chung mạng'), number('Chặn trong', 'block_minutes', 'phút', 1, 10080, 'Hết giờ tự mở lại'),
             number('App để không quá', 'token_days', 'ngày', 1, 365, 'Quá hạn thì khách đăng nhập lại. Còn dùng thì không bị hỏi'), number('Trang quản trị để không quá', 'admin_idle_minutes', 'phút', 5, 720, 'Quá hạn thì tự thoát. Dài nhất 12 giờ một phiên')),
@@ -37,6 +38,7 @@ async function showApis(main, tab) {
     'Lưu chống tấn công', async (data) => {
         for (const k of ['block_after', 'block_minutes', 'token_days', 'admin_idle_minutes']) data[k] = Number(data[k]);
         data.admin_ips = (data.admin_ips ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+        if (data.require_shop && !v.require_shop && !(await ask('Bắt app gửi mã shop khi lấy ảnh kho?', 'Khách dùng app cũ hơn 0.21.0 sẽ không đăng được sản phẩm kho tới khi cập nhật. Xem bản app của từng máy ở mục Máy khách.', 'Bật', true))) return;
         if (!data.require_signature && v.require_signature && !(await ask('Tắt chữ ký của app?', 'Ai lấy được token của khách sẽ gọi được API từ máy khác. Chỉ tắt tạm khi khách chưa kịp lên bản 0.20.0.', 'Tắt chữ ký', true))) return;
         s = await api('PUT', '/security', data);
         Object.assign(v, s.settings);
@@ -155,12 +157,12 @@ function otpDialog(title, yes, run) {
 }
 
 /** Mã QR vẽ ngay trên trình duyệt, khóa không gửi qua dịch vụ nào khác. */
-function qrImage(text) {
+function qrImage(text, label = 'Mã QR để quét bằng ứng dụng xác minh') {
     const qr = qrcode(0, 'M');
     qr.addData(text);
     qr.make();
     const n = qr.getModuleCount();
-    const c = h('canvas', { width: (n + 8) * 5, height: (n + 8) * 5, className: 'qr', role: 'img', ariaLabel: 'Mã QR để quét bằng ứng dụng xác minh' });
+    const c = h('canvas', { width: (n + 8) * 5, height: (n + 8) * 5, className: 'qr', role: 'img', ariaLabel: label });
     const g = c.getContext('2d');
     g.fillStyle = '#fff';
     g.fillRect(0, 0, c.width, c.height);

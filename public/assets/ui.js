@@ -24,6 +24,7 @@ const ICONS = {
     device: 'M4 5h16v11H4zM9 20h6M12 16v4', sliders: 'M4 6h9M17 6h3M15 4v4M4 12h3M11 12h9M9 10v4M4 18h11M19 18h1M17 16v4', plan: 'M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z',
     box: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9', layers: 'M12 4l9 5-9 5-9-5zM3 14l9 5 9-5', server: 'M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01',
     search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4', log: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3', close: 'M6 6l12 12M18 6L6 18', menu: 'M4 7h16M4 12h16M4 17h16', plus: 'M12 5v14M5 12h14', logout: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9',
+    upload: 'M12 16V4M7 9l5-5 5 5M4 15v5h16v-5', money: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9v.01M18 15v.01',
     eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
 };
 function icon(name) {

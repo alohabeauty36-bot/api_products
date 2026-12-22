@@ -54,7 +54,7 @@ Mục **Quản lý API** trong `/quan-tri`:
 | Tab | Làm gì |
 |---|---|
 | Danh sách API | Từng API đang được gọi bao nhiêu, lỗi bao nhiêu. Bấm vào để tắt, đặt giới hạn lượt mỗi phút, viết câu khách thấy khi tắt |
-| Chống tấn công | Bắt app ký từng lượt gọi, tự chặn IP gọi sai liên tục, thời hạn phiên, chỉ cho vào trang quản trị từ một số IP |
+| Chống tấn công | Bắt app ký từng lượt gọi, chỉ đưa ảnh kho cho shop được đăng, tự chặn IP gọi sai liên tục, thời hạn phiên, chỉ cho vào trang quản trị từ một số IP |
 | IP bị chặn | Chặn, bỏ chặn. Cũng chặn được ngay từ một dòng trong Nhật ký |
 | Phiên đăng nhập | Ai đang vào trang quản trị, cho thoát từ xa, đăng xuất mọi app |
 | Xác minh 2 bước | Mật khẩu kèm mã trên điện thoại, 8 mã dự phòng |
@@ -89,7 +89,34 @@ Vào `/quan-tri`, mục **Cài đặt app**. Cần app từ bản 0.19.0. Thay �
 - Tab **Form Shopee**: khi Shopee đổi giao diện, sửa tên nút, vị trí ô trong form đăng cho mọi app mà không phải ra bản mới.
 - **Máy khách**: mọi máy đang dùng app, bản app, đã nhận cài đặt mới chưa.
 - **Gói**: tên gói, số ảnh, video, nhiều tên, số giờ dùng tạm khi mất mạng. Số shop, số máy ở đây là mức điền sẵn cho tài khoản mới.
-- **Hệ thống**: câu liên hệ hiện trong app, bản mới của app, bắt buộc lên bản.
+- **Hệ thống**: câu liên hệ hiện trong app, thông báo cho khách, bản mới của app, bắt buộc lên bản.
+- **Hệ thống → Thông báo cho khách** (app từ 0.21.0): tối đa 10 thông báo, gửi mọi khách hoặc theo gói, có ngày tự ẩn. App hiện thành dải trên cùng cửa sổ, khách bấm **Đã đọc** thì ẩn trên máy đó. Sửa nội dung thì khách thấy lại.
+
+### Lượt đăng và số shop
+
+Từ app 0.21.0, trước mỗi lượt đăng app khai shop Shopee sắp đăng cho máy chủ, sau đó báo lại kết quả.
+
+- **Số shop của gói do máy chủ giữ**, tính chung mọi máy của khách. Shop vượt gói không đăng được. Khách đổi shop thì mở khách đó trong **Tài khoản**, tab **Shop**, xóa shop cũ.
+- App gửi kèm mã shop khi lấy ảnh kho; máy chủ chỉ đưa link cho shop đã khai và còn trong gói. Khi mọi máy ở mục **Máy khách** đã lên app 0.21.0, bật **Quản lý API → Chống tấn công → Chỉ đưa ảnh kho cho shop được đăng**: lúc đó app bị sửa để bỏ bước khai shop cũng không lấy được ảnh kho.
+- Danh sách **Sản phẩm** có cột **Đã đăng 30 ngày**; cửa sổ sản phẩm có tab **Lượt đăng** (khách nào đăng lên shop nào).
+- Mục **Lượt đăng**: sản phẩm kho được đăng nhiều nhất, khách đăng nhiều nhất, và tab **Khách không đăng** liệt kê khách còn hạn mà không đăng gì, để hỏi thăm trước khi họ hết hạn.
+- Gói Thường: mỗi khách nhận 1 bộ tên và 9 ảnh khác nhau trong kho, cố định theo tài khoản, để các shop gói Thường không đăng trùng hệt nhau.
+
+### Doanh thu và tự gia hạn bằng chuyển khoản
+
+Mục **Doanh thu**: mỗi lần gia hạn được ghi lại kèm số tiền, cộng theo tháng, tách phần khách tự chuyển khoản và phần bạn gia hạn tay. Gia hạn tay ở cửa sổ khách, tab **Gia hạn**: chọn số tháng, số tiền tự điền theo bảng giá, sửa được.
+
+Cho khách tự gia hạn (cần tài khoản [SePay](https://my.sepay.vn), gói miễn phí đủ dùng cho ít giao dịch):
+
+1. **Doanh thu → Cài đặt thanh toán**: chọn ngân hàng, số tài khoản, tên chủ tài khoản, tiền tố mã khách (mặc định `GH`), điền bảng giá từng gói. Bấm **Lưu**, máy chủ tạo khóa webhook.
+2. Trên SePay: thêm tài khoản ngân hàng; đặt **Cấu trúc mã thanh toán** tiền tố giống ở bước 1; thêm **Webhook** sự kiện *Có tiền vào*, địa chỉ `https://api.tenmien.vn/v1/pay/sepay`, xác thực **API Key** dán khóa ở bước 1, kiểu nội dung `application/json`.
+3. Tích **Cho khách tự gia hạn** rồi lưu. App của khách (từ 0.21.0) hiện số tài khoản, nội dung kiểu `GH15` và bảng giá trong hộp thoại Tài khoản. Tab Gia hạn của từng khách có mã VietQR theo từng mức giá để gửi qua Zalo.
+4. **Chuyển thử** một khoản nhỏ đúng giá với nội dung có mã của một tài khoản thử, rồi xem tab **Chuyển khoản**. Quét thử mã VietQR bằng app ngân hàng của bạn trước khi gửi khách.
+
+- Tiền về đúng mã khách và đúng một mức trong bảng giá thì tự cộng tháng ngay, app khách thấy trong vòng 30 phút hoặc khi bấm **Kiểm tra lại**.
+- Sai số tiền, thiếu mã, mã không có khách: nằm ở tab **Chuyển khoản**, lọc **Cần xử lý**. Bấm **Gia hạn**, gõ tên đăng nhập của khách và số tháng; hoặc **Bỏ qua** nếu không phải tiền gia hạn.
+- SePay gửi lại cùng một giao dịch thì không cộng hai lần. Khóa webhook sai thì bị từ chối, gọi sai nhiều lần thì IP bị tự chặn. Nghi lộ khóa thì bấm **Đổi khóa** và dán khóa mới vào SePay.
+- Xóa khách thì doanh thu cũ vẫn giữ.
 
 ### Nhật ký
 
@@ -148,9 +175,16 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `POST`, `PUT`, `DELETE /security/two-step` | Lấy khóa, bật, tắt xác minh 2 bước. Bật và tắt cần `otp` |
 | `GET /accounts?q=&status=&page=` | Danh sách, kèm `counts`; `status`: `soon`, `expired`, `locked` |
 | `POST /accounts` | Tạo: `username`, `password`, `plan`, `full_name`, `max_shops`, `max_devices`, `expires_at`, `note` |
-| `GET`, `PATCH`, `DELETE /accounts/{id}` | Xem (kèm danh sách máy), sửa, xóa. Khóa: `{"locked": true}` |
-| `POST /accounts/{id}/renew` | Gia hạn: `{"months": 3}` |
+| `GET`, `PATCH`, `DELETE /accounts/{id}` | Xem (kèm máy, shop, lịch sử gia hạn, mã chuyển khoản), sửa, xóa. Khóa: `{"locked": true}` |
+| `POST /accounts/{id}/renew` | Gia hạn: `{"months": 3, "amount": 400000, "note": ""}`; thiếu `amount` thì lấy theo bảng giá |
+| `GET /revenue` | Doanh thu 12 tháng, các lần gia hạn gần đây, số khoản chuyển khoản cần xử lý |
+| `GET /payments?q=&status=&page=` | Khoản SePay báo về; `status`: `applied`, `unmatched`, `ignored` |
+| `POST /payments/{id}/apply`, `DELETE /payments/{id}` | Gia hạn từ khoản không khớp: `{"account_id", "months"}`; bỏ qua khoản đó |
+| `GET`, `PUT /pay-settings`, `POST /pay-settings/key` | Cài đặt thanh toán, bảng giá; đổi khóa webhook |
 | `DELETE /accounts/{id}/devices/{máy}` | Xóa máy cũ |
+| `DELETE /accounts/{id}/shops/{shop}` | Xóa shop khách không dùng nữa, để đăng được shop khác |
+| `GET /posts?q=&status=&days=&account=&product=&page=` | Lượt đăng app báo lại; `status`: `posted`, `exists`, `failed`; `days`: 1, 7, 30, 90 |
+| `GET /posts/summary?days=` | Sản phẩm đăng nhiều, khách đăng nhiều, khách còn hạn không đăng gì |
 | `GET`, `POST /batches`, `PATCH`, `DELETE /batches/{id}` | Đợt nội dung |
 | `POST /batches/{id}/activate` | Chuyển mọi sản phẩm đã viết nội dung sang đợt này |
 | `GET`, `POST /products`, `GET`, `PATCH`, `DELETE /products/{id}` | Sản phẩm; lọc danh sách bằng `status`: `ready`, `missing`, `hidden` |

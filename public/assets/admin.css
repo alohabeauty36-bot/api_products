@@ -163,6 +163,8 @@ textarea.short { min-height: 76px; }
 .steps { margin: 0 0 16px; padding-left: 20px; }
 .qr-row { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; margin-bottom: 18px; }
 .qr-row > div { flex: 1 1 240px; }
+.qr-row figure { margin: 0; text-align: center; color: var(--muted); }
+.prices input { width: 120px; }
 .qr { width: 200px; height: 200px; border-radius: 8px; border: 1px solid var(--line); }
 .secret { font-size: 15px; overflow-wrap: anywhere; }
 .otp { display: block; font-size: 18px; max-width: 260px; }
@@ -173,6 +175,8 @@ textarea.short { min-height: 76px; }
 .facts { display: flex; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 26px; overflow: hidden; }
 .facts button { flex: 1 1 150px; display: block; padding: 14px 18px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: none; text-align: left; white-space: normal; font-weight: 400; color: var(--muted); }
 .facts button:last-child { border-right: 0; }
+.facts > div { flex: 1 1 150px; padding: 14px 18px; border-right: 1px solid var(--line); color: var(--muted); }
+.facts > div:last-child { border-right: 0; }
 .facts button:hover { background: var(--bg); }
 .facts button:focus-visible { outline-offset: -2px; }
 .facts b { display: block; font-size: 26px; line-height: 1.25; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -292,3 +296,5 @@ dialog.ask p { color: var(--muted); }
     .body .foot { bottom: -16px; margin: auto -16px -16px; padding: 12px 16px; }
     input, select, textarea { font-size: 16px; }
 }
+
+.notice-item { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 6px; margin: 0 0 14px; }

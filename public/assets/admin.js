@@ -6,12 +6,12 @@ let settings = {};
 
 const PAGES = {
     home: ['Tổng quan', 'home', (m) => showHome(m)],
-    accounts: ['Tài khoản', 'users', (m) => showAccounts(m)], devices: ['Máy khách', 'device', (m) => showDevices(m)], plans: ['Gói', 'plan', (m) => showPlans(m)],
+    accounts: ['Tài khoản', 'users', (m) => showAccounts(m)], posts: ['Lượt đăng', 'upload', (m, tab) => showPosts(m, tab)], revenue: ['Doanh thu', 'money', (m, tab) => showRevenue(m, tab)], devices: ['Máy khách', 'device', (m) => showDevices(m)], plans: ['Gói', 'plan', (m) => showPlans(m)],
     app: ['Cài đặt app', 'sliders', (m, tab) => showAppSettings(m, tab)],
     products: ['Sản phẩm', 'box', (m) => showProducts(m)], batches: ['Đợt nội dung', 'layers', (m) => showBatches(m)],
     settings: ['Hệ thống', 'server', (m, tab) => showSettings(m, tab)], apis: ['Quản lý API', 'shield', (m, tab) => showApis(m, tab)], logs: ['Nhật ký', 'log', (m, tab) => showLogs(m, tab)],
 };
-const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']]];
+const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'posts', 'revenue', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']]];
 
 // ------------------------------------------------------------------ đăng nhập
 function brand() {
@@ -103,7 +103,7 @@ async function start() {
 
 // ------------------------------------------------------------------ tổng quan
 async function showHome(main) {
-    const [soon, devices, missing, calls, server] = await Promise.all([api('GET', '/accounts?status=soon'), api('GET', '/devices'), api('GET', '/products?status=missing'), api('GET', '/logs?days=1'), api('GET', '/server-errors')]);
+    const [soon, devices, missing, calls, server, posts] = await Promise.all([api('GET', '/accounts?status=soon'), api('GET', '/devices'), api('GET', '/products?status=missing'), api('GET', '/logs?days=1'), api('GET', '/server-errors'), api('GET', '/posts/summary?days=7')]);
     const go = (page, filter, status) => () => { Object.assign(filter, { q: '', status }); open(page); };
     const fact = (n, text, run, cls = '') => h('button', { type: 'button', className: cls, onclick: run }, h('b', {}, n.toLocaleString('vi-VN')), text);
     const a = soon.counts, d = devices.counts, p = missing.counts;
@@ -115,6 +115,7 @@ async function showHome(main) {
             fact(a.expired, 'khách đã hết hạn', go('accounts', accountFilter, 'expired'), a.expired ? 'bad' : ''),
             fact(d.waiting + d.unsupported, 'máy chưa nhận cài đặt', go('devices', deviceFilter, d.unsupported > d.waiting ? 'unsupported' : 'waiting'), d.waiting + d.unsupported ? 'warn' : ''),
             fact(p.ready, 'sản phẩm đăng được', go('products', productFilter, 'ready')),
+            fact(posts.counts.posted, 'sản phẩm khách đăng trong 7 ngày', () => { postFilter.days = '7'; open('posts'); }),
             fact(calls.counts.error, 'lượt gọi lỗi trong 24 giờ', () => { Object.assign(logFilter, { q: '', status: 'error', days: '1' }); open('logs', 'luot-goi'); }, calls.counts.error ? 'warn' : ''),
             fact(server.items.length, 'lỗi máy chủ chưa xử lý', () => open('logs', 'may-chu'), server.items.length ? 'bad' : '')),
         h('div', { className: 'two' },
@@ -142,7 +143,7 @@ const showAccounts = (main) => listPage(main, {
     heads: ['Khách', 'Gói', 'Số shop', 'Số máy', 'Dùng đến', 'Trạng thái'], empty: 'Chưa có tài khoản nào. Bấm Thêm tài khoản để tạo.',
     row: (a, reload) => ({ open: () => accountDialog(a.id, reload), cells: [
         h('td', {}, link(a.username, () => accountDialog(a.id, reload)), sub([a.full_name, a.note].filter(Boolean).join(', '))), tag(a.plan_name, a.plan === 'vip' ? 'vip' : ''),
-        num(a.limits.max_shops ?? 'Không giới hạn'), num(a.max_devices ? `${a.devices_count} / ${a.max_devices}` : a.devices_count), num(day(a.expires_at) || 'Không có hạn'), accountState(a)] }),
+        num(a.limits.max_shops ? `${a.shops_count} / ${a.limits.max_shops}` : a.shops_count), num(a.max_devices ? `${a.devices_count} / ${a.max_devices}` : a.devices_count), num(day(a.expires_at) || 'Không có hạn'), accountState(a)] }),
 });
 
 async function accountDialog(id, reload, tab = 'thong-tin') {
@@ -175,12 +176,7 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
     });
     if (!id) { dlg.body.append(info); return; }
 
-    const renew = h('div', {}, h('p', {}, a.expired ? `Đã hết hạn ngày ${day(a.expires_at)}. Gia hạn tính từ hôm nay.` : a.expires_at ? `Đang dùng đến ${day(a.expires_at)}. Gia hạn cộng thêm vào ngày này.` : 'Đang không có hạn. Gia hạn sẽ đặt hạn tính từ hôm nay.'),
-        h('div', { className: 'choices' }, [1, 3, 6, 12].map((m) => button(`Thêm ${m} tháng`, async () => {
-            const r = await api('POST', `/accounts/${id}/renew`, { months: m });
-            toast(`Đã gia hạn đến ${day(r.expires_at)}`);
-            await refresh();
-        }))));
+    const renew = accountRenew(a, refresh);
     const devices = h('div', {}, table(['Máy', 'Bản app', 'Dùng gần nhất', ''], a.devices.map((d) => [
         h('td', {}, h('code', {}, d.code), sub(d.name)), d.app_version, num(time(d.last_seen)), h('td', { className: 'act' }, button('Xóa máy', async () => {
             if (!(await ask(`Xóa máy ${d.code}?`, 'Máy này phải đăng nhập lại mới dùng tiếp được.', 'Xóa máy', true))) return;
@@ -212,8 +208,11 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
             await reload();
         }, 'danger')));
     const logs = accountLogs(id);
+    const posts = accountPosts(id);
+    const over = a.limits.max_shops !== null && a.shops.length > a.limits.max_shops;
     const view = dlg.tabs([{ key: 'thong-tin', label: 'Thông tin', panel: info }, a.plan !== 'admin' && { key: 'gia-han', label: 'Gia hạn', panel: renew },
-        { key: 'may', label: 'Máy đang dùng', count: a.devices.length, panel: devices }, { key: 'nhat-ky', label: 'Nhật ký', panel: logs.box, load: logs.load }, { key: 'quan-ly', label: 'Quản lý', panel: manage }], tab);
+        { key: 'may', label: 'Máy đang dùng', count: a.devices.length, panel: devices }, { key: 'shop', label: over ? 'Shop (vượt gói)' : 'Shop', count: a.shops.length, panel: accountShops(a, refresh) },
+        { key: 'luot-dang', label: 'Lượt đăng', panel: posts.box, load: posts.load }, { key: 'nhat-ky', label: 'Nhật ký', panel: logs.box, load: logs.load }, { key: 'quan-ly', label: 'Quản lý', panel: manage }], tab);
 }
 
 // ------------------------------------------------------------------ hệ thống
@@ -237,10 +236,45 @@ async function showSettings(main, tab) {
     const drive = h('div', {}, h('p', {}, s.google_api_key_set ? tag('Đã có khóa Google', 'ok') : tag('Chưa có khóa Google', 'warn')),
         h('p', { className: 'muted' }, s.google_api_key_set ? 'Máy chủ đọc được ảnh, video từ thư mục Google Drive của từng sản phẩm.'
             : 'Điền GOOGLE_API_KEY trong file .env trên hosting để máy chủ đọc được thư mục Google Drive. Chưa có khóa thì dán link từng file trong sản phẩm.'));
-    const card = h('div', { className: 'card' }, contact, release, drive);
-    const view = tabs([{ key: 'lien-he', label: 'Liên hệ', panel: contact }, { key: 'phat-hanh', label: 'Bản phát hành', panel: release }, { key: 'google-drive', label: 'Google Drive', panel: drive }],
+    const notices = await noticeEditor();
+    const card = h('div', { className: 'card' }, contact, release, drive, notices.box);
+    const view = tabs([{ key: 'lien-he', label: 'Liên hệ', panel: contact }, { key: 'thong-bao', label: 'Thông báo cho khách', count: notices.live, panel: notices.box },
+        { key: 'phat-hanh', label: 'Bản phát hành', panel: release }, { key: 'google-drive', label: 'Google Drive', panel: drive }],
         tab, (key) => setTab('settings', key));
     main.replaceChildren(pageHead('Hệ thống'), view.bar, card);
+}
+
+/** Thông báo cho khách: app hiện thành dải trên cùng cửa sổ, khách bấm Đã đọc thì ẩn. */
+async function noticeEditor() {
+    const d = await api('GET', '/notices');
+    const list = h('div', { className: 'notices' });
+    const opts = (map) => Object.entries(map);
+    const row = (n = { level: 'info', target: 'all', until: null, text: '' }) => {
+        const item = h('fieldset', { className: 'notice-item' }, h('input', { type: 'hidden', name: 'id', value: n.id ?? '' }),
+            field('Nội dung', 'text', n.text, { type: 'textarea', required: true, maxLength: 500, placeholder: 'Ví dụ: Tối nay 22h-23h máy chủ bảo trì, app vẫn dùng được, chỉ chưa đồng bộ kho.' }),
+            h('div', { className: 'grid' }, field('Mức', 'level', n.level, { options: opts(d.levels) }), field('Gửi cho', 'target', n.target, { options: opts(d.targets) }),
+                field('Tự ẩn sau ngày', 'until', n.until ?? '', { type: 'date', hint: n.expired ? 'Đã quá ngày, khách không còn thấy' : 'Bỏ trống là hiện tới khi bạn xóa' })),
+            h('div', { className: 'bar end' }, button('Xóa thông báo này', () => { item.remove(); box.dataset.dirty = '1'; }, 'danger')));
+        return item;
+    };
+    list.append(...d.items.map(row));
+    const add = button('Thêm thông báo', () => {
+        if (list.children.length >= d.max) { toast(`Tối đa ${d.max} thông báo. Xóa bớt thông báo cũ rồi thêm.`, true); return; }
+        list.append(row());
+        list.lastElementChild.querySelector('textarea').focus();
+    });
+    const box = form([h('p', { className: 'muted' }, 'App hiện thông báo thành dải trên cùng cửa sổ, nhận trong vòng 30 phút. Khách bấm Đã đọc thì thông báo đó ẩn trên máy họ; sửa nội dung thì khách thấy lại.'),
+        list, h('div', { className: 'bar' }, add)], 'Lưu thông báo', async () => {
+        const items = [...list.children].map((el) => {
+            const v = (name) => el.querySelector(`[name=${name}]`).value.trim();
+            return { id: v('id') ? Number(v('id')) : null, text: v('text'), level: v('level'), target: v('target'), until: v('until') || null };
+        });
+        await api('PUT', '/notices', { items });
+        delete box.dataset.dirty;
+        toast(items.length ? 'Đã lưu thông báo, app nhận trong vòng 30 phút' : 'Đã xóa hết thông báo');
+        await open('settings', 'thong-bao');
+    });
+    return { box, live: d.items.filter((n) => !n.expired).length };
 }
 
 // ------------------------------------------------------------------ chạy

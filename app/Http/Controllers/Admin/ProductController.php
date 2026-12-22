@@ -28,6 +28,10 @@ class ProductController
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereAny(['id', 'sku'], 'like', $like)
                 ->orWhereHas('contents', fn ($c) => $c->where('name', 'like', $like))))
             ->orderBy('id')->get()->map($this->row(...));
+        // Số lượt khách đăng trong 30 ngày, app báo lại (POST /v1/posts)
+        $posted = DB::table('posts')->where('status', 'posted')->where('posted_at', '>=', now()->subDays(30))->whereNotNull('product_id')
+            ->selectRaw('product_id, count(*) as n')->groupBy('product_id')->pluck('n', 'product_id');
+        $all = $all->map(fn (array $row) => $row + ['posted_30d' => (int) ($posted[$row['id']] ?? 0)]);
         $found = $status === '' ? $all : $all->where('state', $status);
         $pages = max(1, (int) ceil($found->count() / self::PER_PAGE));
         $page = min($pages, max(1, $request->integer('page', 1)));

@@ -11,10 +11,10 @@ const showProducts = (main) => listPage(main, {
     title: 'Sản phẩm', path: '/products', filter: productFilter, search: 'Tìm tên, mã sản phẩm, SKU',
     actions: (reload) => button('Thêm sản phẩm', () => productDialog(null, reload), 'primary'),
     states: [['', 'Tất cả', 'total'], ['ready', 'Đăng được', 'ready'], ['missing', 'Cần bổ sung', 'missing'], ['hidden', 'Đang ẩn', 'hidden']],
-    heads: ['Sản phẩm', 'Đợt đang dùng', 'Bộ tên', 'Ảnh đại diện', 'Ảnh', 'Video', 'Trạng thái'], empty: 'Kho chưa có sản phẩm nào. Bấm Thêm sản phẩm để tạo.',
+    heads: ['Sản phẩm', 'Đợt đang dùng', 'Bộ tên', 'Ảnh đại diện', 'Ảnh', 'Video', 'Đã đăng 30 ngày', 'Trạng thái'], empty: 'Kho chưa có sản phẩm nào. Bấm Thêm sản phẩm để tạo.',
     row: (p, reload) => ({ open: () => productDialog(p.id, reload), cells: [
         h('td', {}, link(p.name || p.id, () => productDialog(p.id, reload)), p.name && sub(p.id)), p.batch?.name || h('span', { className: 'muted' }, 'Chưa chọn'), num(p.contents_count),
-        ...['covers', 'images', 'videos'].map((k) => num(p.media_counts[k])), h('td', {}, productState(p), p.state === 'missing' && sub(p.problems[0]))] }),
+        ...['covers', 'images', 'videos'].map((k) => num(p.media_counts[k])), num(p.posted_30d), h('td', {}, productState(p), p.state === 'missing' && sub(p.problems[0]))] }),
 });
 
 async function productDialog(id, reload, tab = '') {
@@ -47,9 +47,11 @@ async function productDialog(id, reload, tab = '') {
         toast('Đã xóa sản phẩm');
         await reload();
     }, 'danger')] : []);
+    const posts = productPosts(id);
     const view = dlg.tabs([{ key: 'co-ban', label: 'Cơ bản', panel: info, part: basic }, { key: 'chi-tiet', label: 'Thông tin chi tiết', panel: info, part: detail },
         id && { key: 'noi-dung', label: 'Tên và mô tả', count: p.contents_count, panel: contentSection(p, batches, refresh, () => dlg.close()) },
-        id && { key: 'anh', label: 'Ảnh và video', count: p.media_counts.covers + p.media_counts.images + p.media_counts.videos, panel: mediaSection(p, refresh) }], tab);
+        id && { key: 'anh', label: 'Ảnh và video', count: p.media_counts.covers + p.media_counts.images + p.media_counts.videos, panel: mediaSection(p, refresh) },
+        id && { key: 'luot-dang', label: 'Lượt đăng', panel: posts.box, load: posts.load }], tab);
 }
 
 /** Tên và mô tả: chọn đợt, mỗi bộ là một tab. */

@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\RateLimiter;
 class IpGuard
 {
     /** Dấu hiệu dò tìm: sai mật khẩu, token giả, chữ ký giả, gói tin gửi lại. Địa chỉ không có cũng tính. */
-    private const BAD = ['INVALID_CREDENTIALS', 'OTP_INVALID', 'TOKEN_INVALID', 'SIGNATURE_INVALID', 'REQUEST_REPLAYED'];
+    private const BAD = ['INVALID_CREDENTIALS', 'OTP_INVALID', 'TOKEN_INVALID', 'SIGNATURE_INVALID', 'REQUEST_REPLAYED', 'WEBHOOK_KEY_INVALID'];
 
     private const WINDOW = 600;
 

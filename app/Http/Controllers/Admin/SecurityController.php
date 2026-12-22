@@ -44,7 +44,7 @@ class SecurityController
     public function update(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'require_signature' => 'boolean', 'auto_block' => 'boolean', 'token_days' => 'integer|min:1|max:365',
+            'require_signature' => 'boolean', 'require_shop' => 'boolean', 'auto_block' => 'boolean', 'token_days' => 'integer|min:1|max:365',
             'block_after' => 'integer|min:10|max:10000', 'block_minutes' => 'integer|min:1|max:10080', 'admin_idle_minutes' => 'integer|min:5|max:720',
             'admin_ips' => 'list|max:50', 'admin_ips.*' => 'required|string|ip',
         ]);

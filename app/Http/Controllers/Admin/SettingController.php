@@ -3,18 +3,20 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\ApiException;
+use App\Models\Notice;
 use App\Models\Plan;
 use App\Models\Setting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class SettingController
 {
     public function show(): JsonResponse
     {
-        return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['plans_json', 'api_rules', 'security_json', 'vault_check']) + [
+        return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['plans_json', 'api_rules', 'security_json', 'vault_check', 'pay_json', 'notices_json']) + [
             'google_api_key_set' => config('shoppe.google_api_key') !== '',
             'setup_open' => config('shoppe.setup_key') !== '',
             'two_step' => request()->attributes->get('account')->totp_secret !== null,
@@ -88,6 +90,28 @@ class SettingController
         Setting::put(['plans_json' => json_encode($data['plans'], JSON_UNESCAPED_UNICODE), 'offline_hours' => $data['offline_hours']]);
 
         return $this->show();
+    }
+
+    public function notices(): JsonResponse
+    {
+        return response()->json(['items' => array_map(fn ($n) => $n + ['expired' => Notice::expired($n)], Notice::all()),
+            'levels' => Notice::LEVELS, 'targets' => Notice::TARGETS, 'max' => Notice::MAX]);
+    }
+
+    /** Thay cả danh sách thông báo cho khách. App nhận trong vòng 30 phút. */
+    public function saveNotices(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'items' => 'present|list|max:'.Notice::MAX,
+            'items.*.id' => 'nullable|integer',
+            'items.*.text' => 'required|string|max:500',
+            'items.*.level' => ['required', Rule::in(array_keys(Notice::LEVELS))],
+            'items.*.target' => ['required', Rule::in(array_keys(Notice::TARGETS))],
+            'items.*.until' => 'nullable|date_format:Y-m-d',
+        ], [], ['items.*.text' => 'nội dung thông báo', 'items.*.until' => 'ngày ẩn']);
+        Notice::replace(array_map(fn ($n) => ['text' => trim($n['text'])] + $n, $data['items']));
+
+        return $this->notices();
     }
 
     /** Phần đè lên cấu hình điền form Shopee (data/shopee_form.json của app). */

@@ -79,10 +79,10 @@ class AppSetting
     {
         $scopes = self::scopes($account->plan, $account->id);
 
-        return self::build(self::layers($scopes), $scopes);
+        return self::build(self::layers($scopes), $scopes, Notice::forPlan($account->plan));
     }
 
-    public static function build(Collection $layers, array $scopes): array
+    public static function build(Collection $layers, array $scopes, array $notices = []): array
     {
         $settings = [];
         foreach (self::merge($layers, $scopes) as $name => $item) {
@@ -96,6 +96,7 @@ class AppSetting
             'settings' => (object) $settings,
             'form' => (object) (json_decode($stored['app_form'], true) ?: []),
             'contact' => $stored['contact'],
+            'notices' => $notices,
         ];
 
         return ['version' => substr(hash('sha256', json_encode($config)), 0, 12)] + $config;
