@@ -65,6 +65,16 @@ class StoreController
         return response()->json($this->order($order));
     }
 
+    /** Điểm của người mua và những thứ đổi được. */
+    public function points(Request $request): JsonResponse
+    {
+        $buyer = Store::buyer($request->bearerToken());
+
+        return response()->json(['points' => StoreOrder::balance($buyer), 'point_spend' => Store::config()['point_spend'],
+            'rewards' => DB::table('store_rewards')->orderBy('points')->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->name,
+                'points' => $r->points, 'discount' => $r->discount, 'in_stock' => $r->stock !== 0])]);
+    }
+
     /** Giá và phí giao do máy chủ tính. Gửi lại cùng ref thì nhận lại đơn cũ. */
     public function store(Request $request): JsonResponse
     {
@@ -80,6 +90,7 @@ class StoreController
             'receiver.phone' => ['required', 'string', 'regex:/^0\d{9}$/'],
             'receiver.address' => 'required|string|max:300',
             'note' => 'nullable|string|max:300',
+            'reward_id' => 'nullable|integer',
         ], ['receiver.phone.regex' => 'Số điện thoại cần đủ 10 chữ số, bắt đầu bằng 0.'],
             ['receiver.name' => 'tên người nhận', 'receiver.phone' => 'số điện thoại', 'receiver.address' => 'địa chỉ', 'note' => 'ghi chú']);
         $old = fn () => StoreOrder::query()->where(['buyer' => $buyer, 'ref' => $data['ref']])->first();
@@ -110,10 +121,33 @@ class StoreController
             }
             $items[] = ['product_id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? '', 'price' => (int) $p->store_price, 'quantity' => (int) $quantity];
         }
-        $fee = Store::config()['shipping_fee'];
+        ['shipping_fee' => $fee, 'point_spend' => $spend] = Store::config();
+        $goods = array_sum(array_map(fn ($i) => $i['price'] * $i['quantity'], $items));
+        $reward = isset($data['reward_id']) ? $this->redeem($buyer, (int) $data['reward_id'], $goods) : null;
+        $goods -= $reward->discount ?? 0;
 
         return StoreOrder::query()->create(['buyer' => $buyer, 'ref' => $data['ref'], 'method' => $data['method'], 'items' => $items, 'shipping_fee' => $fee,
-            'total' => $fee + array_sum(array_map(fn ($i) => $i['price'] * $i['quantity'], $items)), 'note' => (string) ($data['note'] ?? '')] + $data['receiver']);
+            'total' => $fee + $goods, 'points' => $spend ? intdiv($goods, $spend) : 0, 'points_used' => $reward->points ?? 0,
+            'reward' => $reward ? ['id' => $reward->id, 'name' => $reward->name, 'discount' => $reward->discount] : null,
+            'note' => (string) ($data['note'] ?? '')] + $data['receiver']);
+    }
+
+    /** Đổi điểm lấy một quà hoặc voucher cho đơn đang đặt. */
+    private function redeem(string $buyer, int $id, int $goods): object
+    {
+        $reward = DB::table('store_rewards')->lockForUpdate()->find($id);
+        $problem = match (true) {
+            ! $reward || $reward->stock === 0 => 'Quà hoặc voucher này đã hết. Bạn chọn món khác nhé.',
+            $reward->points > StoreOrder::balance($buyer, true) => 'Bạn chưa đủ điểm để đổi món này. Chọn món ít điểm hơn hoặc đặt hàng không đổi điểm.',
+            $reward->discount >= $goods => 'Tiền hàng phải lớn hơn số tiền voucher giảm. Mua thêm hoặc bỏ voucher.',
+            default => null,
+        };
+        if ($problem) {
+            throw new ApiException(409, 'REWARD_UNAVAILABLE', $problem);
+        }
+        DB::table('store_rewards')->where('id', $id)->decrement('stock');       // trống trừ đi vẫn là trống
+
+        return $reward;
     }
 
     private function onSale(): Builder

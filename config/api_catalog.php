@@ -37,6 +37,8 @@ return [
         'off_warning' => 'Người mua không đặt hàng và không xem được đơn.'],
     'POST v1/store/orders' => ['name' => 'Đặt hàng', 'about' => 'Tạo đơn bán lẻ, trừ tồn kho', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 30, 'off' => true,
         'off_warning' => 'Người mua không đặt hàng được. Đơn cũ vẫn xem được.'],
+    'GET v1/store/points' => ['name' => 'Điểm của người mua', 'about' => 'Số điểm còn lại, quà và voucher đổi được', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 120, 'off' => true,
+        'off_warning' => 'Người mua không xem được điểm và không chọn được quà. Đơn vẫn được tích điểm.'],
     'GET v1/store/orders' => ['name' => 'Đơn của người mua', 'about' => 'Danh sách đơn theo tài khoản Zalo', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 120, 'off' => true,
         'off_warning' => 'Người mua không xem được danh sách đơn.'],
     'GET v1/store/orders/{code}' => ['name' => 'Chi tiết đơn', 'about' => 'Trạng thái và thông tin chuyển khoản của một đơn', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 300, 'off' => true,

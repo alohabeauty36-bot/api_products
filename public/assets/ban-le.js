@@ -1,25 +1,68 @@
 'use strict';
-// Bán lẻ trên Zalo Mini App: đơn hàng nhân viên xác nhận, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
+// Bán lẻ trên Zalo Mini App: đơn hàng nhân viên xác nhận, khách hàng, quà đổi điểm, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
 
 const storeFilter = { q: '', status: 'new' };
 const ORDER_STATES = { new: ['Chờ xác nhận', 'warn'], confirmed: ['Đã xác nhận', ''], shipping: ['Đang giao', ''], done: ['Đã giao', 'ok'], canceled: ['Đã hủy', 'bad'] };
 const ORDER_NEXT = { new: ['confirmed', 'Xác nhận đơn'], confirmed: ['shipping', 'Đã gửi hàng'], shipping: ['done', 'Đã giao xong'] };
 const METHODS = { cod: 'Trả khi nhận hàng', bank: 'Chuyển khoản' };
 const PAID = { unpaid: ['Chưa thu tiền', 'warn'], paid: ['Đã thu tiền', 'ok'], refunded: ['Đã hoàn tiền', ''] };
+const points = (n) => `${n.toLocaleString('vi-VN')} điểm`;
+
+/** Danh sách đơn: mọi đơn ở trang Bán lẻ, hoặc đơn của một khách khi filter có buyer. */
+const orderList = (filter) => listBox({ path: '/store/orders', filter, search: 'Tìm mã đơn, ví dụ DH12', nested: true,
+    states: [['new', 'Chờ xác nhận', 'new'], ['confirmed', 'Đã xác nhận', 'confirmed'], ['shipping', 'Đang giao', 'shipping'], ['done', 'Đã giao', 'done'], ['canceled', 'Đã hủy', 'canceled'], ['', 'Tất cả', 'total']],
+    heads: ['Đơn', 'Người nhận', 'Tổng tiền', 'Thanh toán', 'Trạng thái'], empty: 'Chưa có đơn nào.',
+    row: (o, again) => ({ open: () => orderDialog(o, again), cells: [h('td', {}, link(o.code, () => orderDialog(o, again)), sub(time(o.created_at))),
+        h('td', {}, o.receiver.name, sub(o.receiver.phone)), num(money(o.total)), h('td', {}, METHODS[o.method], ' ', tag(...PAID[o.payment])), tag(...ORDER_STATES[o.status])] }) });
 
 async function showStore(main, tab) {
-    const conf = await api('GET', '/store/settings');
-    const orders = await listBox({ path: '/store/orders', filter: storeFilter, search: 'Tìm mã đơn, ví dụ DH12', nested: true,
-        states: [['new', 'Chờ xác nhận', 'new'], ['confirmed', 'Đã xác nhận', 'confirmed'], ['shipping', 'Đang giao', 'shipping'], ['done', 'Đã giao', 'done'], ['canceled', 'Đã hủy', 'canceled'], ['', 'Tất cả', 'total']],
-        heads: ['Đơn', 'Người nhận', 'Tổng tiền', 'Thanh toán', 'Trạng thái'], empty: 'Chưa có đơn nào.',
-        row: (o, again) => ({ open: () => orderDialog(o, again), cells: [h('td', {}, link(o.code, () => orderDialog(o, again)), sub(time(o.created_at))),
-            h('td', {}, o.receiver.name, sub(o.receiver.phone)), num(money(o.total)), h('td', {}, METHODS[o.method], ' ', tag(...PAID[o.payment])), tag(...ORDER_STATES[o.status])] }) });
+    const [conf, orders, buyers, rewards] = await Promise.all([api('GET', '/store/settings'), orderList(storeFilter), buyerList(), api('GET', '/store/rewards')]);
     const list = h('div', {}, orders.nodes);
+    const people = h('div', {}, buyers.nodes);
+    const gifts = rewardList(rewards.items, conf.point_spend);
     const setup = storeSettingsForm(conf, () => open('store', 'cai-dat'));
-    const view = tabs([{ key: 'don-hang', label: 'Đơn hàng', panel: list }, { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => setTab('store', key));
-    main.replaceChildren(pageHead('Bán lẻ', 'Đơn của người mua trên Zalo Mini App. Danh sách tự cập nhật 30 giây một lần.'), view.bar, list, setup);
+    const view = tabs([{ key: 'don-hang', label: 'Đơn hàng', panel: list }, { key: 'khach-hang', label: 'Khách hàng', panel: people },
+        { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => setTab('store', key));
+    main.replaceChildren(pageHead('Bán lẻ', 'Đơn của người mua trên Zalo Mini App. Danh sách tự cập nhật 30 giây một lần.'), view.bar, list, people, gifts, setup);
     clearInterval(logTimer);
     logTimer = setInterval(() => orders.load().catch(() => { /* mất mạng: lần sau thử lại */ }), 30000);
+}
+
+const buyerList = () => listBox({ path: '/store/customers', filter: { q: '' }, search: 'Tìm khách bằng mã đơn, ví dụ DH12', nested: true, states: [['', 'Tất cả', 'total']],
+    heads: ['Khách', 'Số đơn', 'Đã mua', 'Điểm còn lại', 'Mua gần nhất'], empty: 'Chưa có khách nào mua hàng.',
+    row: (c) => ({ open: () => buyerDialog(c), cells: [h('td', {}, link(c.name, () => buyerDialog(c)), sub(c.phone)), num(c.orders), num(money(c.spent)), num(points(c.points)), time(c.last_at)] }) });
+
+async function buyerDialog(c) {
+    const orders = await orderList({ q: '', status: '', buyer: c.buyer });
+    dialog(c.name, { note: `${c.phone}, đã mua ${money(c.spent)}, còn ${points(c.points)}` }).body.append(h('div', {}, orders.nodes));
+}
+
+function rewardList(items, spend) {
+    const box = h('div');
+    const draw = (list) => box.replaceChildren(
+        h('div', { className: 'head' }, h('p', { className: 'muted' }, spend ? `Khách được 1 điểm cho mỗi ${money(spend)} tiền hàng, cộng khi đơn đã giao và đã thu tiền. Đổi mức này ở tab Cài đặt cửa hàng. Mỗi đơn đổi được một món.`
+            : 'Chưa bật tích điểm. Điền ô Số tiền được 1 điểm ở tab Cài đặt cửa hàng.'),
+            button('Thêm quà hoặc voucher', () => rewardDialog({}, draw), 'primary')),
+        table(['Tên', 'Số điểm', 'Loại', 'Còn lại'], list.map((r) => ({ open: () => rewardDialog(r, draw), cells: [link(r.name, () => rewardDialog(r, draw)), num(points(r.points)),
+            r.discount ? `Giảm ${money(r.discount)}` : 'Quà tặng', num(r.stock ?? 'Không giới hạn')] })), 'Chưa có quà hay voucher nào để khách đổi.'));
+    draw(items);
+    return box;
+}
+
+function rewardDialog(r, draw) {
+    const dlg = dialog(r.id ? r.name : 'Thêm quà hoặc voucher');
+    const done = (res, text) => { dlg.close(); draw(res.items); toast(text); };
+    const box = form([h('div', { className: 'grid' }, field('Tên', 'name', r.name, { required: true, maxLength: 100, hint: 'Khách thấy tên này' }),
+        field('Số điểm để đổi', 'points', r.points, { type: 'number', required: true, min: 1 }),
+        field('Số tiền giảm (đồng)', 'discount', r.discount || '', { type: 'number', min: 1000, hint: 'Bỏ trống nếu là quà tặng kèm đơn' }),
+        field('Số lượng còn', 'stock', r.stock, { type: 'number', min: 0, hint: 'Bỏ trống là không giới hạn. Tự trừ khi khách đổi' }))], 'Lưu', async (data) => {
+        const res = await api(r.id ? 'PUT' : 'POST', `/store/rewards${r.id ? `/${r.id}` : ''}`, data);
+        delete box.dataset.dirty;
+        done(res, 'Đã lưu');
+    }, r.id ? [button('Xóa', async () => {
+        if (await ask(`Xóa ${r.name}?`, 'Khách không đổi được món này nữa. Đơn đã đổi giữ nguyên.', 'Xóa', true)) done(await api('DELETE', `/store/rewards/${r.id}`), 'Đã xóa');
+    }, 'danger')] : []);
+    dlg.body.append(box);
 }
 
 function orderDialog(o, reload) {
@@ -38,10 +81,13 @@ function orderDialog(o, reload) {
         o.method === 'bank' && o.payment === 'unpaid' && alive && h('p', { className: 'notice' }, `Mở app ngân hàng, tìm khoản ${money(o.total)} có nội dung ${o.code}. Thấy tiền rồi mới bấm Đã nhận tiền.`),
         h('h3', {}, 'Người nhận'), h('p', {}, `${o.receiver.name}, `, h('a', { href: `tel:${o.receiver.phone}` }, o.receiver.phone), sub(o.receiver.address), o.note && sub(`Ghi chú: ${o.note}`)),
         table(['Sản phẩm', 'Giá', 'Số lượng', 'Thành tiền'], [...o.items.map((i) => [i.name, num(money(i.price)), num(i.quantity), num(money(i.price * i.quantity))]),
+            ...(o.reward ? [[`Đổi ${points(o.points_used)}: ${o.reward.name}`, '', '', num(o.reward.discount ? `-${money(o.reward.discount)}` : 'Quà tặng')]] : []),
             ['Phí giao hàng', '', '', num(money(o.shipping_fee))], [h('b', {}, 'Tổng cộng'), '', '', num(h('b', {}, money(o.total)))]], ''),
+        o.points > 0 && alive && o.payment !== 'refunded' && h('p', { className: 'muted' }, `Khách được ${points(o.points)} khi đơn đã giao và đã thu tiền.`),
         h('div', { className: 'foot' }, h('div', { className: 'bar' },
+            button('Lịch sử mua hàng', async () => buyerDialog((await api('GET', `/store/customers?q=${o.code}`)).items[0])),
             alive && o.status !== 'done' && button('Hủy đơn', async () => {
-                if (await ask(`Hủy đơn ${o.code}?`, `Hàng được trả về tồn kho và không mở lại đơn được.${o.payment === 'paid' ? ' Đơn đã thu tiền: hủy xong nhớ chuyển trả khách rồi bấm Đã hoàn tiền.' : ''}`, 'Hủy đơn', true)) await save({ status: 'canceled' });
+                if (await ask(`Hủy đơn ${o.code}?`, `Hàng được trả về tồn kho, điểm đã đổi trả lại khách và không mở lại đơn được.${o.payment === 'paid' ? ' Đơn đã thu tiền: hủy xong nhớ chuyển trả khách rồi bấm Đã hoàn tiền.' : ''}`, 'Hủy đơn', true)) await save({ status: 'canceled' });
             }, 'danger'),
             o.payment === 'paid' && button('Đã hoàn tiền', async () => {
                 if (await ask('Đã trả tiền cho khách?', `Chỉ bấm sau khi đã chuyển trả ${money(o.total)}. Trang này không tự chuyển tiền.`, 'Đã hoàn tiền', true)) await save({ payment: 'refunded' });
@@ -57,7 +103,8 @@ function storeSettingsForm(c, reload) {
     const box = form([
         checkbox('Mở cửa hàng', 'enabled', c.enabled, 'Tắt thì người mua không xem và đặt hàng được, đơn cũ vẫn xem được.'),
         h('div', { className: 'grid' }, field('Tên cửa hàng', 'name', c.name, { maxLength: 100 }), field('Số điện thoại', 'phone', c.phone, { inputMode: 'tel', hint: 'Người mua bấm để gọi' }),
-            field('Phí giao hàng (đồng)', 'shipping_fee', c.shipping_fee, { type: 'number', min: 0, step: 1000, hint: 'Một mức cho mọi đơn' })),
+            field('Phí giao hàng (đồng)', 'shipping_fee', c.shipping_fee, { type: 'number', min: 0, step: 1000, hint: 'Một mức cho mọi đơn' }),
+            field('Số tiền được 1 điểm (đồng)', 'point_spend', c.point_spend, { type: 'number', min: 0, hint: 'Ví dụ 10000: mua 150.000đ được 15 điểm. 0 là không tích điểm. Chỉ áp dụng cho đơn mới' })),
         h('h3', {}, 'Tài khoản nhận chuyển khoản'),
         h('p', { className: 'muted' }, 'Riêng cho bán lẻ, khác tài khoản thu tiền gia hạn ở mục Doanh thu. Nhân viên tự kiểm tra tiền về rồi bấm Đã nhận tiền trong đơn.'),
         h('div', { className: 'grid' }, field('Ngân hàng', 'bank_bin', c.bank_bin, { options: [['', 'Chọn ngân hàng'], ...Object.entries(c.banks)] }),
