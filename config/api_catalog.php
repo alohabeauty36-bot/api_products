@@ -1,7 +1,7 @@
 <?php
 
 // Các API app khách gọi, hiện ở trang quản trị, mục Quản lý API. Khóa là "PHƯƠNG THỨC địa-chỉ" như trong routes/api.php.
-// auth: none | signed (đăng nhập và có chữ ký của máy). per: đếm giới hạn theo ip hay account. limit: lượt mỗi phút.
+// auth: none | signed (đăng nhập và có chữ ký của máy) | zalo (phiên người mua lẻ). per: đếm giới hạn theo ip hay account. limit: lượt mỗi phút.
 // off: cho tắt hay không; off_warning: hậu quả khi tắt.
 return [
     'POST v1/auth/login' => ['name' => 'Đăng nhập', 'about' => 'Khách gõ tên, mật khẩu. App gửi kèm khóa công khai của máy', 'auth' => 'none', 'per' => 'ip', 'limit' => 20, 'off' => true,
@@ -26,6 +26,23 @@ return [
         'off_warning' => 'Các máy của cùng một khách không thấy lượt đăng của nhau. Kiểm tra trùng tên trên shop vẫn chạy.'],
     'POST v1/pay/sepay' => ['name' => 'SePay báo tiền về', 'about' => 'Ngân hàng báo giao dịch qua SePay, máy chủ tự gia hạn khách chuyển đúng mã và số tiền', 'auth' => 'none', 'per' => 'ip', 'limit' => 120, 'off' => true,
         'off_warning' => 'Khách chuyển khoản không được tự gia hạn. SePay gửi lại sau, hoặc bạn gia hạn tay.'],
+    // Bán lẻ. Đếm theo IP mà nhiều khách di động chung một IP của nhà mạng nên giới hạn để rộng
+    'GET v1/store' => ['name' => 'Thông tin cửa hàng', 'about' => 'Tên, số điện thoại, phí giao hàng trên Zalo Mini App', 'auth' => 'none', 'per' => 'ip', 'limit' => 300, 'off' => true,
+        'off_warning' => 'Giỏ hàng trên Mini App không hiện được phí giao.'],
+    'GET v1/store/products' => ['name' => 'Sản phẩm bán lẻ', 'about' => 'Danh sách trên Zalo Mini App', 'auth' => 'none', 'per' => 'ip', 'limit' => 300, 'off' => true,
+        'off_warning' => 'Người mua không xem được sản phẩm.'],
+    'GET v1/store/products/{id}' => ['name' => 'Chi tiết sản phẩm bán lẻ', 'about' => 'Một sản phẩm trên Zalo Mini App', 'auth' => 'none', 'per' => 'ip', 'limit' => 300, 'off' => true,
+        'off_warning' => 'Người mua không xem được chi tiết và không cập nhật được giỏ.'],
+    'POST v1/store/login' => ['name' => 'Người mua đăng nhập', 'about' => 'Xác nhận tài khoản Zalo của người mua', 'auth' => 'none', 'per' => 'ip', 'limit' => 60, 'off' => true,
+        'off_warning' => 'Người mua không đặt hàng và không xem được đơn.'],
+    'POST v1/store/orders' => ['name' => 'Đặt hàng', 'about' => 'Tạo đơn bán lẻ, trừ tồn kho', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 30, 'off' => true,
+        'off_warning' => 'Người mua không đặt hàng được. Đơn cũ vẫn xem được.'],
+    'GET v1/store/orders' => ['name' => 'Đơn của người mua', 'about' => 'Danh sách đơn theo tài khoản Zalo', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 120, 'off' => true,
+        'off_warning' => 'Người mua không xem được danh sách đơn.'],
+    'GET v1/store/orders/{code}' => ['name' => 'Chi tiết đơn', 'about' => 'Trạng thái và thông tin chuyển khoản của một đơn', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 300, 'off' => true,
+        'off_warning' => 'Người mua không xem được đơn và số tài khoản để chuyển khoản.'],
+    'POST v1/store/zalo/notify' => ['name' => 'Zalo báo cách thanh toán', 'about' => 'Checkout SDK báo khách chọn trả khi nhận hàng hoặc chuyển khoản', 'auth' => 'none', 'per' => 'ip', 'limit' => 300, 'off' => true,
+        'off_warning' => 'Người mua không hoàn tất được bước thanh toán trên Zalo.'],
     'POST v1/auth/logout' => ['name' => 'Đăng xuất', 'about' => 'Hủy phiên trên máy đó', 'auth' => 'none', 'per' => 'ip', 'limit' => 60, 'off' => false, 'off_warning' => ''],
     'v1/admin' => ['name' => 'Trang quản trị', 'about' => 'Mọi API của trang này', 'auth' => 'admin', 'per' => 'ip', 'limit' => 300, 'off' => false, 'off_warning' => ''],
 ];
