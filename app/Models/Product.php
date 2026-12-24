@@ -55,12 +55,13 @@ class Product extends Model
     {
         $products = self::query()->ready()->orderBy('id')->get(['id', 'batch_id', 'updated_at']);
         $ids = $products->pluck('id');
-        $sig = fn (string $table) => DB::table($table)->whereIn('product_id', $ids)
-            ->selectRaw('count(*) as n, coalesce(max(id), 0) as m, coalesce(sum(id), 0) as s')->first();
-        $contents = $sig('product_contents');
-        $media = $sig('product_media');
+        $sig = fn (string $table, string $sum) => DB::table($table)->whereIn('product_id', $ids)
+            ->selectRaw("count(*) as n, coalesce(sum($sum), 0) as s")->first();
+        $contents = $sig('product_contents', 'id');
+        // Tính theo file chứ không theo id: mỗi lần đọc lại Drive các dòng ảnh được tạo lại với id mới
+        $media = $sig('product_media', "crc32(concat_ws('|', product_id, kind, vip, media_key))");
         $text = $products->map(fn ($p) => "$p->id|$p->batch_id|".$p->updated_at?->timestamp)->implode(',')
-            ."#$contents->n.$contents->m.$contents->s#$media->n.$media->m.$media->s";
+            ."#$contents->n.$contents->s#$media->n.$media->s";
 
         return ['version' => substr(hash('sha256', $text), 0, 16), 'count' => $products->count()];
     }

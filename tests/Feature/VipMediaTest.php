@@ -117,6 +117,20 @@ class VipMediaTest extends TestCase
         $this->assertApiError($this->withToken($vip)->getJson('/v1/products/tra/media/vip_i1/file'), 426, 'APP_OUTDATED');
     }
 
+    public function test_cron_doc_lai_drive_khong_doi_phien_ban_kho_khi_anh_nhu_cu(): void
+    {
+        $product = $this->setUpVip();
+        $before = Product::libraryVersion();
+        $this->travel(1)->hours();
+        $this->artisan('kho:dong-bo')->assertSuccessful();
+        $this->assertSame($before, Product::libraryVersion(), 'Ảnh như cũ thì app không được báo kho mới');
+
+        $product->media()->where('media_key', 'i8')->delete();
+        $this->assertNotSame($before, $missing = Product::libraryVersion());
+        $this->artisan('kho:dong-bo')->assertSuccessful();
+        $this->assertNotSame($missing, Product::libraryVersion(), 'Drive có thêm ảnh thì phiên bản đổi');
+    }
+
     public function test_goi_thuong_khong_lay_duoc_file_vip(): void
     {
         $this->setUpVip();
