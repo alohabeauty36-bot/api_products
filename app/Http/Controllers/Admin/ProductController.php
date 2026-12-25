@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\ApiException;
 use App\Models\Batch;
 use App\Models\Product;
+use App\Models\ProductContent;
 use App\Models\ProductMedia;
 use App\Services\DriveSync;
 use App\Services\MediaLink;
@@ -24,7 +25,7 @@ class ProductController
         $like = '%'.addcslashes($q, '%_\\').'%';
         $status = (string) $request->query('status');
         // Thiếu gì phải tính từ nội dung và ảnh của từng sản phẩm nên lọc ở đây, không lọc được trong SQL
-        $all = Product::query()->with(['batch', 'contents'])->withMediaCounts()
+        $all = Product::query()->with('batch')->withCurrentContents()->withMediaCounts()
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereAny(['id', 'sku'], 'like', $like)
                 ->orWhereHas('contents', fn ($c) => $c->where('name', 'like', $like))))
             ->orderBy('id')->get()->map($this->row(...));
@@ -85,10 +86,8 @@ class ProductController
         }
         DB::transaction(function () use ($product, $batch, $rows) {
             $product->contents()->where('batch_id', $batch->id)->delete();
-            foreach ($rows as $i => $row) {
-                $product->contents()->create(['batch_id' => $batch->id, 'position' => $i,
-                    'name' => $row['name'], 'description' => $row['description']]);
-            }
+            ProductContent::query()->insert(array_map(fn ($row, $i) => ['product_id' => $product->id, 'batch_id' => $batch->id, 'position' => $i,
+                'name' => $row['name'], 'description' => $row['description']], $rows, array_keys($rows)));
             if ($product->batch_id === null && $rows) {
                 $product->update(['batch_id' => $batch->id]);
             }
@@ -106,15 +105,13 @@ class ProductController
         foreach (ProductMedia::KINDS as $key => $kind) {
             foreach ($data[$key] as $i => $url) {
                 $link = MediaLink::parse($url);
-                $rows["$kind|{$link->key}"] ??= ['kind' => $kind, 'source' => 'manual', 'media_key' => $link->key,
+                $rows["$kind|{$link->key}"] ??= ['product_id' => $product->id, 'kind' => $kind, 'source' => 'manual', 'media_key' => $link->key,
                     'name' => "$kind-".($i + 1), 'url' => $link->url, 'position' => $i];
             }
         }
         DB::transaction(function () use ($product, $rows) {
             $product->media()->where('source', 'manual')->delete();
-            foreach ($rows as $row) {
-                $product->media()->updateOrCreate(['kind' => $row['kind'], 'media_key' => $row['media_key']], $row);
-            }
+            ProductMedia::query()->upsert(array_values($rows), ['product_id', 'kind', 'media_key']);
         });
 
         return response()->json($this->detail($product->id));

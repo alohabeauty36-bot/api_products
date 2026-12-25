@@ -4,12 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\ApiException;
 use App\Models\Product;
+use App\Models\ProductMedia;
 use App\Models\Setting;
 use App\Models\Shop;
+use App\Services\DriveSync;
+use App\Services\GoogleAccount;
 use App\Services\Security;
 use Illuminate\Http\JsonResponse;
-use App\Models\ProductMedia;
-use App\Services\GoogleAccount;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -19,7 +20,7 @@ class LibraryController
     {
         $account = $request->attributes->get('account');
         $perPage = min(100, max(1, $request->integer('per_page', 100)));
-        $page = Product::query()->ready()->with(['batch', 'contents'])->withMediaCounts()
+        $page = Product::query()->ready()->with('batch')->withCurrentContents()->withMediaCounts()
             ->orderBy('id')->paginate($perPage, page: max(1, $request->integer('page', 1)));
 
         return response()->json([
@@ -48,7 +49,7 @@ class LibraryController
         $media = ProductMedia::query()->where('product_id', $id)->where('media_key', $key)->where('vip', true)
             ->whereHas('product', fn ($q) => $q->ready())->first()
             ?? throw ApiException::notFound('File này không còn trong kho VIP. Hãy bấm Đồng bộ kho.');
-        $res = GoogleAccount::require()->get(rtrim(config('shoppe.google_api_base'), '/')."/drive/v3/files/$media->media_key",
+        $res = GoogleAccount::require()->get(DriveSync::url()."/$media->media_key",
             ['alt' => 'media', 'supportsAllDrives' => 'true'], stream: true, timeout: 600);
         if ($res->failed()) {
             throw new ApiException(502, 'DRIVE_ERROR', $res->status() === 404

@@ -20,10 +20,12 @@ class SettingController
 {
     public function show(): JsonResponse
     {
-        return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['plans_json', 'api_rules', 'security_json', 'vault_check', 'pay_json', 'notices_json', 'google_sa']) + [
+        $google = GoogleAccount::saved();
+
+        return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['plans_json', 'api_rules', 'security_json', 'vault_check', 'pay_json', 'store_json', 'notices_json', 'google_sa']) + [
             'google_api_key_set' => config('shoppe.google_api_key') !== '',
-            'google_sa_email' => GoogleAccount::saved()?->email,
-            'google_sa_broken' => Setting::all()['google_sa'] !== '' && GoogleAccount::saved() === null,
+            'google_sa_email' => $google?->email,
+            'google_sa_broken' => Setting::all()['google_sa'] !== '' && $google === null,
             'setup_open' => config('shoppe.setup_key') !== '',
             'two_step' => request()->attributes->get('account')->totp_secret !== null,
             'needs_update' => count(glob(database_path('migrations/*.php'))) > DB::table('migrations')->count(),
@@ -54,7 +56,8 @@ class SettingController
             $data['app_sha256'] = strtolower($data['app_sha256']);
         }
         $old = Setting::all();
-        $new = array_merge($old, array_map(strval(...), $data));
+        $data = array_map(strval(...), $data);
+        $new = $data + $old;
         if ($new['app_version'] !== '' && ($new['app_url'] === '' || $new['app_sha256'] === '')) {
             throw ApiException::invalid('Có số phiên bản mới thì phải có cả link tải và mã SHA256, thiếu thì app không cài.');
         }
@@ -63,9 +66,9 @@ class SettingController
             throw ApiException::invalid('Phiên bản tối thiểu không được cao hơn bản mới đang phát hành.');
         }
         if ($new['app_version'] !== $old['app_version']) {
-            $new['app_published_at'] = $new['app_version'] === '' ? '' : now()->toIso8601String();
+            $data['app_published_at'] = $new['app_version'] === '' ? '' : now()->toIso8601String();
         }
-        Setting::put($new);
+        Setting::put($data);
 
         return $this->show();
     }

@@ -62,6 +62,7 @@ class StoreTest extends TestCase
         $s = $this->shop();
         $this->assertTrue($s['has_app_secret'] && $s['has_private_key']);
         $this->assertStringNotContainsString('khoa-rieng', json_encode($s).DB::table('settings')->where('name', 'store_json')->value('value'));
+        $this->getJson('/v1/admin/settings', $this->adminHeaders())->assertOk()->assertJsonMissingPath('store_json');
         $this->shop(['app_secret' => null, 'private_key' => null]);
         $this->assertSame('khoa-rieng', Store::config()['private_key'], 'Bỏ trống ô khóa là giữ khóa cũ');
         $this->getJson('/v1/store')->assertExactJson(['name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000]);

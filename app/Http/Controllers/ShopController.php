@@ -8,6 +8,7 @@ use App\Models\Setting;
 use App\Models\Shop;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -26,33 +27,36 @@ class ShopController
         $account = $request->attributes->get('account');
         $device = $request->attributes->get('token')->device;
 
-        $shops = DB::transaction(function () use ($account, $data, $device) {
+        $max = $account->max_shops;
+        [$shops, $at] = DB::transaction(function () use ($account, $data, $device, $max) {
             // Khóa dòng tài khoản: hai máy khai shop mới cùng lúc không lách được giới hạn
             Account::query()->whereKey($account->id)->lockForUpdate()->first();
-            $shop = $account->shops()->where('shop_key', $data['key'])->first();
-            $max = $account->max_shops;
-            if (! $shop && $max !== null && $account->shops()->count() >= $max) {
-                throw self::limit($account, $max);
+            $shops = $account->shops()->get();
+            $at = $shops->search(fn (Shop $s) => $s->shop_key === $data['key']);
+            if ($at === false) {
+                $at = $shops->count();
+                if ($max !== null && $at >= $max) {
+                    throw self::limit($account, $shops, $max);
+                }
+                $shops->push($account->shops()->make(['shop_key' => $data['key'], 'name' => '', 'first_seen' => now()]));
             }
-            $shop ??= $account->shops()->make(['shop_key' => $data['key'], 'first_seen' => now()]);
-            $shop->fill(['last_seen' => now(), 'device_id' => $device?->id]
-                + (($data['name'] ?? '') === '' ? [] : ['name' => mb_substr($data['name'], 0, 100)]))->save();
+            $shops[$at]->fill(['last_seen' => now(), 'device_id' => $device?->id]
+                + (($data['name'] ?? '') === '' ? [] : ['name' => $data['name']]))->save();
 
-            return $account->shops()->get();
+            return [$shops, $at];
         });
-        $max = $account->max_shops;
         // Gói bị hạ số shop: các shop dùng trước được giữ, shop dùng sau bị chặn tới khi bạn xóa bớt
-        if ($max !== null && $shops->search(fn (Shop $s) => $s->shop_key === $data['key']) >= $max) {
-            throw self::limit($account, $max);
+        if ($max !== null && $at >= $max) {
+            throw self::limit($account, $shops, $max);
         }
 
-        return response()->json(['shop' => $shops->firstWhere('shop_key', $data['key'])->toApi(),
+        return response()->json(['shop' => $shops[$at]->toApi(),
             'used' => $shops->count(), 'max_shops' => $max]);
     }
 
-    private static function limit(Account $account, int $max): ApiException
+    private static function limit(Account $account, Collection $shops, int $max): ApiException
     {
-        $names = $account->shops()->limit($max)->get()->map(fn (Shop $s) => $s->name ?: "mã {$s->shop_key}")->implode(', ');
+        $names = $shops->take($max)->map(fn (Shop $s) => $s->name ?: "mã {$s->shop_key}")->implode(', ');
 
         return new ApiException(409, 'SHOP_LIMIT', "Gói {$account->plan()['name']} đăng được trên $max shop, tài khoản đã dùng: $names. "
             .'Liên hệ '.Setting::contact().' để đổi shop hoặc nâng gói.', ['max_shops' => $max]);

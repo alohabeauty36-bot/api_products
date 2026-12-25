@@ -28,9 +28,8 @@ class Setting
 
     public static function put(array $values): void
     {
-        foreach (array_intersect_key($values, self::DEFAULTS) as $name => $value) {
-            DB::table('settings')->updateOrInsert(['name' => $name], ['value' => (string) $value]);
-        }
+        $values = array_intersect_key($values, self::DEFAULTS);
+        DB::table('settings')->upsert(array_map(fn ($name) => ['name' => $name, 'value' => (string) $values[$name]], array_keys($values)), 'name');
         app()->forgetInstance(self::CACHE);
     }
 

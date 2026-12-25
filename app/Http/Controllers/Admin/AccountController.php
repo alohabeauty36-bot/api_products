@@ -7,6 +7,7 @@ use App\Models\Account;
 use App\Models\Device;
 use App\Models\Plan;
 use App\Models\Shop;
+use App\Services\AdminAccount;
 use App\Services\Payment;
 use App\Services\Renewal;
 use Carbon\CarbonInterface;
@@ -55,19 +56,18 @@ class AccountController
     /** Số tài khoản theo từng trạng thái, hiện trên các tab lọc và trang Tổng quan. */
     private function counts(): array
     {
-        return ['total' => Account::query()->count(),
-            'active' => Account::query()->where('plan', '!=', 'admin')->where('locked', false)
-                ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))->count(),
-            'soon' => Account::query()->whereBetween('expires_at', [now(), now()->addDays(7)])->count(),
-            'expired' => Account::query()->where('expires_at', '<=', now())->count(),
-            'locked' => Account::query()->where('locked', true)->count()];
+        return array_map(intval(...), (array) Account::query()->toBase()->selectRaw("count(*) as total,
+            sum(plan <> 'admin' and locked = 0 and (expires_at is null or expires_at > ?)) as active,
+            sum(expires_at between ? and ?) as soon, sum(expires_at <= ?) as expired, sum(locked) as locked",
+            [now(), now(), now()->addDays(7), now()])->first());
     }
 
     public function show(Account $account): JsonResponse
     {
         // Số lượt đã đăng của mọi shop trong một truy vấn
         $posted = $account->posts()->where('status', 'posted')->selectRaw('shop_key, count(*) as n')->groupBy('shop_key')->pluck('n', 'shop_key');
-        return response()->json(self::toApi($account->loadCount('devices')) + [
+
+        return response()->json(self::toApi($account->loadCount(['devices', 'shops'])) + [
             'devices' => $account->devices()->orderBy('id')->get()->map(fn (Device $d) => [
                 'id' => $d->id, 'code' => $d->shortCode(), 'name' => $d->device_name, 'app_version' => $d->app_version,
                 'first_seen' => $d->first_seen->toIso8601String(), 'last_seen' => $d->last_seen->toIso8601String()]),
@@ -84,20 +84,20 @@ class AccountController
 
     public function store(Request $request): JsonResponse
     {
-        $request->merge(['username' => mb_strtolower(trim((string) $request->input('username')))]);
+        $request->merge(['username' => AdminAccount::normalize($request->input('username'))]);
         $data = $this->validated($request, null);
         $plan = Plan::get($data['plan']);
         $account = new Account(array_merge(
             ['max_shops' => $plan['max_shops'], 'max_devices' => $plan['max_devices']], $this->columns($data)));
         $this->normalize($account)->save();
 
-        return response()->json(self::toApi($account->loadCount('devices')), 201);
+        return response()->json(self::toApi($account->loadCount(['devices', 'shops'])), 201);
     }
 
     public function update(Request $request, Account $account): JsonResponse
     {
         if ($request->has('username')) {
-            $request->merge(['username' => mb_strtolower(trim((string) $request->input('username')))]);
+            $request->merge(['username' => AdminAccount::normalize($request->input('username'))]);
         }
         $data = $this->validated($request, $account);
         if ($account->is($request->attributes->get('account'))
@@ -116,7 +116,7 @@ class AccountController
             }
         });
 
-        return response()->json(self::toApi($account->loadCount('devices')));
+        return response()->json(self::toApi($account->loadCount(['devices', 'shops'])));
     }
 
     /** Gia hạn thêm số tháng, tính từ ngày hết hạn cũ; đã hết hạn thì tính từ hôm nay. Ghi lại số tiền để tính doanh thu. */
@@ -128,7 +128,7 @@ class AccountController
         Renewal::apply($account, (int) $data['months'], (int) $amount, 'admin', (string) ($data['note'] ?? ''),
             by: (string) $request->attributes->get('account')->username);
 
-        return response()->json(self::toApi($account->loadCount('devices')));
+        return response()->json(self::toApi($account->loadCount(['devices', 'shops'])));
     }
 
     public function destroy(Request $request, Account $account): Response
@@ -208,17 +208,12 @@ class AccountController
     {
         $date = Carbon::parse($text)->setTimezone(config('app.timezone'));
 
-        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $text) ? self::endOfDay($date) : $date;
-    }
-
-    private static function endOfDay(CarbonInterface $date): CarbonInterface
-    {
-        return Renewal::endOfDay($date);
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $text) ? Renewal::endOfDay($date) : $date;
     }
 
     private static function toApi(Account $a): array
     {
-        return $a->toApi() + ['max_devices' => $a->max_devices, 'devices_count' => $a->devices_count, 'shops_count' => $a->shops_count ?? $a->shops()->count(),
+        return $a->toApi() + ['max_devices' => $a->max_devices, 'devices_count' => $a->devices_count, 'shops_count' => $a->shops_count,
             'locked' => $a->locked, 'expired' => $a->expired(), 'note' => $a->note,
             'created_at' => $a->created_at->toIso8601String()];
     }

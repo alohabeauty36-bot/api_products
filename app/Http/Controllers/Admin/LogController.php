@@ -17,21 +17,21 @@ class LogController
 {
     private const PER_PAGE = 50;
 
+    private const IS_ERROR = '(status = 0 or status >= 400)';
+
     public function index(Request $request): JsonResponse
     {
         $status = (string) $request->query('status');
         $base = $this->filtered($request);
         $page = max(1, $request->integer('page', 1));
-        $counts = ['total' => (clone $base)->count()];
-        foreach (['error', 'client', 'slow', 'admin'] as $key) {
-            $counts[$key] = $this->only(clone $base, $key)->count();
-        }
-        $rows = $this->only(clone $base, $status);
-        $total = $counts[$status === '' ? 'total' : $status] ?? $counts['total'];
+        // get() chứ không first(): thêm LIMIT 1 thì MariaDB đọc qua chỉ mục, nhật ký dài chậm gấp bốn lần
+        $counts = array_map(intval(...), (array) (clone $base)->selectRaw('count(*) as total, sum('.self::IS_ERROR.") as error,
+            sum(source = 'client') as client, sum(ms >= ?) as slow, sum(source = 'admin') as admin", [ApiLog::SLOW_MS])->get()->first());
+        $total = $counts[$status] ?? $counts['total'];
         $pages = max(1, (int) ceil($total / self::PER_PAGE));
 
         return response()->json(['page' => min($page, $pages), 'total_pages' => $pages, 'total' => $total, 'counts' => $counts,
-            'items' => $rows->orderByDesc('created_at')->orderByDesc('id')->forPage(min($page, $pages), self::PER_PAGE)->get()
+            'items' => $this->only($base, $status)->orderByDesc('created_at')->orderByDesc('id')->forPage(min($page, $pages), self::PER_PAGE)->get()
                 ->map(fn ($r) => ['created_at' => $this->iso($r->created_at)] + (array) $r)]);
     }
 
@@ -39,9 +39,8 @@ class LogController
     public function summary(Request $request): JsonResponse
     {
         $base = $this->filtered($request);
-        $errors = 'sum(case when status = 0 or status >= 400 then 1 else 0 end) as errors';
         $group = fn (array $by, string $more = '') => (clone $base)->groupBy($by)->select($by)
-            ->selectRaw("count(*) as calls, $errors, round(avg(ms)) as ms, max(ms) as max_ms, max(created_at) as last_at$more")->orderByDesc('calls')->limit(200)->get()
+            ->selectRaw("count(*) as calls, sum(".self::IS_ERROR.") as errors, round(avg(ms)) as ms, max(ms) as max_ms, max(created_at) as last_at$more")->orderByDesc('calls')->limit(200)->get()
             ->map(fn ($r) => ['calls' => (int) $r->calls, 'errors' => (int) $r->errors, 'ms' => (int) $r->ms, 'max_ms' => (int) $r->max_ms,
                 'last_at' => $this->iso($r->last_at)] + (array) $r);
 
@@ -95,7 +94,7 @@ class LogController
     private function only(Builder $b, string $status): Builder
     {
         return match ($status) {
-            'error' => $b->where(fn ($w) => $w->where('status', 0)->orWhere('status', '>=', 400)),
+            'error' => $b->whereRaw(self::IS_ERROR),
             'client' => $b->where('source', 'client'),
             'admin' => $b->where('source', 'admin'),
             'slow' => $b->where('ms', '>=', ApiLog::SLOW_MS),

@@ -34,8 +34,7 @@ class RequestSignature
         if (abs(time() - (int) $time) > self::WINDOW) {
             throw new ApiException(401, 'CLOCK_SKEW', 'Đồng hồ máy tính đang sai giờ. Chỉnh lại giờ rồi thử lại.', ['server_time' => time()]);
         }
-        $pem = "-----BEGIN PUBLIC KEY-----\n".chunk_split($key, 64, "\n").'-----END PUBLIC KEY-----';
-        if (@openssl_verify(self::text($request, $time, $nonce), (string) base64_decode($signature, true), $pem, OPENSSL_ALGO_SHA256) !== 1) {
+        if (@openssl_verify(self::text($request, $time, $nonce), (string) base64_decode($signature, true), self::pem($key), OPENSSL_ALGO_SHA256) !== 1) {
             throw self::invalid();
         }
         if (! DB::table('request_nonces')->insertOrIgnore(['nonce' => sha1($key.$nonce), 'created_at' => now()])) {
@@ -54,10 +53,14 @@ class RequestSignature
     /** Khóa công khai hợp lệ: đúng loại EC P-256. */
     public static function validKey(string $key): bool
     {
-        $pem = "-----BEGIN PUBLIC KEY-----\n".chunk_split($key, 64, "\n").'-----END PUBLIC KEY-----';
-        $info = strlen($key) <= 300 && ($k = @openssl_pkey_get_public($pem)) ? openssl_pkey_get_details($k) : null;
+        $info = strlen($key) <= 300 && ($k = @openssl_pkey_get_public(self::pem($key))) ? openssl_pkey_get_details($k) : null;
 
         return ($info['ec']['curve_name'] ?? '') === 'prime256v1';
+    }
+
+    private static function pem(string $key): string
+    {
+        return "-----BEGIN PUBLIC KEY-----\n".chunk_split($key, 64, "\n").'-----END PUBLIC KEY-----';
     }
 
     private static function invalid(): ApiException

@@ -29,7 +29,7 @@ class StoreController
         $counts = $orders->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
 
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(),
-            'counts' => ['total' => (int) $counts->sum()] + array_map(fn ($s) => (int) ($counts[$s] ?? 0), array_combine(array_keys(StoreOrder::STATUSES), array_keys(StoreOrder::STATUSES))),
+            'counts' => ['total' => (int) $counts->sum()] + collect(StoreOrder::STATUSES)->map(fn ($_, $s) => (int) ($counts[$s] ?? 0))->all(),
             'items' => collect($page->items())->map($this->row(...))->all()]);
     }
 
