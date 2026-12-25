@@ -130,6 +130,10 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 Hủy đơn thì hàng tự trả về tồn kho. Hoàn tiền phải tự chuyển, trang quản trị chỉ ghi lại. Zalo không nhận được kết quả thì trang này báo để cập nhật tay ở trang quản lý Mini App.
 
+**Tích điểm.** Bật ở **Cài đặt cửa hàng → Số tiền được 1 điểm**; đổi mức chỉ áp dụng cho đơn mới. Khách được cộng điểm khi đơn đã giao và đã thu tiền, tính trên tiền hàng, không tính phí giao. Quà và voucher khách đổi được đặt ở tab **Quà đổi điểm**, mỗi đơn đổi một món. Đơn có quà thì trong đơn ghi tên quà để đóng gói kèm. Hủy đơn hoặc hoàn tiền thì điểm tự tính lại; quà chỉ tự trả về kho khi hủy đơn.
+
+**Khách hàng.** Tab **Khách hàng** có số đơn, tiền đã mua, điểm còn lại; bấm vào khách để xem lịch sử mua. Tên và số điện thoại lưu mã hóa nên chỉ tìm được bằng mã đơn.
+
 ### Nhật ký
 
 Mục **Nhật ký** cho biết khách nào đang gọi API nào, gặp lỗi gì, và lỗi bên trong máy chủ.

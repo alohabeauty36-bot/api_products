@@ -6,7 +6,7 @@ Các API ở đây **đã có** trên máy chủ và đã qua test. `src/api.ts`
 
 ## 1. Giao việc cho Claude
 
-Mini App để **người mua lẻ** xem sản phẩm, đặt hàng và theo dõi đơn. Có hai cách thanh toán: trả tiền khi nhận hàng, hoặc chuyển khoản. Nhân viên cửa hàng tự kiểm tra và xác nhận cả hai trong trang quản trị của máy chủ.
+Mini App để **người mua lẻ** xem sản phẩm, đặt hàng, theo dõi đơn, tích điểm và đổi quà. Có hai cách thanh toán: trả tiền khi nhận hàng, hoặc chuyển khoản. Nhân viên cửa hàng tự kiểm tra và xác nhận cả hai trong trang quản trị của máy chủ.
 
 Quy tắc:
 
@@ -14,7 +14,7 @@ Quy tắc:
 2. Chỉ gọi API ở mục 3. Không tự nghĩ ra API, trường dữ liệu hay mã lỗi. Thiếu thì dừng lại và hỏi.
 3. Chép nguyên `src/api.ts` ở mục 4, mọi màn hình gọi máy chủ qua file đó.
 4. Giao diện tiếng Việt, dùng `zmp-ui`. Mỗi màn hình có đủ trạng thái đang tải, trống và lỗi.
-5. Tiền luôn do máy chủ tính. Tổng tiền trong giỏ chỉ để xem trước, sau khi đặt thì hiện `total` của đơn.
+5. Tiền luôn do máy chủ tính. Điểm cũng vậy: hiện số máy chủ trả về, không tự tính. Tổng tiền trong giỏ chỉ để xem trước, sau khi đặt thì hiện `total` của đơn.
 6. Không để khóa bí mật của Zalo App hay Checkout SDK trong Mini App. Không ghi token, địa chỉ, số điện thoại ra `console`.
 7. Không gọi các API khác của máy chủ (`/auth/login`, `/me`, `/products`...). Chúng dành cho phần mềm App Shoppe, khác tài khoản và khác quyền.
 
@@ -32,6 +32,15 @@ Quy tắc:
 
 Không có xác nhận tiền tự động. Đừng ghi "Thanh toán thành công" sau bước 7, hãy ghi "Đã đặt hàng, cửa hàng sẽ gọi xác nhận".
 
+### Thẻ khách hàng và điểm
+
+Khách quét mã QR trên thẻ thì mở Mini App ở trang Cửa hàng. Mọi thẻ dùng chung một mã, khách được nhận ra bằng tài khoản Zalo, nên Mini App không đọc mã thẻ. Mã QR in trên thẻ chứa link `https://zalo.me/s/<Mini App ID>/`.
+
+- Đơn được cộng `points` điểm khi đã giao **và** đã thu tiền. Trước lúc đó ghi "Được N điểm khi hoàn tất đơn".
+- Đổi điểm ngay trong màn hình đặt hàng: khách chọn tối đa một món trong `rewards`, gửi `reward_id`. Điểm trừ khi đặt đơn thành công. Không có bước đổi riêng hay ví voucher.
+- `discount` lớn hơn 0 là voucher giảm tiền hàng, không giảm phí giao. `discount` bằng 0 là quà gửi kèm đơn.
+- Đơn hủy hoặc hoàn tiền thì máy chủ trả lại điểm đã đổi. Điểm còn lại có thể âm nếu khách đã tiêu điểm của một đơn mà sau đó được hoàn tiền: hiện đúng số máy chủ trả.
+
 ## 3. API
 
 Địa chỉ gốc: `https://api.tenmien.vn/v1` (thay bằng tên miền thật). JSON UTF-8, chỉ https. Tiền là số nguyên, đồng Việt Nam. Ngày giờ ISO 8601 có múi giờ.
@@ -42,6 +51,7 @@ Không có xác nhận tiền tự động. Đừng ghi "Thanh toán thành côn
 | `GET /store/products?page=` | `getProducts` | Không |
 | `GET /store/products/{id}` | `getProduct` | Không |
 | `POST /store/login` | `api.ts` tự gọi | Không |
+| `GET /store/points` | `getPoints` | Có |
 | `POST /store/orders` | `createOrder` | Có |
 | `GET /store/orders?page=` | `getOrders`, mới nhất trước | Có |
 | `GET /store/orders/{code}` | `getOrder` | Có |
@@ -55,6 +65,9 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - `shipping_fee` là một mức cố định cho mọi đơn.
 - `quantity` từ 1 đến 99, mỗi đơn tối đa 50 sản phẩm khác nhau.
 - `receiver.name` tối đa 100 ký tự, `address` 300, `note` 300. `phone` là số Việt Nam 10 chữ số, bắt đầu bằng 0.
+- `point_spend` là số tiền hàng được 1 điểm, tính sau khi trừ voucher, không tính phí giao, bỏ phần lẻ. Bằng 0 là cửa hàng không tích điểm: ẩn dòng nói về điểm được cộng.
+- Món đổi được khi `in_stock`, `points` của món không quá điểm đang có, và `discount` nhỏ hơn tiền hàng. Món chưa đổi được vẫn hiện, nhưng mờ và không bấm được.
+- `reward` của đơn khác `null` thì hiện một dòng: tên món, số tiền giảm hoặc chữ "Quà tặng", và `points_used` điểm.
 - `ref`: 8 đến 64 chữ, số, dấu `-`. Tạo bằng `crypto.randomUUID()` khi mở màn hình đặt hàng, đặt xong mới tạo mã khác. Gửi lại cùng `ref` thì nhận lại đúng đơn cũ.
 - `checkout` khác `null` nghĩa là Zalo chưa báo khách xong bước thanh toán. Hiện nút **Tiếp tục thanh toán**, gọi lại `pay`.
 - `bank` khác `null` khi đơn chuyển khoản còn chờ tiền. `content` là nội dung chuyển khoản, khách phải ghi đúng. `qr` là chuỗi VietQR đã có số tiền và nội dung.
@@ -79,6 +92,7 @@ Mọi lỗi có dạng `{"error": {"code": "...", "message": "..."}}`. `api.ts` 
 | 401 | `ZALO_LOGIN_FAILED` | Hiện `message`, có nút Thử lại |
 | 404 | `NOT_FOUND` | Sản phẩm hoặc đơn không còn, quay lại danh sách |
 | 409 | `OUT_OF_STOCK` | Hiện `message`, quay về giỏ. `extra.product_id` là sản phẩm hết hàng |
+| 409 | `REWARD_UNAVAILABLE` | Hết món, thiếu điểm, hoặc voucher lớn hơn tiền hàng. Hiện `message`, bỏ chọn món, gọi lại `getPoints` |
 | 409 | `TOO_MANY_ORDERS` | Khách đang có 5 đơn chờ xác nhận. Hiện `message`, giữ giỏ |
 | 422 | `INVALID_INPUT` | `extra.fields` là lỗi từng ô (ví dụ `receiver.phone`), báo cạnh ô đó |
 | 429 | `RATE_LIMITED` | Hiện `message`, không tự gọi lại liên tục |
@@ -157,6 +171,7 @@ async function callAsBuyer<T>(method: "GET" | "POST", path: string, data?: unkno
 export const getStore = () => call<Store>("GET", "/store");
 export const getProducts = (page = 1) => call<Page<ProductCard>>("GET", `/store/products?page=${page}`);
 export const getProduct = (id: string) => call<ProductDetail>("GET", `/store/products/${id}`);
+export const getPoints = () => callAsBuyer<Points>("GET", "/store/points");
 export const getOrders = (page = 1) => callAsBuyer<Page<Order>>("GET", `/store/orders?page=${page}`);
 export const getOrder = (code: string) => callAsBuyer<Order>("GET", `/store/orders/${code}`);
 
@@ -174,12 +189,17 @@ export type ProductDetail = ProductCard & {
   ingredients: string; pack_spec: string; weight: string; brand: string; origin: string;
   shelf_life: string; maker_name: string; maker_address: string;
 };
+export type Points = {
+  points: number; point_spend: number;
+  rewards: { id: number; name: string; points: number; discount: number; in_stock: boolean }[];
+};
 export type NewOrder = {
   ref: string;
   method: "cod" | "bank";
   items: { product_id: string; quantity: number }[];
   receiver: { name: string; phone: string; address: string };
   note: string;
+  reward_id?: number;
 };
 export type Order = {
   code: string; created_at: string;
@@ -188,6 +208,7 @@ export type Order = {
   payment: "unpaid" | "paid" | "refunded";
   items: { product_id: string; name: string; image: string; price: number; quantity: number }[];
   shipping_fee: number; total: number;
+  points: number; points_used: number; reward: { id: number; name: string; discount: number } | null;
   receiver: { name: string; phone: string; address: string }; note: string;
   checkout: Checkout | null;
   bank: { bank: string; account_no: string; account_name: string; content: string; qr: string } | null;
@@ -217,16 +238,17 @@ Trên trình duyệt máy tính, `getAccessToken`, thanh toán và `nativeStorag
 
 ## 5. Màn hình
 
-Thanh dưới có 3 tab: Cửa hàng, Giỏ hàng, Đơn hàng.
+Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Điểm.
 
 | Màn hình | Nội dung | API |
 |---|---|---|
 | Cửa hàng | Danh sách sản phẩm: ảnh, tên, giá, nhãn hết hàng | `getProducts` |
 | Chi tiết | Ảnh, tên, giá, mô tả, thành phần, quy cách, xuất xứ, nút Thêm vào giỏ | `getProduct` |
 | Giỏ hàng | Đổi số lượng, xóa, tạm tính, phí giao hàng, nút Đặt hàng | `getStore` |
-| Đặt hàng | Tên, số điện thoại, địa chỉ, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, tổng tiền, nút Đặt hàng | `createOrder`, `pay` |
+| Đặt hàng | Tên, số điện thoại, địa chỉ, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
 | Đơn hàng | Danh sách đơn: mã, ngày, tổng tiền, trạng thái | `getOrders` |
-| Chi tiết đơn | Sản phẩm, người nhận, trạng thái, thông tin chuyển khoản, nút gọi cửa hàng | `getOrder`, `pay` |
+| Điểm | Điểm đang có, cách tích điểm, danh sách quà và voucher. Đổi thì sang Giỏ hàng để đặt | `getPoints` |
+| Chi tiết đơn | Sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, trạng thái, thông tin chuyển khoản, nút gọi cửa hàng | `getOrder`, `pay` |
 
 - Khóa nút Đặt hàng khi đang gửi. Tạo đơn xong mới xóa giỏ.
 - Khi mở giỏ, lấy lại giá mới của từng sản phẩm.
@@ -250,6 +272,8 @@ Thanh dưới có 3 tab: Cửa hàng, Giỏ hàng, Đơn hàng.
 - [ ] Đổi giá ở trang quản trị khi hàng đang trong giỏ: đơn dùng giá mới, khách thấy tổng mới trước khi trả tiền
 - [ ] Hết hàng khi đang đặt: báo đúng sản phẩm, giỏ còn nguyên
 - [ ] Đóng màn hình thanh toán giữa chừng: đơn vẫn xem được, có nút Tiếp tục thanh toán
+- [ ] Đổi voucher: `total` của đơn và số tiền trong màn hình thanh toán Zalo khớp nhau, điểm chỉ trừ một lần dù bấm lại
+- [ ] Đơn đã giao và đã thu tiền: tab Điểm tăng đúng `points` của đơn
 - [ ] Người mua này không mở được đơn của người khác
 - [ ] Đơn chuyển khoản: quét mã QR ra đúng số tiền và nội dung `DH...`
 - [ ] Nhân viên bấm Đã nhận tiền, Đã gửi hàng: khách mở lại đơn thấy đúng

@@ -171,6 +171,78 @@ class StoreTest extends TestCase
         $this->assertApiError($this->patchJson("/v1/admin/store/orders/$id", ['payment' => 'refunded'], $admin), 422, 'INVALID_INPUT');
     }
 
+    public function test_tich_diem_doi_voucher_va_qua(): void
+    {
+        $this->shop(['point_spend' => 10000]);
+        $this->onSale();
+        $admin = $this->adminHeaders();
+        $me = $this->buyer();
+        $balance = fn () => $this->getJson('/v1/store/points', $me)->assertOk()->json('points');
+        $set = fn (string $code, array $change) => $this->patchJson('/v1/admin/store/orders/'.substr($code, 2), $change, $admin)->assertOk();
+        $this->assertApiError($this->getJson('/v1/store/points'), 401, 'TOKEN_INVALID');
+        $this->assertApiError($this->postJson('/v1/admin/store/rewards', ['name' => 'Ly', 'points' => 0], $admin), 422, 'INVALID_INPUT');
+        $this->postJson('/v1/admin/store/rewards', ['name' => 'Giảm 50.000đ', 'points' => 20, 'discount' => 50000], $admin)->assertOk();
+        $items = $this->postJson('/v1/admin/store/rewards', ['name' => 'Ly sứ', 'points' => 5, 'stock' => 1], $admin)->assertOk()->assertJsonCount(2, 'items')->json('items');
+        [$cup, $voucher] = array_column($items, 'id');
+        $this->getJson('/v1/store/points', $me)->assertExactJson(['points' => 0, 'point_spend' => 10000, 'rewards' => [
+            ['id' => $cup, 'name' => 'Ly sứ', 'points' => 5, 'discount' => 0, 'in_stock' => true], ['id' => $voucher, 'name' => 'Giảm 50.000đ', 'points' => 20, 'discount' => 50000, 'in_stock' => true]]]);
+
+        // Đơn 300.000đ tiền hàng được 30 điểm, chỉ khi đã giao và đã thu tiền
+        $first = $this->order($me)->assertJson(['points' => 30, 'points_used' => 0, 'reward' => null])->json('code');
+        $this->assertApiError($this->order($me, ['ref' => 'don-so-002', 'reward_id' => $cup]), 409, 'REWARD_UNAVAILABLE');
+        $this->assertSame(8, $this->stock(), 'Không đổi được thì không trừ kho');
+        $set($first, ['status' => 'done']);
+        $this->assertSame(0, $balance());
+        $set($first, ['payment' => 'paid']);
+        $this->assertSame(30, $balance());
+
+        // Voucher trừ vào tiền hàng, máy chủ ký đúng số tiền mới; gửi lại không trừ điểm hai lần
+        foreach ([1, 2] as $_) {
+            $o = $this->order($me, ['ref' => 'don-so-002', 'reward_id' => $voucher])->assertOk()->assertJson(['total' => 270000, 'points' => 25, 'points_used' => 20,
+                'reward' => ['name' => 'Giảm 50.000đ', 'discount' => 50000], 'checkout' => ['amount' => 270000]])->json();
+        }
+        $this->assertSame(10, $balance());
+        $this->assertApiError($this->order($me, ['ref' => 'don-so-003', 'reward_id' => $voucher]), 409, 'REWARD_UNAVAILABLE');
+
+        // Quà có số lượng: hết thì thôi, hủy đơn thì trả quà và điểm
+        $gift = $this->order($me, ['ref' => 'don-so-003', 'reward_id' => $cup])->assertJson(['total' => 320000, 'points_used' => 5])->json('code');
+        $this->assertSame(5, $balance());
+        $this->assertFalse($this->getJson('/v1/store/points', $me)->json('rewards.0.in_stock'));
+        $this->assertApiError($this->order($me, ['ref' => 'don-so-004', 'reward_id' => $cup]), 409, 'REWARD_UNAVAILABLE');
+        $set($gift, ['status' => 'canceled']);
+        $set($o['code'], ['status' => 'canceled']);
+        $this->assertSame(30, $balance());
+        $this->assertSame(1, DB::table('store_rewards')->where('id', $cup)->value('stock'));
+        $this->assertNull(DB::table('store_rewards')->where('id', $voucher)->value('stock'));
+
+        // Voucher không được lớn hơn tiền hàng
+        $this->putJson("/v1/admin/store/rewards/$voucher", ['name' => 'Giảm 300.000đ', 'points' => 20, 'discount' => 300000], $admin)->assertOk()->assertJsonCount(2, 'items');
+        $this->assertApiError($this->order($me, ['ref' => 'don-so-005', 'reward_id' => $voucher]), 409, 'REWARD_UNAVAILABLE');
+        $this->deleteJson("/v1/admin/store/rewards/$voucher", [], $admin)->assertJsonCount(1, 'items');
+        $this->getJson("/v1/store/orders/{$o['code']}", $me)->assertJsonPath('reward.name', 'Giảm 50.000đ');
+
+        // Đã tiêu điểm rồi mới hoàn tiền đơn cũ thì số dư âm, không đổi thêm được
+        $this->order($me, ['ref' => 'don-so-006', 'reward_id' => $cup])->assertOk();
+        $set($first, ['payment' => 'refunded']);
+        $this->assertSame(-5, $balance());
+    }
+
+    public function test_lich_su_mua_cua_tung_khach(): void
+    {
+        $this->shop(['point_spend' => 10000]);
+        $this->onSale();
+        $admin = $this->adminHeaders();
+        $code = $this->order($this->buyer('111'))->json('code');
+        $this->patchJson('/v1/admin/store/orders/'.substr($code, 2), ['status' => 'done', 'payment' => 'paid'], $admin)->assertOk();
+        $this->order($this->buyer('111'), ['ref' => 'don-so-002', 'receiver' => ['name' => 'Lan Anh', 'phone' => '0912345678', 'address' => 'HN']])->assertOk();
+        $this->order($this->buyer('222'))->assertOk();
+        $this->getJson('/v1/admin/store/customers', $admin)->assertOk()->assertJsonPath('total', 2)->assertJsonPath('items.0.buyer', '222')
+            ->assertJson(['items' => [1 => ['name' => 'Lan Anh', 'orders' => 2, 'spent' => 320000, 'points' => 30]]]);
+        $this->getJson("/v1/admin/store/customers?q=$code", $admin)->assertJsonCount(1, 'items')->assertJsonPath('items.0.buyer', '111');
+        $this->getJson('/v1/admin/store/customers?q=DH999', $admin)->assertJsonCount(0, 'items');
+        $this->getJson('/v1/admin/store/orders?buyer=111', $admin)->assertJsonCount(2, 'items')->assertJsonPath('counts.total', 2)->assertJsonPath('counts.done', 1);
+    }
+
     public function test_chi_mini_app_goi_duoc_phan_ban_le_tu_trinh_duyet(): void
     {
         $ask = fn (string $uri, string $origin) => $this->call('OPTIONS', $uri, server: ['HTTP_ORIGIN' => $origin, 'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'POST'])->headers->get('Access-Control-Allow-Origin');

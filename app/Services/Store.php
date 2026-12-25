@@ -15,7 +15,7 @@ use Throwable;
  */
 class Store
 {
-    public const DEFAULTS = ['enabled' => false, 'name' => '', 'phone' => '', 'shipping_fee' => 0, 'bank_bin' => '', 'account_no' => '',
+    public const DEFAULTS = ['enabled' => false, 'name' => '', 'phone' => '', 'shipping_fee' => 0, 'point_spend' => 0, 'bank_bin' => '', 'account_no' => '',
         'account_name' => '', 'app_id' => '', 'app_secret' => '', 'private_key' => '', 'sandbox' => false];
 
     /** Lưu mã hóa, không gửi ra trang quản trị. */
