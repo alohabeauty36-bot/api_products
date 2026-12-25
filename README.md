@@ -119,6 +119,21 @@ Cho khách tự gia hạn (cần tài khoản [SePay](https://my.sepay.vn), gói
 - SePay gửi lại cùng một giao dịch thì không cộng hai lần. Khóa webhook sai thì bị từ chối, gọi sai nhiều lần thì IP bị tự chặn. Nghi lộ khóa thì bấm **Đổi khóa** và dán khóa mới vào SePay.
 - Xóa khách thì doanh thu cũ vẫn giữ.
 
+### Bán lẻ trên Zalo Mini App
+
+Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store`, tiền không tính vào Doanh thu. File đưa cho người viết Mini App: [docs/ZALO_MINI_APP.md](docs/ZALO_MINI_APP.md).
+
+1. **Sản phẩm → chọn sản phẩm → tab Bán lẻ**: điền giá và tồn kho. Để trống giá là không bán lẻ. Sản phẩm phải đang tích **Gửi sản phẩm này cho khách**.
+2. **Bán lẻ → Cài đặt cửa hàng**: điền tên, số điện thoại, phí giao hàng, tài khoản nhận tiền, rồi làm theo mục **Nối Zalo**. Tích **Mở cửa hàng** khi đã đủ.
+3. Đơn mới nằm ở **Bán lẻ → Đơn hàng → Chờ xác nhận**. Nhân viên gọi khách, bấm **Xác nhận đơn**, **Đã gửi hàng**, **Đã giao xong**.
+4. Tiền không tự xác nhận. Chuyển khoản: thấy khoản tiền có nội dung `DH...` trong app ngân hàng rồi bấm **Đã nhận tiền**. Trả khi nhận hàng: bấm khi đã thu được tiền.
+
+Hủy đơn thì hàng tự trả về tồn kho. Hoàn tiền phải tự chuyển, trang quản trị chỉ ghi lại. Zalo không nhận được kết quả thì trang này báo để cập nhật tay ở trang quản lý Mini App.
+
+**Tích điểm.** Bật ở **Cài đặt cửa hàng → Số tiền được 1 điểm**; đổi mức chỉ áp dụng cho đơn mới. Khách được cộng điểm khi đơn đã giao và đã thu tiền, tính trên tiền hàng, không tính phí giao. Quà và voucher khách đổi được đặt ở tab **Quà đổi điểm**, mỗi đơn đổi một món. Đơn có quà thì trong đơn ghi tên quà để đóng gói kèm. Hủy đơn hoặc hoàn tiền thì điểm tự tính lại; quà chỉ tự trả về kho khi hủy đơn.
+
+**Khách hàng.** Tab **Khách hàng** có số đơn, tiền đã mua, điểm còn lại; bấm vào khách để xem lịch sử mua. Tên và số điện thoại lưu mã hóa nên chỉ tìm được bằng mã đơn.
+
 ### Nhật ký
 
 Mục **Nhật ký** cho biết khách nào đang gọi API nào, gặp lỗi gì, và lỗi bên trong máy chủ.

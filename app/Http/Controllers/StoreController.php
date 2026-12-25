@@ -1,0 +1,195 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Exceptions\ApiException;
+use App\Models\Product;
+use App\Models\StoreOrder;
+use App\Services\MediaLink;
+use App\Services\Store;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/** Cửa hàng bán lẻ trên Zalo Mini App (docs/ZALO_MINI_APP.md). */
+class StoreController
+{
+    private const PER_PAGE = 20;
+
+    /** Số đơn chờ xác nhận mỗi người mua, để không ai đặt ảo làm hết tồn kho. */
+    private const MAX_WAITING = 5;
+
+    public function show(): JsonResponse
+    {
+        return response()->json(array_intersect_key(Store::open(), array_flip(['name', 'phone', 'shipping_fee'])));
+    }
+
+    public function products(): JsonResponse
+    {
+        Store::open();
+        $page = $this->onSale()->orderBy('products.id')->paginate(self::PER_PAGE);
+
+        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(),
+            'items' => collect($page->items())->map($this->card(...))->all()]);
+    }
+
+    public function product(string $id): JsonResponse
+    {
+        Store::open();
+        $p = $this->onSale()->find($id) ?? throw ApiException::notFound('Sản phẩm này không còn bán. Bạn xem sản phẩm khác nhé.');
+
+        return response()->json($this->card($p) + ['description' => Product::firstVariant($p->currentContents()->first()->description),
+            'images' => $this->photos($p)]
+            + array_map(strval(...), $p->only(['ingredients', 'pack_spec', 'weight', 'brand', 'origin', 'shelf_life', 'maker_name', 'maker_address'])));
+    }
+
+    public function login(Request $request): JsonResponse
+    {
+        return response()->json(['token' => Store::login($request->validate(['access_token' => 'required|string|max:2000'])['access_token'])]);
+    }
+
+    public function orders(Request $request): JsonResponse
+    {
+        $page = StoreOrder::query()->where('buyer', Store::buyer($request->bearerToken()))->orderByDesc('id')->paginate(self::PER_PAGE);
+
+        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'items' => collect($page->items())->map($this->order(...))->all()]);
+    }
+
+    public function showOrder(Request $request, string $code): JsonResponse
+    {
+        $order = StoreOrder::query()->where('buyer', Store::buyer($request->bearerToken()))->find(StoreOrder::idFrom($code))
+            ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản Zalo của bạn.');
+
+        return response()->json($this->order($order));
+    }
+
+    /** Điểm của người mua và những thứ đổi được. */
+    public function points(Request $request): JsonResponse
+    {
+        $buyer = Store::buyer($request->bearerToken());
+
+        return response()->json(['points' => StoreOrder::balance($buyer), 'point_spend' => Store::config()['point_spend'],
+            'rewards' => DB::table('store_rewards')->orderBy('points')->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->name,
+                'points' => $r->points, 'discount' => $r->discount, 'in_stock' => $r->stock !== 0])]);
+    }
+
+    /** Giá và phí giao do máy chủ tính. Gửi lại cùng ref thì nhận lại đơn cũ. */
+    public function store(Request $request): JsonResponse
+    {
+        Store::open();
+        $buyer = Store::buyer($request->bearerToken());
+        $data = $request->validate([
+            'ref' => ['required', 'string', 'regex:/^[A-Za-z0-9-]{8,64}$/'],
+            'method' => 'required|in:cod,bank',
+            'items' => 'required|list|max:50',
+            'items.*.product_id' => 'required|string|max:100|distinct',
+            'items.*.quantity' => 'required|integer|min:1|max:99',
+            'receiver.name' => 'required|string|max:100',
+            'receiver.phone' => ['required', 'string', 'regex:/^0\d{9}$/'],
+            'receiver.address' => 'required|string|max:300',
+            'note' => 'nullable|string|max:300',
+            'reward_id' => 'nullable|integer',
+        ], ['receiver.phone.regex' => 'Số điện thoại cần đủ 10 chữ số, bắt đầu bằng 0.'],
+            ['receiver.name' => 'tên người nhận', 'receiver.phone' => 'số điện thoại', 'receiver.address' => 'địa chỉ', 'note' => 'ghi chú']);
+        $old = fn () => StoreOrder::query()->where(['buyer' => $buyer, 'ref' => $data['ref']])->first();
+        if (! $order = $old()) {
+            try {
+                $order = DB::transaction(fn () => $this->create($buyer, $data), 3);
+            } catch (UniqueConstraintViolationException) {
+                $order = $old();        // khách bấm hai lần gần như cùng lúc
+            }
+        }
+
+        return response()->json($this->order($order));
+    }
+
+    private function create(string $buyer, array $data): StoreOrder
+    {
+        if (StoreOrder::query()->where(['buyer' => $buyer, 'status' => 'new'])->count() >= self::MAX_WAITING) {
+            throw new ApiException(409, 'TOO_MANY_ORDERS', 'Bạn đang có '.self::MAX_WAITING.' đơn chờ xác nhận. Chờ cửa hàng gọi xác nhận rồi đặt thêm nhé.');
+        }
+        $want = collect($data['items'])->pluck('quantity', 'product_id')->sortKeys();      // cùng thứ tự để hai đơn không khóa chéo nhau
+        $products = $this->onSale()->whereIn('products.id', $want->keys())->get()->keyBy('id');
+        $items = [];
+        foreach ($want as $id => $quantity) {
+            $p = $products[$id] ?? null;
+            if (! $p || ! DB::table('store_products')->where('product_id', $id)->where('stock', '>=', $quantity)->decrement('stock', $quantity)) {
+                throw new ApiException(409, 'OUT_OF_STOCK', $p ? $this->name($p).' không còn đủ số lượng bạn chọn. Giảm số lượng hoặc bỏ khỏi giỏ.'
+                    : 'Một sản phẩm trong giỏ không còn bán. Bỏ khỏi giỏ rồi đặt lại.', ['product_id' => (string) $id]);
+            }
+            $items[] = ['product_id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? '', 'price' => (int) $p->store_price, 'quantity' => (int) $quantity];
+        }
+        ['shipping_fee' => $fee, 'point_spend' => $spend] = Store::config();
+        $goods = array_sum(array_map(fn ($i) => $i['price'] * $i['quantity'], $items));
+        $reward = isset($data['reward_id']) ? $this->redeem($buyer, (int) $data['reward_id'], $goods) : null;
+        $goods -= $reward->discount ?? 0;
+
+        return StoreOrder::query()->create(['buyer' => $buyer, 'ref' => $data['ref'], 'method' => $data['method'], 'items' => $items, 'shipping_fee' => $fee,
+            'total' => $fee + $goods, 'points' => $spend ? intdiv($goods, $spend) : 0, 'points_used' => $reward->points ?? 0,
+            'reward' => $reward ? ['id' => $reward->id, 'name' => $reward->name, 'discount' => $reward->discount] : null,
+            'note' => (string) ($data['note'] ?? '')] + $data['receiver']);
+    }
+
+    /** Đổi điểm lấy một quà hoặc voucher cho đơn đang đặt. */
+    private function redeem(string $buyer, int $id, int $goods): object
+    {
+        $reward = DB::table('store_rewards')->lockForUpdate()->find($id);
+        $problem = match (true) {
+            ! $reward || $reward->stock === 0 => 'Quà hoặc voucher này đã hết. Bạn chọn món khác nhé.',
+            $reward->points > StoreOrder::balance($buyer, true) => 'Bạn chưa đủ điểm để đổi món này. Chọn món ít điểm hơn hoặc đặt hàng không đổi điểm.',
+            $reward->discount >= $goods => 'Tiền hàng phải lớn hơn số tiền voucher giảm. Mua thêm hoặc bỏ voucher.',
+            default => null,
+        };
+        if ($problem) {
+            throw new ApiException(409, 'REWARD_UNAVAILABLE', $problem);
+        }
+        DB::table('store_rewards')->where('id', $id)->decrement('stock');       // trống trừ đi vẫn là trống
+
+        return $reward;
+    }
+
+    private function onSale(): Builder
+    {
+        return Product::query()->ready()->join('store_products', 'store_products.product_id', '=', 'products.id')
+            ->select('products.*', 'store_products.price as store_price', 'store_products.stock as store_stock')->with(['contents', 'media']);
+    }
+
+    private function card(Product $p): array
+    {
+        return ['id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? '', 'price' => (int) $p->store_price,
+            'in_stock' => $p->store_stock > 0, 'product_line' => (string) $p->product_line];
+    }
+
+    private function name(Product $p): string
+    {
+        return Product::firstVariant($p->currentContents()->first()->name);
+    }
+
+    /** Ảnh đại diện trước, rồi ảnh sản phẩm. Không đưa ảnh kho VIP. */
+    private function photos(Product $p): array
+    {
+        $media = $p->media->where('vip', false);
+
+        return $media->where('kind', 'cover')->concat($media->where('kind', 'image'))->map(fn ($m) => MediaLink::imageUrl($m->url))->values()->all();
+    }
+
+    /** checkout: khách chưa xong bước thanh toán của Zalo thì mở lại được. bank: chỉ khi còn chờ chuyển khoản. */
+    private function order(StoreOrder $order): array
+    {
+        $open = $order->payment === 'unpaid' && $order->status !== 'canceled';
+
+        return $order->toApi() + ['checkout' => $open && $order->zalo_order_id === '' ? Store::checkout($order) : null,
+            'bank' => $open && $order->method === 'bank' ? Store::bank($order) : null];
+    }
+
+    /** Zalo gọi khi khách chọn cách thanh toán. Trả đúng dạng Checkout SDK cần. */
+    public function notify(Request $request): JsonResponse
+    {
+        $data = $request->validate(['data.appId' => 'required', 'data.orderId' => 'required', 'data.method' => 'required', 'mac' => 'required|string']);
+        $ok = Store::notify(array_filter($data['data'], is_scalar(...)) + ['appId' => '', 'orderId' => '', 'method' => ''], $data['mac']);
+
+        return response()->json($ok ? ['returnCode' => 1, 'returnMessage' => 'Đã nhận'] : ['returnCode' => -1, 'returnMessage' => 'Sai mac']);
+    }
+}

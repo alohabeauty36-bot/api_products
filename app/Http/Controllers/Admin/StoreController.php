@@ -1,0 +1,163 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Exceptions\ApiException;
+use App\Models\Product;
+use App\Models\StoreOrder;
+use App\Services\Payment;
+use App\Services\Store;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+
+/** Bán lẻ: nhân viên xác nhận đơn và tiền, giá và tồn kho bán lẻ, cài đặt cửa hàng. */
+class StoreController
+{
+    private const PER_PAGE = 50;
+
+    public function orders(Request $request): JsonResponse
+    {
+        $status = (string) $request->query('status');
+        $q = trim((string) $request->query('q'));
+        $orders = StoreOrder::query()->when($request->query('buyer'), fn ($query, $buyer) => $query->where('buyer', $buyer));
+        $page = $orders->clone()->when(isset(StoreOrder::STATUSES[$status]), fn ($query) => $query->where('status', $status))
+            ->when($q !== '', fn ($query) => $query->whereKey(StoreOrder::idFrom(ctype_digit($q) ? "DH$q" : $q)))
+            ->orderByDesc('id')->paginate(self::PER_PAGE);
+        $counts = $orders->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
+
+        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(),
+            'counts' => ['total' => (int) $counts->sum()] + array_map(fn ($s) => (int) ($counts[$s] ?? 0), array_combine(array_keys(StoreOrder::STATUSES), array_keys(StoreOrder::STATUSES))),
+            'items' => collect($page->items())->map($this->row(...))->all()]);
+    }
+
+    /** Người mua lẻ, ai mua gần nhất đứng trước. Tên và số điện thoại lấy từ đơn mới nhất; tìm bằng mã đơn vì hai cột đó mã hóa. */
+    public function customers(Request $request): JsonResponse
+    {
+        $q = trim((string) $request->query('q'));
+        $page = StoreOrder::query()->when($q !== '', fn ($query) => $query->where('buyer', StoreOrder::query()->whereKey(StoreOrder::idFrom(ctype_digit($q) ? "DH$q" : $q))->value('buyer') ?? ''))
+            ->selectRaw("buyer, max(id) as last_id, count(*) as orders, sum(case when payment = 'paid' then total else 0 end) as spent, ".StoreOrder::BALANCE.' as balance')
+            ->groupBy('buyer')->orderByDesc('last_id')->toBase()->paginate(self::PER_PAGE);
+        $last = StoreOrder::query()->findMany(collect($page->items())->pluck('last_id'))->keyBy('buyer');
+
+        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(), 'counts' => ['total' => $page->total()],
+            'items' => collect($page->items())->map(fn ($c) => ['buyer' => $c->buyer, 'orders' => (int) $c->orders, 'spent' => (int) $c->spent, 'points' => (int) $c->balance,
+                'last_at' => $last[$c->buyer]->created_at->toIso8601String()] + $last[$c->buyer]->only(['name', 'phone']))->all()]);
+    }
+
+    public function rewards(): JsonResponse
+    {
+        return response()->json(['items' => DB::table('store_rewards')->orderBy('points')->get()]);
+    }
+
+    /** Thêm hoặc sửa quà, voucher. Đơn đã đổi giữ nguyên như lúc đặt. */
+    public function saveReward(Request $request, ?int $reward = null): JsonResponse
+    {
+        $data = $request->validate(['name' => 'required|string|max:100', 'points' => 'required|integer|min:1|max:100000000',
+            'discount' => 'nullable|integer|min:1000|max:1000000000', 'stock' => 'nullable|integer|min:0|max:1000000'],
+            [], ['name' => 'tên', 'points' => 'số điểm', 'discount' => 'số tiền giảm', 'stock' => 'số lượng còn']);
+        DB::table('store_rewards')->updateOrInsert(['id' => $reward], ['name' => $data['name'], 'points' => $data['points'],
+            'discount' => $data['discount'] ?? 0, 'stock' => $data['stock'] ?? null]);
+
+        return $this->rewards();
+    }
+
+    public function deleteReward(int $reward): JsonResponse
+    {
+        DB::table('store_rewards')->where('id', $reward)->delete();
+
+        return $this->rewards();
+    }
+
+    /** Nhân viên đổi trạng thái đơn hoặc xác nhận tiền. Hủy đơn thì trả hàng và quà về kho. */
+    public function updateOrder(Request $request, int $order): JsonResponse
+    {
+        $data = $request->validate(['status' => ['sometimes', Rule::in(array_keys(StoreOrder::STATUSES))], 'payment' => ['sometimes', Rule::in(['paid', 'refunded'])]]);
+        [$order, $tell] = DB::transaction(function () use ($order, $data) {
+            $order = StoreOrder::query()->lockForUpdate()->findOrFail($order);
+            $tell = null;
+            if (isset($data['payment']) && $data['payment'] !== $order->payment) {
+                if ($order->payment !== ($data['payment'] === 'paid' ? 'unpaid' : 'paid') || ($data['payment'] === 'paid' && $order->status === 'canceled')) {
+                    throw ApiException::invalid('Đơn này vừa được người khác xử lý. Đóng cửa sổ rồi mở lại đơn để xem.');
+                }
+                $order->payment = $data['payment'];
+                $tell = $data['payment'] === 'paid' ? 1 : 2;
+            }
+            if (isset($data['status']) && $data['status'] !== $order->status) {
+                if ($order->status === 'canceled') {
+                    throw ApiException::invalid('Đơn đã hủy và hàng đã trả về kho nên không mở lại được. Nhờ khách đặt đơn mới.');
+                }
+                $order->status = $data['status'];
+                if ($order->status === 'canceled') {
+                    foreach ($order->items as $i) {
+                        DB::table('store_products')->where('product_id', $i['product_id'])->increment('stock', $i['quantity']);
+                    }
+                    DB::table('store_rewards')->where('id', $order->reward['id'] ?? 0)->increment('stock');
+                    $tell ??= $order->payment === 'unpaid' ? -1 : null;
+                }
+            }
+            $order->save();
+
+            return [$order, $tell];
+        }, 3);
+
+        return response()->json($this->row($order) + ['warning' => $tell === null ? '' : Store::tellZalo($order, $tell)]);
+    }
+
+    private function row(StoreOrder $order): array
+    {
+        return ['id' => $order->id, 'buyer' => $order->buyer, 'zalo_done' => $order->zalo_order_id !== ''] + $order->toApi();
+    }
+
+    /** Giá và tồn kho bán lẻ. Giá trống là thôi bán lẻ. */
+    public function product(Request $request, Product $product): JsonResponse
+    {
+        $data = $request->validate(['price' => 'nullable|integer|min:1000|max:1000000000', 'stock' => 'required_with:price|nullable|integer|min:0|max:1000000'],
+            [], ['price' => 'giá bán lẻ', 'stock' => 'tồn kho']);
+        if (($data['price'] ?? null) === null) {
+            DB::table('store_products')->where('product_id', $product->id)->delete();
+        } else {
+            DB::table('store_products')->updateOrInsert(['product_id' => $product->id], ['price' => $data['price'], 'stock' => $data['stock']]);
+        }
+
+        return response()->json(['retail' => DB::table('store_products')->where('product_id', $product->id)->first(['price', 'stock'])]);
+    }
+
+    public function settings(): JsonResponse
+    {
+        $config = Store::config();
+        foreach (Store::SECRETS as $key) {
+            $config["has_$key"] = $config[$key] !== '';
+            unset($config[$key]);
+        }
+
+        return response()->json($config + ['banks' => Payment::BANKS, 'notify_url' => url('v1/store/zalo/notify')]);
+    }
+
+    public function update(Request $request): JsonResponse
+    {
+        $names = ['name' => 'tên cửa hàng', 'phone' => 'số điện thoại', 'shipping_fee' => 'phí giao hàng', 'point_spend' => 'số tiền được 1 điểm', 'bank_bin' => 'ngân hàng', 'account_no' => 'số tài khoản',
+            'account_name' => 'tên chủ tài khoản', 'app_id' => 'Mini App ID', 'app_secret' => 'App Secret', 'private_key' => 'Private Key'];
+        $data = $request->validate(['enabled' => 'required|boolean', 'sandbox' => 'required|boolean', 'name' => 'nullable|string|max:100',
+            'phone' => ['nullable', 'string', 'regex:/^0\d{8,10}$/'], 'shipping_fee' => 'nullable|integer|min:0|max:10000000',
+            'point_spend' => 'nullable|integer|min:0|max:1000000000',
+            'bank_bin' => ['nullable', Rule::in(array_keys(Payment::BANKS))], 'account_no' => ['nullable', 'string', 'regex:/^[0-9]{4,20}$/'],
+            'account_name' => 'nullable|string|max:60', 'app_id' => ['nullable', 'string', 'regex:/^\d{5,30}$/'],
+            'app_secret' => 'nullable|string|max:200', 'private_key' => 'nullable|string|max:200'], [], $names);
+        // Ô khóa để trống là giữ khóa cũ
+        $data = array_filter($data, fn ($v, $k) => $v !== null || ! in_array($k, Store::SECRETS, true), ARRAY_FILTER_USE_BOTH);
+        $data['shipping_fee'] = (int) ($data['shipping_fee'] ?? 0);
+        $data['point_spend'] = (int) ($data['point_spend'] ?? 0);
+        $data['account_name'] = strtoupper(Str::ascii((string) ($data['account_name'] ?? '')));
+        $data = array_map(fn ($v) => $v ?? '', $data);
+        $missing = array_diff_key(array_filter(array_merge(Store::config(), $data), fn ($v) => $v === ''), ['enabled' => 0]);
+        if ($data['enabled'] && $missing) {
+            throw ApiException::invalid('Muốn mở cửa hàng thì điền thêm: '.implode(', ', array_intersect_key($names, $missing)).'.');
+        }
+        Store::save($data);
+
+        return $this->settings();
+    }
+}

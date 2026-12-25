@@ -1,0 +1,291 @@
+# Hướng dẫn API cho Zalo Mini App bán hàng
+
+Đưa nguyên file này cho Claude ở dự án Mini App. File tự đủ, không cần mở repo máy chủ (`api_products`).
+
+Các API ở đây **đã có** trên máy chủ và đã qua test. `src/api.ts` ở mục 4 đã chạy với máy chủ này trong Chromium. Bước đăng nhập và thanh toán chưa thử với Zalo thật. Tài liệu Zalo đọc ngày 24/12/2026.
+
+## 1. Giao việc cho Claude
+
+Mini App để **người mua lẻ** xem sản phẩm, đặt hàng, theo dõi đơn, tích điểm và đổi quà. Có hai cách thanh toán: trả tiền khi nhận hàng, hoặc chuyển khoản. Nhân viên cửa hàng tự kiểm tra và xác nhận cả hai trong trang quản trị của máy chủ.
+
+Quy tắc:
+
+1. Không code thừa: không thêm thư viện, lớp hay màn hình ngoài mục 5. Không làm nút chưa có chức năng.
+2. Chỉ gọi API ở mục 3. Không tự nghĩ ra API, trường dữ liệu hay mã lỗi. Thiếu thì dừng lại và hỏi.
+3. Chép nguyên `src/api.ts` ở mục 4, mọi màn hình gọi máy chủ qua file đó.
+4. Giao diện tiếng Việt, dùng `zmp-ui`. Mỗi màn hình có đủ trạng thái đang tải, trống và lỗi.
+5. Tiền luôn do máy chủ tính. Điểm cũng vậy: hiện số máy chủ trả về, không tự tính. Tổng tiền trong giỏ chỉ để xem trước, sau khi đặt thì hiện `total` của đơn.
+6. Không để khóa bí mật của Zalo App hay Checkout SDK trong Mini App. Không ghi token, địa chỉ, số điện thoại ra `console`.
+7. Không gọi các API khác của máy chủ (`/auth/login`, `/me`, `/products`...). Chúng dành cho phần mềm App Shoppe, khác tài khoản và khác quyền.
+
+## 2. Luồng mua hàng
+
+1. Khách mở app, xem sản phẩm ngay, không phải đăng nhập.
+2. Khách thêm vào giỏ. Giỏ chỉ nằm trên máy khách.
+3. Khách bấm Đặt hàng, điền tên, số điện thoại, địa chỉ và chọn cách thanh toán.
+4. `createOrder` gửi đơn. Lần đầu, `api.ts` tự lấy mã truy cập Zalo và đăng nhập, khách không thấy gì.
+5. Máy chủ tính tiền, trừ tồn kho, trả đơn có `checkout`.
+6. `pay(order.checkout)` mở màn hình xác nhận của Zalo, đúng cách khách đã chọn.
+7. Khách xong thì có sự kiện `PaymentDone`. Mini App mở chi tiết đơn và gọi `getOrder`.
+8. Chọn chuyển khoản: trang chi tiết đơn hiện `bank` để khách chuyển tiền.
+9. Nhân viên gọi xác nhận, thấy tiền về thì bấm Đã nhận tiền. Khách mở lại đơn sẽ thấy trạng thái mới.
+
+Không có xác nhận tiền tự động. Đừng ghi "Thanh toán thành công" sau bước 7, hãy ghi "Đã đặt hàng, cửa hàng sẽ gọi xác nhận".
+
+### Thẻ khách hàng và điểm
+
+Khách quét mã QR trên thẻ thì mở Mini App ở trang Cửa hàng. Mọi thẻ dùng chung một mã, khách được nhận ra bằng tài khoản Zalo, nên Mini App không đọc mã thẻ. Mã QR in trên thẻ chứa link `https://zalo.me/s/<Mini App ID>/`.
+
+- Đơn được cộng `points` điểm khi đã giao **và** đã thu tiền. Trước lúc đó ghi "Được N điểm khi hoàn tất đơn".
+- Đổi điểm ngay trong màn hình đặt hàng: khách chọn tối đa một món trong `rewards`, gửi `reward_id`. Điểm trừ khi đặt đơn thành công. Không có bước đổi riêng hay ví voucher.
+- `discount` lớn hơn 0 là voucher giảm tiền hàng, không giảm phí giao. `discount` bằng 0 là quà gửi kèm đơn.
+- Đơn hủy hoặc hoàn tiền thì máy chủ trả lại điểm đã đổi. Điểm còn lại có thể âm nếu khách đã tiêu điểm của một đơn mà sau đó được hoàn tiền: hiện đúng số máy chủ trả.
+
+## 3. API
+
+Địa chỉ gốc: `https://api.tenmien.vn/v1` (thay bằng tên miền thật). JSON UTF-8, chỉ https. Tiền là số nguyên, đồng Việt Nam. Ngày giờ ISO 8601 có múi giờ.
+
+| API | Hàm trong `api.ts` | Cần đăng nhập |
+|---|---|---|
+| `GET /store` | `getStore` | Không |
+| `GET /store/products?page=` | `getProducts` | Không |
+| `GET /store/products/{id}` | `getProduct` | Không |
+| `POST /store/login` | `api.ts` tự gọi | Không |
+| `GET /store/points` | `getPoints` | Có |
+| `POST /store/orders` | `createOrder` | Có |
+| `GET /store/orders?page=` | `getOrders`, mới nhất trước | Có |
+| `GET /store/orders/{code}` | `getOrder` | Có |
+
+Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
+
+- Danh sách trả 20 mục mỗi trang. Kéo tới cuối thì tải trang sau, tới `total_pages` thì dừng.
+- `image`, `images` đặt thẳng vào `<img>`. Ảnh lấy từ Google Drive có lúc không tải được, nên `image` trống hoặc lỗi thì hiện ảnh thay thế.
+- `description` là chữ thường có xuống dòng: hiện bằng `white-space: pre-line`, không dùng `dangerouslySetInnerHTML`.
+- `product_line` là `Trà`, `Cà phê`, `Ngũ cốc` hoặc `Khác`. Trường chữ không có dữ liệu là `""`, khi đó ẩn dòng đó.
+- `shipping_fee` là một mức cố định cho mọi đơn.
+- `quantity` từ 1 đến 99, mỗi đơn tối đa 50 sản phẩm khác nhau.
+- `receiver.name` tối đa 100 ký tự, `address` 300, `note` 300. `phone` là số Việt Nam 10 chữ số, bắt đầu bằng 0.
+- `point_spend` là số tiền hàng được 1 điểm, tính sau khi trừ voucher, không tính phí giao, bỏ phần lẻ. Bằng 0 là cửa hàng không tích điểm: ẩn dòng nói về điểm được cộng.
+- Món đổi được khi `in_stock`, `points` của món không quá điểm đang có, và `discount` nhỏ hơn tiền hàng. Món chưa đổi được vẫn hiện, nhưng mờ và không bấm được.
+- `reward` của đơn khác `null` thì hiện một dòng: tên món, số tiền giảm hoặc chữ "Quà tặng", và `points_used` điểm.
+- `ref`: 8 đến 64 chữ, số, dấu `-`. Tạo bằng `crypto.randomUUID()` khi mở màn hình đặt hàng, đặt xong mới tạo mã khác. Gửi lại cùng `ref` thì nhận lại đúng đơn cũ.
+- `checkout` khác `null` nghĩa là Zalo chưa báo khách xong bước thanh toán. Hiện nút **Tiếp tục thanh toán**, gọi lại `pay`.
+- `bank` khác `null` khi đơn chuyển khoản còn chờ tiền. `content` là nội dung chuyển khoản, khách phải ghi đúng. `qr` là chuỗi VietQR đã có số tiền và nội dung.
+- Khách không tự hủy đơn được. Hiện nút gọi `phone` của `getStore`.
+
+| `status` | Hiện | `payment` | Hiện |
+|---|---|---|---|
+| `new` | Chờ xác nhận | `unpaid`, `method` là `cod` | Trả tiền khi nhận hàng |
+| `confirmed` | Đã xác nhận | `unpaid`, `method` là `bank` | Chờ chuyển khoản |
+| `shipping` | Đang giao | `paid` | Đã thanh toán |
+| `done` | Đã giao | `refunded` | Đã hoàn tiền |
+| `canceled` | Đã hủy | | |
+
+### Lỗi
+
+Mọi lỗi có dạng `{"error": {"code": "...", "message": "..."}}`. `api.ts` đổi thành `ApiError`. Hiện nguyên văn `message` cho khách.
+
+| HTTP | `code` | Mini App làm gì |
+|---|---|---|
+| 0 | `OFFLINE` | Hiện nút Thử lại. Chạy trên máy tính mà lỗi mọi lượt gọi thì kiểm tra proxy ở mục 4 |
+| 401 | `TOKEN_INVALID` | `api.ts` tự đăng nhập lại một lần |
+| 401 | `ZALO_LOGIN_FAILED` | Hiện `message`, có nút Thử lại |
+| 404 | `NOT_FOUND` | Sản phẩm hoặc đơn không còn, quay lại danh sách |
+| 409 | `OUT_OF_STOCK` | Hiện `message`, quay về giỏ. `extra.product_id` là sản phẩm hết hàng |
+| 409 | `REWARD_UNAVAILABLE` | Hết món, thiếu điểm, hoặc voucher lớn hơn tiền hàng. Hiện `message`, bỏ chọn món, gọi lại `getPoints` |
+| 409 | `TOO_MANY_ORDERS` | Khách đang có 5 đơn chờ xác nhận. Hiện `message`, giữ giỏ |
+| 422 | `INVALID_INPUT` | `extra.fields` là lỗi từng ô (ví dụ `receiver.phone`), báo cạnh ô đó |
+| 429 | `RATE_LIMITED` | Hiện `message`, không tự gọi lại liên tục |
+| 503 | `STORE_CLOSED` | Cửa hàng tạm nghỉ: hiện `message` thay cho danh sách, tab Đơn hàng vẫn mở được |
+| 503 | `API_DISABLED`, `MAINTENANCE`, `NEEDS_UPDATE` | Hiện `message` |
+| 5xx | khác | Hiện `message`, có nút Thử lại |
+
+## 4. Lớp gọi API
+
+Tạo dự án bằng `zmp init` (`zmp-cli` 4.0.8), giữ phiên bản React và Vite mà mẫu sinh ra. Đã xem `zmp-sdk` 2.55.1 và `zmp-ui` 1.11.15-2. Chỉ thêm `qrcode` để vẽ mã chuyển khoản.
+
+```bash
+# .env.development
+VITE_API_URL=/v1
+# .env.production
+VITE_API_URL=https://api.tenmien.vn/v1
+```
+
+```ts
+// vite.config: chạy trên máy tính thì đi qua proxy, không cần CORS
+server: { proxy: { "/v1": { target: "https://api.tenmien.vn", changeOrigin: true } } }
+```
+
+Chạy trên điện thoại thì dùng địa chỉ https đầy đủ. File `.env` do `zmp` tạo có token triển khai, không đưa vào git.
+
+**`src/api.ts`**
+
+```ts
+import { CheckoutSDK, getAccessToken } from "zmp-sdk/apis";
+
+const API_URL: string = import.meta.env.VITE_API_URL; // ví dụ https://api.tenmien.vn/v1, không có dấu / ở cuối
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string, public extra: Record<string, any> = {}) {
+    super(message);
+  }
+}
+
+async function call<T>(method: "GET" | "POST", path: string, data?: unknown, token = ""): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (data !== undefined) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let res: Response;
+  try {
+    res = await fetch(API_URL + path, { method, headers, body: data === undefined ? undefined : JSON.stringify(data) });
+  } catch {
+    throw new ApiError(0, "OFFLINE", "Không nối được máy chủ. Kiểm tra mạng rồi thử lại.");
+  }
+  const json = await res.json().catch(() => null);
+  if (res.ok && json) return json;
+  const { code = `HTTP_${res.status}`, message = "Máy chủ đang lỗi. Thử lại sau ít phút.", ...extra } = json?.error ?? {};
+  throw new ApiError(res.status, code, message, extra);
+}
+
+// Phiên chỉ giữ trong bộ nhớ: đăng nhập bằng Zalo không hỏi khách nên mỗi lần mở app lấy phiên mới.
+let session: Promise<string> | null = null;
+const login = () =>
+  (session ??= getAccessToken()
+    .then((access_token) => call<{ token: string }>("POST", "/store/login", { access_token }))
+    .then((r) => r.token)
+    .catch((e) => {
+      session = null;
+      throw e;
+    }));
+
+async function callAsBuyer<T>(method: "GET" | "POST", path: string, data?: unknown): Promise<T> {
+  try {
+    return await call<T>(method, path, data, await login());
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.code !== "TOKEN_INVALID") throw e;
+    session = null; // phiên hết hạn: đăng nhập lại một lần
+    return call<T>(method, path, data, await login());
+  }
+}
+
+export const getStore = () => call<Store>("GET", "/store");
+export const getProducts = (page = 1) => call<Page<ProductCard>>("GET", `/store/products?page=${page}`);
+export const getProduct = (id: string) => call<ProductDetail>("GET", `/store/products/${id}`);
+export const getPoints = () => callAsBuyer<Points>("GET", "/store/points");
+export const getOrders = (page = 1) => callAsBuyer<Page<Order>>("GET", `/store/orders?page=${page}`);
+export const getOrder = (code: string) => callAsBuyer<Order>("GET", `/store/orders/${code}`);
+
+/** ref: mã ngẫu nhiên tạo khi mở màn hình đặt hàng, bấm lại hay mất mạng vẫn gửi mã cũ để không thành hai đơn. */
+export const createOrder = (order: NewOrder) => callAsBuyer<Order>("POST", "/store/orders", order);
+
+/** Mở màn hình thanh toán của Zalo. Truyền nguyên phần checkout của máy chủ: sửa một ký tự là sai mac. */
+export const pay = (checkout: Checkout) => CheckoutSDK.createOrder(checkout);
+
+export type Page<T> = { page: number; total_pages: number; items: T[] };
+export type Store = { name: string; phone: string; shipping_fee: number };
+export type ProductCard = { id: string; name: string; image: string; price: number; in_stock: boolean; product_line: string };
+export type ProductDetail = ProductCard & {
+  description: string; images: string[];
+  ingredients: string; pack_spec: string; weight: string; brand: string; origin: string;
+  shelf_life: string; maker_name: string; maker_address: string;
+};
+export type Points = {
+  points: number; point_spend: number;
+  rewards: { id: number; name: string; points: number; discount: number; in_stock: boolean }[];
+};
+export type NewOrder = {
+  ref: string;
+  method: "cod" | "bank";
+  items: { product_id: string; quantity: number }[];
+  receiver: { name: string; phone: string; address: string };
+  note: string;
+  reward_id?: number;
+};
+export type Order = {
+  code: string; created_at: string;
+  status: "new" | "confirmed" | "shipping" | "done" | "canceled";
+  method: "cod" | "bank";
+  payment: "unpaid" | "paid" | "refunded";
+  items: { product_id: string; name: string; image: string; price: number; quantity: number }[];
+  shipping_fee: number; total: number;
+  points: number; points_used: number; reward: { id: number; name: string; discount: number } | null;
+  receiver: { name: string; phone: string; address: string }; note: string;
+  checkout: Checkout | null;
+  bank: { bank: string; account_no: string; account_name: string; content: string; qr: string } | null;
+};
+export type Checkout = { amount: number; desc: string; item: { id: string; quantity: number; amount: number }[]; extradata: string; method: string; mac: string };
+```
+
+**Nghe kết quả thanh toán**, gắn một lần ở thành phần gốc của app:
+
+```ts
+import { events, EventName } from "zmp-sdk/apis";
+
+useEffect(() => {
+  const done = () => openOrder(currentOrderCode); // mở chi tiết đơn, trang đó gọi getOrder
+  events.on(EventName.PaymentDone, done);
+  return () => events.off(EventName.PaymentDone, done);
+}, [currentOrderCode]);
+```
+
+Zalo báo máy chủ có thể chậm vài giây, khi đó `checkout` vẫn còn. Trong 10 giây đầu sau `PaymentDone`, ẩn nút Tiếp tục thanh toán rồi gọi lại `getOrder` một lần. Không hẹn giờ hỏi tiền về, vì nhân viên xác nhận bằng tay.
+
+**Mã QR chuyển khoản**: vẽ từ `bank.qr` bằng thư viện `qrcode` (`npm i qrcode`), kèm nút chép số tài khoản, số tiền và nội dung.
+
+**Giỏ hàng**: lưu `[{ product_id, quantity }]` bằng `nativeStorage` của `zmp-sdk/apis`. Mini App không có cookie hay `localStorage`. Phải xin quyền Native Storage ở Mini App Center, chưa được duyệt thì khách thường gặp lỗi, nên bọc `try/catch` và vẫn cho mua khi không lưu được.
+
+Trên trình duyệt máy tính, `getAccessToken`, thanh toán và `nativeStorage` không chạy đầy đủ. Thử các phần này trong ứng dụng Zalo.
+
+## 5. Màn hình
+
+Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Điểm.
+
+| Màn hình | Nội dung | API |
+|---|---|---|
+| Cửa hàng | Danh sách sản phẩm: ảnh, tên, giá, nhãn hết hàng | `getProducts` |
+| Chi tiết | Ảnh, tên, giá, mô tả, thành phần, quy cách, xuất xứ, nút Thêm vào giỏ | `getProduct` |
+| Giỏ hàng | Đổi số lượng, xóa, tạm tính, phí giao hàng, nút Đặt hàng | `getStore` |
+| Đặt hàng | Tên, số điện thoại, địa chỉ, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
+| Đơn hàng | Danh sách đơn: mã, ngày, tổng tiền, trạng thái | `getOrders` |
+| Điểm | Điểm đang có, cách tích điểm, danh sách quà và voucher. Đổi thì sang Giỏ hàng để đặt | `getPoints` |
+| Chi tiết đơn | Sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, trạng thái, thông tin chuyển khoản, nút gọi cửa hàng | `getOrder`, `pay` |
+
+- Khóa nút Đặt hàng khi đang gửi. Tạo đơn xong mới xóa giỏ.
+- Khi mở giỏ, lấy lại giá mới của từng sản phẩm.
+- Ảnh dùng `loading="lazy"` và có kích thước cố định để trang không nhảy.
+- Danh sách sản phẩm giữ trong bộ nhớ khi chuyển tab, không tải lại.
+
+## 6. Quy định Zalo ảnh hưởng tới cách làm
+
+- App có thanh toán **phải dùng Checkout SDK**, kể cả trả khi nhận hàng và chuyển khoản. Luôn mở `pay` trước, thông tin chuyển khoản trong chi tiết đơn chỉ để khách xem lại. Chuyển khoản trong Checkout SDK đang là bản Beta, nếu Zalo chưa cho dùng thì ẩn lựa chọn này, không bỏ qua `pay`.
+- Cho xem sản phẩm mà không bắt đăng nhập. Không làm form tên và mật khẩu.
+- Khách tự gõ số điện thoại. Ghi rõ ngay dưới ô: "Dùng để giao hàng và liên hệ về đơn". Không xin quyền lấy số điện thoại, tên, ảnh.
+- Không dẫn ra trang ngoài. Phải có trang chính sách ghi đúng tên đơn vị bán, nội dung do chủ cửa hàng cung cấp.
+- Thực phẩm có thể phải nộp giấy tờ khi duyệt. Theo bài tổng hợp của bên thứ ba, ngành như thực phẩm chức năng bị xét kỹ hơn, nên hỏi Zalo trước. Không viết công dụng chữa bệnh.
+- Vùng bấm tối thiểu 44 x 44 pt, tối đa 4 tab dưới, việc lâu hơn 300 ms phải có dấu hiệu đang tải.
+- Gói tải lên tối đa 10 MB, mỗi file 3 MB.
+
+## 7. Kiểm tra trước khi coi là xong
+
+- [ ] Mở app lần đầu xem được sản phẩm, không bị hỏi quyền hay đăng nhập
+- [ ] Bấm Đặt hàng hai lần, hoặc mất mạng rồi thử lại: chỉ có một đơn
+- [ ] Đổi giá ở trang quản trị khi hàng đang trong giỏ: đơn dùng giá mới, khách thấy tổng mới trước khi trả tiền
+- [ ] Hết hàng khi đang đặt: báo đúng sản phẩm, giỏ còn nguyên
+- [ ] Đóng màn hình thanh toán giữa chừng: đơn vẫn xem được, có nút Tiếp tục thanh toán
+- [ ] Đổi voucher: `total` của đơn và số tiền trong màn hình thanh toán Zalo khớp nhau, điểm chỉ trừ một lần dù bấm lại
+- [ ] Đơn đã giao và đã thu tiền: tab Điểm tăng đúng `points` của đơn
+- [ ] Người mua này không mở được đơn của người khác
+- [ ] Đơn chuyển khoản: quét mã QR ra đúng số tiền và nội dung `DH...`
+- [ ] Nhân viên bấm Đã nhận tiền, Đã gửi hàng: khách mở lại đơn thấy đúng
+- [ ] Chạy thử với ô Chạy thử thanh toán đang bật ở trang quản trị, bán thật thì tắt
+- [ ] Chạy trong Zalo trên cả Android và iPhone
+
+## Tài liệu Zalo
+
+[Gọi API](https://docs.zaloplatforms.com/docs/MA/intro/best-practices/call-restful-api),
+[lỗi thường gặp](https://docs.zaloplatforms.com/docs/MA/intro/getting-started/frequently-solved-issues),
+[xác thực người dùng](https://docs.zaloplatforms.com/docs/MA/intro/best-practices/authen-user),
+[xin quyền](https://docs.zaloplatforms.com/docs/MA/intro/request-permission),
+[kiểm duyệt](https://docs.zaloplatforms.com/docs/MA/intro/censorship-overview),
+[Checkout SDK](https://docs.zaloplatforms.com/docs/MA/checkoutSdk/intro),
+[tạo đơn](https://docs.zaloplatforms.com/docs/MA/checkoutSdk/apis/createOrder).

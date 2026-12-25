@@ -39,6 +39,12 @@ final class MediaLink
         return "https://drive.google.com/file/d/$id/view".($resourceKey === '' ? '' : '?resourcekey='.urlencode($resourceKey));
     }
 
+    /** Link đặt thẳng vào <img> được: trang xem của Drive đổi thành ảnh thu nhỏ, link khác giữ nguyên. */
+    public static function imageUrl(string $url): string
+    {
+        return preg_match('~^https://drive\.google\.com/file/d/([A-Za-z0-9_-]+)/~', $url, $m) ? "https://drive.google.com/thumbnail?id=$m[1]&sz=w800" : $url;
+    }
+
     /** Nhận cả link thư mục lẫn mã thư mục. Trống = bỏ. */
     public static function folderId(string $text): string
     {

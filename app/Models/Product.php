@@ -218,6 +218,16 @@ class Product extends Model
         return '';
     }
 
+    /** Mẫu {a|b} lấy cách viết đầu tiên, cho nơi hiện thẳng tên, mô tả. */
+    public static function firstVariant(string $text): string
+    {
+        do {
+            $text = preg_replace('/\{([^{}|]*)\|[^{}]*\}/u', '$1', $text, -1, $count);
+        } while ($count);
+
+        return $text;
+    }
+
     /** Độ dài cách viết dài nhất của mẫu {a|b} (xem app_shoppe/variants.py). */
     public static function longest(string $text): int
     {

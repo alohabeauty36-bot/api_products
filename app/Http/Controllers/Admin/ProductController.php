@@ -197,6 +197,7 @@ class ProductController
         return $this->row($p) + $p->only(['batch_id', 'price', 'stock', ...Product::TEXT_FIELDS]) + [
             'contents' => (object) $p->contents->groupBy('batch_id')
                 ->map(fn ($rows) => $rows->map->only(['name', 'description']))->all(),
-            'media' => $media];
+            'media' => $media,
+            'retail' => DB::table('store_products')->where('product_id', $id)->first(['price', 'stock'])];
     }
 }
