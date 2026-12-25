@@ -11,10 +11,12 @@ use Illuminate\Support\Facades\RateLimiter;
 /** Kiểm tra tên, mật khẩu và chặn dò mật khẩu. Dùng chung cho app và trang quản trị. */
 class LoginService
 {
+    private const DUMMY_HASH = '$2y$12$aaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
     public function check(Request $request): Account
     {
         $data = $request->validate(['username' => 'required|string|max:100', 'password' => 'required|string|max:200']);
-        $username = mb_strtolower(trim($data['username']));
+        $username = AdminAccount::normalize($data['username']);
         $request->attributes->set('tried', $username);      // cho nhật ký, kể cả khi bị từ chối
         $keys = [
             'login:'.sha1($username.'|'.$request->ip()) => config('shoppe.login_tries'),
@@ -29,7 +31,7 @@ class LoginService
 
         $account = Account::query()->where('username', $username)->first();
         // Tên không có vẫn băm một lần, để thời gian trả lời không lộ tên nào có thật
-        $ok = Hash::check($data['password'], $account?->password_hash ?? self::dummyHash());
+        $ok = Hash::check($data['password'], $account?->password_hash ?? self::DUMMY_HASH);
         if (! $account || ! $ok) {
             foreach (array_keys($keys) as $key) {
                 RateLimiter::hit($key, config('shoppe.login_minutes') * 60);
@@ -39,10 +41,5 @@ class LoginService
         RateLimiter::clear(array_key_first($keys));
 
         return $account;
-    }
-
-    private static function dummyHash(): string
-    {
-        return '$2y$12$'.str_repeat('a', 22).str_repeat('b', 31);
     }
 }

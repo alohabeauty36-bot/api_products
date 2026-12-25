@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Exceptions\ApiException;
 use App\Models\Product;
+use App\Models\ProductMedia;
 use App\Models\Setting;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -46,14 +48,13 @@ class DriveSync
             throw $e;
         }
         DB::transaction(function () use ($product, $rows) {
-            $manual = $product->media()->where('source', 'manual')->get()->map(fn ($m) => "$m->kind|$m->media_key")->all();
             $product->media()->where('source', 'drive')->delete();
-            foreach ($rows as $row) {
-                $key = "{$row['kind']}|{$row['media_key']}";
-                if (! in_array($key, $manual, true)) {
-                    $manual[] = $key;       // cùng một file ở cả kho thường lẫn VIP thì giữ bản thường
-                    $product->media()->create($row);
-                }
+            // Đã dán tay thì giữ bản dán tay; cùng một file ở cả kho thường lẫn VIP thì giữ bản thường, đứng trước
+            $key = fn ($m) => "{$m['kind']}|{$m['media_key']}";
+            $manual = $product->media()->get()->map($key);
+            $new = collect($rows)->unique($key)->reject(fn ($m) => $manual->contains($key($m)))->map(fn ($m) => ['product_id' => $product->id] + $m);
+            foreach ($new->chunk(500) as $chunk) {
+                ProductMedia::query()->insert($chunk->all());
             }
             $product->update(['drive_synced_at' => now(), 'drive_error' => '']);
         });
@@ -89,32 +90,23 @@ class DriveSync
             throw ApiException::invalid('Chưa có thư mục VIP gốc. Dán link thư mục rồi lưu trước.');
         }
         $folders = collect($this->list($root, $account))->where('mimeType', self::FOLDER_TYPE)->pluck('name')->sort(strnatcasecmp(...))->values();
-        $open = null;
-        if (config('shoppe.google_api_key') !== '') {
-            try {
-                $res = Http::withHeaders(['X-Goog-Api-Key' => config('shoppe.google_api_key')])->acceptJson()->timeout(20)
-                    ->get(self::url()."/$root", ['fields' => 'id', 'supportsAllDrives' => 'true']);
-                $open = $res->successful();
-            } catch (ConnectionException) {
-            }
+        try {
+            $open = $this->getByKey(self::url()."/$root", ['fields' => 'id', 'supportsAllDrives' => 'true'])->successful();
+        } catch (ApiException) {
+            $open = null;       // chưa có khóa Google hoặc mất mạng: không kiểm tra được
         }
 
         return ['email' => $account->email, 'folders' => $folders->all(), 'link_open' => $open];
     }
 
-    private static function url(): string
+    public static function url(): string
     {
         return rtrim(config('shoppe.google_api_base'), '/').'/drive/v3/files';
     }
 
     private function name(string $folderId): string
     {
-        try {
-            $res = Http::withHeaders(['X-Goog-Api-Key' => $this->key()])->acceptJson()->timeout(20)
-                ->get(self::url()."/$folderId", ['fields' => 'name', 'supportsAllDrives' => 'true']);
-        } catch (ConnectionException) {
-            throw new ApiException(502, 'DRIVE_ERROR', 'Không kết nối được Google Drive. Thử lại sau ít phút.');
-        }
+        $res = $this->getByKey(self::url()."/$folderId", ['fields' => 'name', 'supportsAllDrives' => 'true']);
         if ($res->failed()) {
             throw $this->error($res->status(), (string) $res->json('error.message'));
         }
@@ -122,11 +114,18 @@ class DriveSync
         return (string) $res->json('name');
     }
 
-    private function key(): string
+    /** Gọi Drive bằng khóa API. Khóa đi trong header để không lọt vào log kèm địa chỉ. */
+    private function getByKey(string $url, array $query): Response
     {
         $key = config('shoppe.google_api_key');
-
-        return $key !== '' ? $key : throw ApiException::invalid('Máy chủ chưa có khóa Google. Điền GOOGLE_API_KEY trong file .env (xem README.md).');
+        if ($key === '') {
+            throw ApiException::invalid('Máy chủ chưa có khóa Google. Điền GOOGLE_API_KEY trong file .env (xem README.md).');
+        }
+        try {
+            return Http::withHeaders(['X-Goog-Api-Key' => $key])->acceptJson()->timeout(20)->get($url, $query);
+        } catch (ConnectionException) {
+            throw new ApiException(502, 'DRIVE_ERROR', 'Không kết nối được Google Drive. Thử lại sau ít phút.');
+        }
     }
 
     private function read(string $folderId, ?GoogleAccount $account = null): array
@@ -177,23 +176,16 @@ class DriveSync
     /** Liệt kê một thư mục: bằng khóa API (thư mục mở bằng link) hoặc tài khoản dịch vụ (thư mục VIP riêng tư). */
     private function list(string $folderId, ?GoogleAccount $account = null): array
     {
-        $key = $account ? '' : $this->key();
         $files = [];
         $page = null;
         do {
-            try {
-                // Khóa đi trong header để không lọt vào log kèm địa chỉ
-                $query = array_filter([
-                    'q' => "'$folderId' in parents and trashed = false",
-                    'fields' => 'nextPageToken, files(id, name, mimeType, size, resourceKey)',
-                    'pageSize' => 1000, 'pageToken' => $page,
-                    'supportsAllDrives' => 'true', 'includeItemsFromAllDrives' => 'true',
-                ]);
-                $res = $account ? $account->get(self::url(), $query)
-                    : Http::withHeaders(['X-Goog-Api-Key' => $key])->acceptJson()->timeout(20)->get(self::url(), $query);
-            } catch (ConnectionException) {
-                throw new ApiException(502, 'DRIVE_ERROR', 'Không kết nối được Google Drive. Thử lại sau ít phút.');
-            }
+            $query = array_filter([
+                'q' => "'$folderId' in parents and trashed = false",
+                'fields' => 'nextPageToken, files(id, name, mimeType, size, resourceKey)',
+                'pageSize' => 1000, 'pageToken' => $page,
+                'supportsAllDrives' => 'true', 'includeItemsFromAllDrives' => 'true',
+            ]);
+            $res = $account ? $account->get(self::url(), $query) : $this->getByKey(self::url(), $query);
             if ($res->failed()) {
                 throw $account ? $this->vipError($res->status(), (string) $res->json('error.message'), $account)
                     : $this->error($res->status(), (string) $res->json('error.message'));

@@ -233,8 +233,6 @@ dialog .sub-tabs .tabs { padding: 3px; }
 .body .sub-tabs ~ div { flex: 1 0 auto; display: flex; flex-direction: column; }
 .body .notice { margin-bottom: 18px; }
 .foot .notice { margin-bottom: 12px; }
-.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-.choices button { min-height: 58px; }
 .option { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; padding: 16px 0; border-bottom: 1px solid var(--line); }
 .option:first-child { padding-top: 0; }
 .option:last-child { border-bottom: 0; }

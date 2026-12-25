@@ -25,8 +25,9 @@ class DeviceController
         $all = Device::query()->with('account')->orderByDesc('last_seen')->orderBy('id')->get()
             ->map(function (Device $d) use ($layers, &$expected, $latest) {
                 $a = $d->account;
-                $scopes = AppSetting::scopes($a->plan, $a->id);
-                $expected[$a->id] ??= AppSetting::build($layers, $scopes, Notice::forPlan($a->plan))['version'];
+                // Khách không có cài đặt riêng thì cùng gói là cùng bộ cài đặt
+                $own = $layers->has("account:$a->id") ? $a->id : null;
+                $version = $expected[$own ?? $a->plan] ??= AppSetting::build($layers, AppSetting::scopes($a->plan, $own), Notice::forPlan($a->plan))['version'];
 
                 return ['id' => $d->id, 'code' => $d->shortCode(), 'name' => $d->device_name, 'app_version' => $d->app_version,
                     'last_seen' => $d->last_seen->toIso8601String(), 'config_at' => $d->config_at?->toIso8601String(),
@@ -34,7 +35,7 @@ class DeviceController
                     'state' => match (true) {
                         $a->locked || $a->expired() => 'blocked',
                         version_compare($d->app_version ?: '0', config('shoppe.config_app_version'), '<') => 'unsupported',
-                        $d->config_version === $expected[$a->id] => 'synced',
+                        $d->config_version === $version => 'synced',
                         default => 'waiting',
                     },
                     'account' => ['id' => $a->id, 'username' => $a->username, 'full_name' => $a->full_name]];

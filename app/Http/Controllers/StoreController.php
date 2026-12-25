@@ -153,7 +153,8 @@ class StoreController
     private function onSale(): Builder
     {
         return Product::query()->ready()->join('store_products', 'store_products.product_id', '=', 'products.id')
-            ->select('products.*', 'store_products.price as store_price', 'store_products.stock as store_stock')->with(['contents', 'media']);
+            ->select('products.*', 'store_products.price as store_price', 'store_products.stock as store_stock')
+            ->withCurrentContents()->with(['media' => fn ($m) => $m->where('vip', false)->whereIn('kind', ['cover', 'image'])]);
     }
 
     private function card(Product $p): array
@@ -170,9 +171,7 @@ class StoreController
     /** Ảnh đại diện trước, rồi ảnh sản phẩm. Không đưa ảnh kho VIP. */
     private function photos(Product $p): array
     {
-        $media = $p->media->where('vip', false);
-
-        return $media->where('kind', 'cover')->concat($media->where('kind', 'image'))->map(fn ($m) => MediaLink::imageUrl($m->url))->values()->all();
+        return $p->media->sortBy('kind')->map(fn ($m) => MediaLink::imageUrl($m->url))->values()->all();
     }
 
     /** checkout: khách chưa xong bước thanh toán của Zalo thì mở lại được. bank: chỉ khi còn chờ chuyển khoản. */

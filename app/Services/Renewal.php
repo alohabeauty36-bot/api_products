@@ -12,7 +12,7 @@ class Renewal
 {
     /** Cộng thêm số tháng, tính từ ngày hết hạn cũ; đã hết hạn thì tính từ hôm nay. */
     public static function apply(Account $account, int $months, int $amount, string $source, string $note = '',
-        ?int $paymentId = null, string $by = ''): Account
+        ?int $paymentId = null, string $by = ''): void
     {
         if ($account->isAdmin()) {
             throw ApiException::invalid('Tài khoản quản trị không có hạn, không cần gia hạn.');
@@ -28,8 +28,6 @@ class Renewal
                 'note' => mb_substr($note, 0, 300), 'by' => mb_substr($by, 0, 100),
                 'expires_before' => $before, 'expires_after' => $after, 'created_at' => now()]);
         });
-
-        return $account;
     }
 
     public static function endOfDay(CarbonInterface $date): CarbonInterface

@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Exceptions\ApiException;
-use Illuminate\Support\Carbon;
 
 /** Thông báo cho khách: bạn viết ở trang quản trị, app hiện thành dải trên cùng cửa sổ. Gửi trong config của /me. */
 class Notice
@@ -58,10 +57,5 @@ class Notice
     public static function expired(array $n): bool
     {
         return $n['until'] !== null && $n['until'] < now()->format('Y-m-d');
-    }
-
-    public static function untilText(?string $until): string
-    {
-        return $until === null ? '' : Carbon::parse($until)->format('d/m/Y');
     }
 }

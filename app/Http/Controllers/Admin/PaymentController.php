@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exceptions\ApiException;
 use App\Models\Account;
 use App\Services\Payment;
 use Illuminate\Http\JsonResponse;
@@ -21,19 +22,17 @@ class PaymentController
     public function revenue(): JsonResponse
     {
         $from = now()->startOfMonth()->subMonths(11);
-        $rows = DB::table('renewals')->where('created_at', '>=', $from)->get(['created_at', 'amount', 'source', 'account_id', 'months']);
+        $rows = DB::table('renewals')->where('created_at', '>=', $from)->groupBy('month')
+            ->selectRaw("date_format(created_at, '%Y-%m') as month, sum(amount) as amount, sum(case when source = 'bank' then amount else 0 end) as bank,
+                count(*) as n, count(distinct coalesce(account_id, 0)) as accounts")->get()->keyBy('month');
         $months = [];
         for ($m = $from->copy(); $m <= now(); $m->addMonth()) {
-            $months[$m->format('Y-m')] = ['month' => $m->format('Y-m'), 'amount' => 0, 'bank' => 0, 'admin' => 0, 'count' => 0, 'accounts' => []];
+            $r = $rows[$m->format('Y-m')] ?? null;
+            $amount = (int) $r?->amount;
+            $bank = (int) $r?->bank;
+            $months[] = ['accounts' => (int) $r?->accounts, 'month' => $m->format('Y-m'), 'amount' => $amount, 'bank' => $bank,
+                'admin' => $amount - $bank, 'count' => (int) $r?->n];
         }
-        foreach ($rows as $r) {
-            $key = Carbon::parse($r->created_at)->format('Y-m');
-            $months[$key]['amount'] += $r->amount;
-            $months[$key][$r->source === 'bank' ? 'bank' : 'admin'] += $r->amount;
-            $months[$key]['count']++;
-            $months[$key]['accounts'][$r->account_id] = true;
-        }
-        $months = array_map(fn ($m) => ['accounts' => count($m['accounts'])] + $m, array_values($months));
 
         return response()->json(['months' => array_reverse($months),
             'unmatched' => DB::table('payments')->where('status', 'unmatched')->count(),
@@ -103,7 +102,7 @@ class PaymentController
         $data['prices'] = collect($data['prices'] ?? [])->only(['standard', 'vip'])
             ->map(fn ($list) => collect($list)->map(fn ($v) => (int) $v)->filter()->all())->all();
         if ($data['enabled'] && ! Payment::ready(array_merge(Payment::config(), $data))) {
-            throw \App\Exceptions\ApiException::invalid('Muốn bật thì điền đủ ngân hàng, số tài khoản, tên chủ tài khoản.');
+            throw ApiException::invalid('Muốn bật thì điền đủ ngân hàng, số tài khoản, tên chủ tài khoản.');
         }
         if (Payment::config()['webhook_key'] === '') {
             $data['webhook_key'] = bin2hex(random_bytes(24));

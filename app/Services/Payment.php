@@ -2,10 +2,11 @@
 
 namespace App\Services;
 
+use App\Exceptions\ApiException;
 use App\Models\Account;
 use App\Models\Setting;
-use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -121,35 +122,28 @@ class Payment
      */
     public static function receive(string $ref, int $amount, string $content, string $bankRef, string $paidAt): array
     {
-        $config = self::config();
+        $duplicate = ['status' => 'duplicate', 'note' => 'Giao dịch đã nhận trước đó'];
         if (DB::table('payments')->where('provider', 'sepay')->where('provider_ref', $ref)->exists()) {
-            return ['status' => 'duplicate', 'note' => 'Giao dịch đã nhận trước đó'];
+            return $duplicate;
         }
-        [$account, $status, $note] = self::match($config, $amount, $content);
-        $months = $account ? self::monthsFor($account, $amount, $config) : null;
-        $paidAt = rescue(fn () => \Illuminate\Support\Carbon::parse($paidAt, config('app.timezone')), now(), false);
+        [$account, $months, $note] = self::match(self::config(), $amount, $content);
+        $status = $months ? 'applied' : 'unmatched';
+        $paidAt = rescue(fn () => Carbon::parse($paidAt, config('app.timezone')), now(), false);
 
         try {
-            return self::store($ref, $amount, $content, $bankRef, $paidAt, $account, $status, $note, $months);
+            DB::transaction(function () use ($ref, $amount, $content, $bankRef, $paidAt, $account, $status, $note, $months) {
+                $id = DB::table('payments')->insertGetId(['provider' => 'sepay', 'provider_ref' => $ref, 'amount' => $amount,
+                    'content' => mb_substr($content, 0, 500), 'bank_ref' => mb_substr($bankRef, 0, 100), 'account_id' => $account?->id,
+                    'status' => $status, 'note' => $note, 'paid_at' => $paidAt, 'created_at' => now()]);
+                if ($months) {
+                    Renewal::apply($account, $months, $amount, 'bank', "Chuyển khoản $content", $id);
+                }
+            });
         } catch (UniqueConstraintViolationException) {
-            // SePay gửi lại cùng giao dịch gần như cùng lúc: lượt kia đã ghi và gia hạn rồi
-            return ['status' => 'duplicate', 'note' => 'Giao dịch đã nhận trước đó'];
+            return $duplicate;      // SePay gửi lại gần như cùng lúc: lượt kia đã ghi và gia hạn rồi
         }
-    }
 
-    private static function store(string $ref, int $amount, string $content, string $bankRef, CarbonInterface $paidAt, ?Account $account,
-        string $status, string $note, ?int $months): array
-    {
-        return DB::transaction(function () use ($ref, $amount, $content, $bankRef, $paidAt, $account, $status, $note, $months) {
-            $id = DB::table('payments')->insertGetId(['provider' => 'sepay', 'provider_ref' => $ref, 'amount' => $amount,
-                'content' => mb_substr($content, 0, 500), 'bank_ref' => mb_substr($bankRef, 0, 100), 'account_id' => $account?->id,
-                'status' => $status, 'note' => $note, 'paid_at' => $paidAt, 'created_at' => now()]);
-            if ($status === 'applied') {
-                Renewal::apply($account, $months, $amount, 'bank', "Chuyển khoản $content", $id);
-            }
-
-            return ['status' => $status, 'note' => $note];
-        });
+        return ['status' => $status, 'note' => $note];
     }
 
     /** Xử lý tay một khoản không khớp: gia hạn cho khách bạn chọn. */
@@ -158,7 +152,7 @@ class Payment
         DB::transaction(function () use ($paymentId, $account, $months, $by) {
             $payment = DB::table('payments')->lockForUpdate()->find($paymentId);
             if (! $payment || $payment->status === 'applied') {
-                throw \App\Exceptions\ApiException::invalid('Khoản này đã được gia hạn rồi. Tải lại trang để xem.');
+                throw ApiException::invalid('Khoản này đã được gia hạn rồi. Tải lại trang để xem.');
             }
             DB::table('payments')->where('id', $paymentId)->update(['status' => 'applied', 'account_id' => $account->id,
                 'note' => mb_substr("Bạn gia hạn tay $months tháng", 0, 300)]);
@@ -166,34 +160,24 @@ class Payment
         });
     }
 
-    /** @return array{0: ?Account, 1: string, 2: string} */
+    /** @return array{?Account, ?int, string} khách, số tháng khớp giá (null = không khớp), lý do không khớp */
     private static function match(array $config, int $amount, string $content): array
     {
         $prefix = preg_quote($config['prefix'], '/');
         if (! $config['enabled'] || ! preg_match("/(?<![A-Za-z0-9])$prefix\\s*0*(\\d{1,9})(?!\\d)/i", $content, $m)) {
-            return [null, 'unmatched', 'Nội dung không có mã khách '.$config['prefix'].'...'];
+            return [null, null, 'Nội dung không có mã khách '.$config['prefix'].'...'];
         }
         $account = Account::query()->find((int) $m[1]);
         if (! $account || $account->isAdmin()) {
-            return [null, 'unmatched', "Không có khách mã {$config['prefix']}{$m[1]}"];
+            return [null, null, "Không có khách mã {$config['prefix']}{$m[1]}"];
         }
-        if (self::monthsFor($account, $amount, $config) === null) {
-            $list = implode(', ', array_map(fn ($p) => "{$p['months']} tháng ".number_format($p['amount'], 0, ',', '.').'đ', self::prices($account, $config)));
-
-            return [$account, 'unmatched', 'Số tiền '.number_format($amount, 0, ',', '.').'đ không khớp bảng giá'.($list ? " ($list)" : '')];
+        $prices = array_column(self::prices($account, $config), 'amount', 'months');
+        if ($months = array_search($amount, $prices, true)) {
+            return [$account, $months, ''];
         }
+        $money = fn (int $n) => number_format($n, 0, ',', '.').'đ';
+        $list = implode(', ', array_map(fn ($m, $p) => "$m tháng ".$money($p), array_keys($prices), $prices));
 
-        return [$account, 'applied', ''];
-    }
-
-    private static function monthsFor(Account $account, int $amount, array $config): ?int
-    {
-        foreach (self::MONTHS as $months) {
-            if (self::price($account, $months, $config) === $amount) {
-                return $months;
-            }
-        }
-
-        return null;
+        return [$account, null, 'Số tiền '.$money($amount).' không khớp bảng giá'.($list ? " ($list)" : '')];
     }
 }
