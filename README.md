@@ -43,7 +43,15 @@ Xong thì vào `/quan-tri`, mở **Quản lý API → Xác minh 2 bước** bậ
 
 ### Lên bản mới
 
-Sao lưu database, giải nén zip mới đè lên (file zip không có `.env` nên cấu hình được giữ). Sau đó điền `SETUP_KEY`, mở `/cai-dat`, bỏ trống ô tên và mật khẩu, bấm **Cài đặt** để cập nhật bảng, rồi xóa trống `SETUP_KEY`.
+**Cách 1, một nút trên Windows.** Bấm đúp `day-len-hosting.bat` trong thư mục code. Lần đầu điền máy chủ, tài khoản, mật khẩu FTP (hPanel → **FTP Accounts**) và thư mục đặt API, bấm **Kiểm tra kết nối**. Từ đó chỉ cần bấm **Đăng lên hosting**.
+
+- Thư mục là bản git thì tự lấy bản mới từ GitHub trước. Thiếu thư viện thì tự chạy Composer; máy không có Composer thì giải nén zip mới đè vào thư mục.
+- Chỉ gửi file đã đổi (lần đầu gửi hết, mất vài phút). Không gửi, không sửa `.env` và dữ liệu trong `storage`. File đã xóa khỏi code thì vẫn còn trên hosting.
+- Thư mục trên hosting chưa có App Shoppe thì cửa sổ hỏi lại trước khi đẩy. Đẩy xong làm tiếp các bước cài ở trên, từ bước 4.
+- Có bảng mới thì cửa sổ nhắc mở `/cai-dat`. Sao lưu database trước khi bấm đăng bản có bảng mới.
+- Vừa giải nén zip tay hoặc sửa file trên hosting: xóa `%LOCALAPPDATA%\AppShoppe\da-day.xml` để lần sau gửi lại hết.
+
+**Cách 2, giải nén tay.** Sao lưu database, giải nén zip mới đè lên (file zip không có `.env` nên cấu hình được giữ). Sau đó điền `SETUP_KEY`, mở `/cai-dat`, bỏ trống ô tên và mật khẩu, bấm **Cài đặt** để cập nhật bảng, rồi xóa trống `SETUP_KEY`.
 
 Không xóa thư mục `storage` khi giải nén đè. Lên bản có lớp bảo mật mới thì mọi người đăng nhập lại một lần, và app của khách phải từ bản 0.20.0.
 
