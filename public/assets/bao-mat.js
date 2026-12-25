@@ -1,7 +1,7 @@
 'use strict';
 // Quản lý API và bảo mật: bật tắt, giới hạn tốc độ, chống tấn công, IP bị chặn, phiên đăng nhập, xác minh 2 bước, tự kiểm tra.
 
-const AUTH_TAGS = { none: ['Không cần đăng nhập', ''], signed: ['Đăng nhập và chữ ký của máy', 'ok'], admin: ['Phiên quản trị', 'ok'] };
+const AUTH_TAGS = { none: ['Không cần đăng nhập', ''], signed: ['Đăng nhập và chữ ký của máy', 'ok'], zalo: ['Người mua đăng nhập bằng Zalo', 'ok'], admin: ['Phiên quản trị', 'ok'] };
 
 /** "Chrome trên Windows" từ chuỗi trình duyệt gửi lên. */
 function browserName(agent) {

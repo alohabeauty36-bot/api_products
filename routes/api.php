@@ -12,12 +12,14 @@ use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\SecurityController;
 use App\Http\Controllers\Admin\SessionController;
 use App\Http\Controllers\Admin\SettingController;
+use App\Http\Controllers\Admin\StoreController as AdminStoreController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ErrorReportController;
 use App\Http\Controllers\LibraryController;
 use App\Http\Controllers\PaymentWebhookController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\ShopController;
+use App\Http\Controllers\StoreController;
 use Illuminate\Support\Facades\Route;
 
 // ---------------------------------------------------------------- app của khách (docs/API.md)
@@ -38,6 +40,18 @@ Route::middleware('app.version')->group(function () {
         Route::get('posts', [PostController::class, 'index']);
         Route::post('posts', [PostController::class, 'store']);
     });
+});
+
+// ---------------------------------------------------------------- bán lẻ trên Zalo Mini App (docs/ZALO_MINI_APP.md)
+Route::prefix('store')->middleware('api.rule')->group(function () {
+    Route::get('/', [StoreController::class, 'show']);
+    Route::get('products', [StoreController::class, 'products']);
+    Route::get('products/{id}', [StoreController::class, 'product']);
+    Route::post('login', [StoreController::class, 'login']);
+    Route::get('orders', [StoreController::class, 'orders']);
+    Route::post('orders', [StoreController::class, 'store']);
+    Route::get('orders/{code}', [StoreController::class, 'showOrder']);
+    Route::post('zalo/notify', [StoreController::class, 'notify']);
 });
 
 // ---------------------------------------------------------------- quản trị (README.md)
@@ -67,6 +81,12 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::put('products/{product}/contents/{batch}', [ProductController::class, 'contents']);
         Route::put('products/{product}/media', [ProductController::class, 'media']);
         Route::post('products/{product}/drive', [ProductController::class, 'drive']);
+
+        Route::put('products/{product}/retail', [AdminStoreController::class, 'product']);
+        Route::get('store/orders', [AdminStoreController::class, 'orders']);
+        Route::patch('store/orders/{order}', [AdminStoreController::class, 'updateOrder'])->whereNumber('order');
+        Route::get('store/settings', [AdminStoreController::class, 'settings']);
+        Route::put('store/settings', [AdminStoreController::class, 'update']);
 
         Route::get('settings', [SettingController::class, 'show']);
         Route::put('settings', [SettingController::class, 'update']);

@@ -51,6 +51,7 @@ async function productDialog(id, reload, tab = '') {
     const view = dlg.tabs([{ key: 'co-ban', label: 'Cơ bản', panel: info, part: basic }, { key: 'chi-tiet', label: 'Thông tin chi tiết', panel: info, part: detail },
         id && { key: 'noi-dung', label: 'Tên và mô tả', count: p.contents_count, panel: contentSection(p, batches, refresh, () => dlg.close()) },
         id && { key: 'anh', label: 'Ảnh và video', count: p.media_counts.covers + p.media_counts.images + p.media_counts.videos, panel: mediaSection(p, refresh) },
+        id && { key: 'ban-le', label: 'Bán lẻ', panel: retailForm(p, refresh) },
         id && { key: 'luot-dang', label: 'Lượt đăng', panel: posts.box, load: posts.load }], tab);
 }
 

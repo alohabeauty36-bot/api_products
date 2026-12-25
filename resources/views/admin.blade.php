@@ -16,6 +16,7 @@
     <script src="assets/bao-mat.js?v={{ filemtime(public_path("assets/bao-mat.js")) }}" defer></script>
     <script src="assets/luot-dang.js?v={{ filemtime(public_path("assets/luot-dang.js")) }}" defer></script>
     <script src="assets/doanh-thu.js?v={{ filemtime(public_path("assets/doanh-thu.js")) }}" defer></script>
+    <script src="assets/ban-le.js?v={{ filemtime(public_path("assets/ban-le.js")) }}" defer></script>
     <script src="assets/nhat-ky.js?v={{ filemtime(public_path("assets/nhat-ky.js")) }}" defer></script>
     <script src="assets/admin.js?v={{ filemtime(public_path("assets/admin.js")) }}" defer></script>
 </head>

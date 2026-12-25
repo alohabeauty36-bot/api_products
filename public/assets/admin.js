@@ -9,9 +9,10 @@ const PAGES = {
     accounts: ['Tài khoản', 'users', (m) => showAccounts(m)], posts: ['Lượt đăng', 'upload', (m, tab) => showPosts(m, tab)], revenue: ['Doanh thu', 'money', (m, tab) => showRevenue(m, tab)], devices: ['Máy khách', 'device', (m) => showDevices(m)], plans: ['Gói', 'plan', (m) => showPlans(m)],
     app: ['Cài đặt app', 'sliders', (m, tab) => showAppSettings(m, tab)],
     products: ['Sản phẩm', 'box', (m) => showProducts(m)], batches: ['Đợt nội dung', 'layers', (m) => showBatches(m)],
+    store: ['Bán lẻ', 'money', (m, tab) => showStore(m, tab)],
     settings: ['Hệ thống', 'server', (m, tab) => showSettings(m, tab)], apis: ['Quản lý API', 'shield', (m, tab) => showApis(m, tab)], logs: ['Nhật ký', 'log', (m, tab) => showLogs(m, tab)],
 };
-const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'posts', 'revenue', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']]];
+const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'posts', 'revenue', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']], ['Zalo Mini App', ['store']]];
 
 // ------------------------------------------------------------------ đăng nhập
 function brand() {
