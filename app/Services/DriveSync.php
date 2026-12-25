@@ -35,6 +35,7 @@ class DriveSync
         if ($product->drive_folder_id === '') {
             throw ApiException::invalid('Sản phẩm chưa có thư mục Google Drive.');
         }
+        $product->timestamps = false;       // đọc lại Drive không phải sửa sản phẩm: updated_at đổi thì app báo kho mới
         try {
             [$rows, $skipped] = $this->read($product->drive_folder_id);
             [$vip, $notes] = $this->readVip($product->drive_folder_id);
