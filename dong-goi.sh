@@ -7,7 +7,7 @@ out="$PWD/may-chu-app-shoppe.zip"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 git archive HEAD . | tar x -C "$tmp"
-rm -rf "$tmp"/{tests,docs,zalo-mini-app,.github,.gitattributes,CLAUDE.md,phpunit.xml,dong-goi.sh,.gitignore}
+rm -rf "$tmp"/{tests,docs,.github,.gitattributes,CLAUDE.md,phpunit.xml,dong-goi.sh,.gitignore}
 composer install --working-dir="$tmp" --no-dev --prefer-dist --no-interaction --no-progress --optimize-autoloader
 rm -f "$out"
 (cd "$tmp" && zip -qr "$out" .)

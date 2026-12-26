@@ -40,23 +40,6 @@ jobs:
       - run: vendor/bin/phpunit
       - run: composer audit
 
-  zalo-mini-app:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: zalo-mini-app
-    env:
-      VITE_API_URL: https://api.tenmien.vn/v1
-      VITE_DON_VI: Chạy thử
-      VITE_DIA_CHI: Chạy thử
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci --no-audit --no-fund
-      - run: npm run build
-
   zip:
     needs: test
     runs-on: ubuntu-latest
