@@ -129,7 +129,7 @@ Cho khách tự gia hạn (cần tài khoản [SePay](https://my.sepay.vn), gói
 
 ### Bán lẻ trên Zalo Mini App
 
-Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store`, tiền không tính vào Doanh thu. File đưa cho người viết Mini App: [docs/ZALO_MINI_APP.md](docs/ZALO_MINI_APP.md).
+Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store`, tiền không tính vào Doanh thu. Mini App nằm ở thư mục [zalo-mini-app](zalo-mini-app/README.md), kèm cách tải lên Zalo; hợp đồng API ở [docs/ZALO_MINI_APP.md](docs/ZALO_MINI_APP.md).
 
 1. **Sản phẩm → chọn sản phẩm → tab Bán lẻ**: điền giá và tồn kho. Để trống giá là không bán lẻ. Sản phẩm phải đang tích **Gửi sản phẩm này cho khách**.
 2. **Bán lẻ → Cài đặt cửa hàng**: điền tên, số điện thoại, phí giao hàng, tài khoản nhận tiền, rồi làm theo mục **Nối Zalo**. Tích **Mở cửa hàng** khi đã đủ.
