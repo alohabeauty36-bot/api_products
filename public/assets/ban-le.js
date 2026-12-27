@@ -175,13 +175,21 @@ function orderDialog(o, reload) {
             next && button(next[1], () => save({ status: next[0] }), 'primary')))));
 }
 
+/** Logo đang dùng, đặt trên nền xanh như đầu trang chủ Mini App. */
+function logoImage(src) {
+    const box = h('div', { className: 'logo-image' }, h('img', { src, alt: 'Logo cửa hàng', onerror: () => box.replaceWith(h('p', { className: 'notice error' }, 'Logo không tải được. Kiểm tra link và quyền chia sẻ trên Drive.')) }));
+    return box;
+}
+
 function storeSettingsForm(c, reload) {
     const secret = (label, name, hint) => field(label, name, '', { type: 'password', autocomplete: 'off', placeholder: c[`has_${name}`] ? 'Đã lưu, bỏ trống để giữ' : '', hint });
-    const box = form([
+    const box = form(clean([
         checkbox('Mở cửa hàng', 'enabled', c.enabled, 'Tắt thì người mua không xem và đặt hàng được, đơn cũ vẫn xem được.'),
         h('div', { className: 'grid' }, field('Tên cửa hàng', 'name', c.name, { maxLength: 100 }), field('Số điện thoại', 'phone', c.phone, { inputMode: 'tel', hint: 'Người mua bấm để gọi' }),
+            field('Link logo', 'logo', c.logo, { maxLength: 500, hint: 'Hiện cạnh tên cửa hàng trên Mini App. Dùng ảnh vuông, nền trong suốt hoặc trắng. File trên Drive phải chia sẻ cho Bất kỳ ai có đường liên kết. Bỏ trống thì dùng logo có sẵn trong app' }),
             field('Phí giao hàng (đồng)', 'shipping_fee', c.shipping_fee, { type: 'number', min: 0, step: 1000, hint: 'Một mức cho mọi đơn' }),
             field('Số tiền được 1 điểm (đồng)', 'point_spend', c.point_spend, { type: 'number', min: 0, hint: 'Ví dụ 10000: mua 150.000đ được 15 điểm. 0 là không tích điểm. Chỉ áp dụng cho đơn mới' })),
+        c.logo_preview && logoImage(c.logo_preview),
         h('h3', {}, 'Tài khoản nhận chuyển khoản'),
         h('p', { className: 'muted' }, 'Riêng cho bán lẻ, khác tài khoản thu tiền gia hạn ở mục Doanh thu. Nhân viên tự kiểm tra tiền về rồi bấm Đã nhận tiền trong đơn.'),
         h('div', { className: 'grid' }, field('Ngân hàng', 'bank_bin', c.bank_bin, { options: [['', 'Chọn ngân hàng'], ...Object.entries(c.banks)] }),
@@ -191,7 +199,7 @@ function storeSettingsForm(c, reload) {
             h('li', {}, 'Trong trang quản lý Mini App, mở Checkout SDK, thêm hai cách thanh toán: COD và Chuyển khoản ngân hàng (điền đúng tài khoản ở trên).'),
             h('li', {}, 'Ô Notify URL của cả hai dán địa chỉ ', h('code', {}, c.notify_url), '.'), h('li', {}, 'Chép các khóa về đây.')),
         h('div', { className: 'grid' }, field('Mini App ID', 'app_id', c.app_id, { inputMode: 'numeric' }), secret('App Secret', 'app_secret', 'Của Zalo App, ở developers.zalo.me'), secret('Private Key', 'private_key', 'Ở cấu hình chung của Checkout SDK')),
-        checkbox('Chạy thử thanh toán', 'sandbox', c.sandbox, 'Dùng COD_SANDBOX và BANK_SANDBOX, chỉ người phát triển Mini App thấy. Bán thật thì bỏ tích.')], 'Lưu cài đặt cửa hàng', async (data) => {
+        checkbox('Chạy thử thanh toán', 'sandbox', c.sandbox, 'Dùng COD_SANDBOX và BANK_SANDBOX, chỉ người phát triển Mini App thấy. Bán thật thì bỏ tích.')]), 'Lưu cài đặt cửa hàng', async (data) => {
         await api('PUT', '/store/settings', data);
         delete box.dataset.dirty;
         toast('Đã lưu cài đặt cửa hàng');

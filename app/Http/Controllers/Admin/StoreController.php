@@ -232,7 +232,7 @@ class StoreController
 
         unset($config['test_login']);
 
-        return response()->json($config + ['dev_machine' => Store::onDevMachine(), 'banks' => Payment::BANKS, 'notify_url' => url('v1/store/zalo/notify')]);
+        return response()->json($config + ['logo_preview' => MediaLink::imageUrl($config['logo'], PublicStore::LOGO_WIDTH), 'dev_machine' => Store::onDevMachine(), 'banks' => Payment::BANKS, 'notify_url' => url('v1/store/zalo/notify')]);
     }
 
     /** Access token thử để đăng nhập Mini App khi chạy trên máy, chưa cần Zalo. */
@@ -243,9 +243,9 @@ class StoreController
 
     public function update(Request $request): JsonResponse
     {
-        $names = ['name' => 'tên cửa hàng', 'phone' => 'số điện thoại', 'shipping_fee' => 'phí giao hàng', 'point_spend' => 'số tiền được 1 điểm', 'bank_bin' => 'ngân hàng', 'account_no' => 'số tài khoản',
+        $names = ['name' => 'tên cửa hàng', 'logo' => 'link logo', 'phone' => 'số điện thoại', 'shipping_fee' => 'phí giao hàng', 'point_spend' => 'số tiền được 1 điểm', 'bank_bin' => 'ngân hàng', 'account_no' => 'số tài khoản',
             'account_name' => 'tên chủ tài khoản', 'app_id' => 'Mini App ID', 'app_secret' => 'App Secret', 'private_key' => 'Private Key'];
-        $data = $request->validate(['enabled' => 'required|boolean', 'sandbox' => 'required|boolean', 'name' => 'nullable|string|max:100',
+        $data = $request->validate(['enabled' => 'required|boolean', 'sandbox' => 'required|boolean', 'name' => 'nullable|string|max:100', 'logo' => 'nullable|string|max:500',
             'phone' => ['nullable', 'string', 'regex:/^0\d{8,10}$/'], 'shipping_fee' => 'nullable|integer|min:0|max:10000000',
             'point_spend' => 'nullable|integer|min:0|max:1000000000',
             'bank_bin' => ['nullable', Rule::in(array_keys(Payment::BANKS))], 'account_no' => ['nullable', 'string', 'regex:/^[0-9]{4,20}$/'],
@@ -253,11 +253,18 @@ class StoreController
             'app_secret' => 'nullable|string|max:200', 'private_key' => 'nullable|string|max:200'], [], $names);
         // Ô khóa để trống là giữ khóa cũ
         $data = array_filter($data, fn ($v, $k) => $v !== null || ! in_array($k, Store::SECRETS, true), ARRAY_FILTER_USE_BOTH);
+        if (isset($data['logo'])) {
+            try {
+                $data['logo'] = MediaLink::parse($data['logo'])->url;
+            } catch (ApiException $e) {
+                throw ValidationException::withMessages(['logo' => $e->getMessage()]);
+            }
+        }
         $data['shipping_fee'] = (int) ($data['shipping_fee'] ?? 0);
         $data['point_spend'] = (int) ($data['point_spend'] ?? 0);
         $data['account_name'] = strtoupper(Str::ascii((string) ($data['account_name'] ?? '')));
         $data = array_map(fn ($v) => $v ?? '', $data);
-        $missing = array_diff_key(array_filter(array_merge(Store::config(), $data), fn ($v) => $v === ''), ['enabled' => 0]);
+        $missing = array_diff_key(array_filter(array_merge(Store::config(), $data), fn ($v) => $v === ''), ['enabled' => 0, 'logo' => 0]);
         if ($data['enabled'] && $missing) {
             throw ApiException::invalid('Muốn mở cửa hàng thì điền thêm: '.implode(', ', array_intersect_key($names, $missing)).'.');
         }
