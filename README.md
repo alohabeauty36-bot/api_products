@@ -131,7 +131,8 @@ Cho khách tự gia hạn (cần tài khoản [SePay](https://my.sepay.vn), gói
 
 Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store`, tiền không tính vào Doanh thu. Mã Mini App và cách tải lên Zalo nằm ở repo riêng [zalo-app-mini](https://github.com/alohabeauty36-bot/zalo-app-mini); hợp đồng API ở [docs/ZALO_MINI_APP.md](docs/ZALO_MINI_APP.md).
 
-1. **Sản phẩm → chọn sản phẩm → tab Bán lẻ**: điền giá và tồn kho. Để trống giá là không bán lẻ. Sản phẩm phải đang tích **Gửi sản phẩm này cho khách**.
+1. **Bán lẻ → Sản phẩm**: bấm vào sản phẩm, điền giá và tồn kho. Để trống giá là không bán lẻ. Sản phẩm phải có tên, mô tả và đang tích **Gửi sản phẩm này cho khách**; thiếu thì danh sách ghi **Khách chưa thấy** kèm lý do. Tab **Bán lẻ** trong cửa sổ sản phẩm của Kho hàng sửa cùng một giá.
+   Sản phẩm dùng chung với kho của App Shoppe: thêm ở đây thì khách dùng App Shoppe cũng nhận được.
 2. **Bán lẻ → Cài đặt cửa hàng**: điền tên, số điện thoại, phí giao hàng, tài khoản nhận tiền, rồi làm theo mục **Nối Zalo**. Tích **Mở cửa hàng** khi đã đủ.
 3. Đơn mới nằm ở **Bán lẻ → Đơn hàng → Chờ xác nhận**. Nhân viên gọi khách, bấm **Xác nhận đơn**, **Đã gửi hàng**, **Đã giao xong**.
 4. Tiền không tự xác nhận. Chuyển khoản: thấy khoản tiền có nội dung `DH...` trong app ngân hàng rồi bấm **Đã nhận tiền**. Trả khi nhận hàng: bấm khi đã thu được tiền.
