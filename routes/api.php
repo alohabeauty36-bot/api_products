@@ -84,6 +84,7 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::post('products/{product}/drive', [ProductController::class, 'drive']);
 
         Route::put('products/{product}/retail', [AdminStoreController::class, 'product']);
+        Route::get('store/products', [AdminStoreController::class, 'products']);
         Route::get('store/orders', [AdminStoreController::class, 'orders']);
         Route::patch('store/orders/{order}', [AdminStoreController::class, 'updateOrder'])->whereNumber('order');
         Route::get('store/customers', [AdminStoreController::class, 'customers']);

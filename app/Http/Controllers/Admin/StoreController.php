@@ -111,6 +111,43 @@ class StoreController
         return ['id' => $order->id, 'buyer' => $order->buyer, 'zalo_done' => $order->zalo_order_id !== ''] + $order->toApi();
     }
 
+    /** Mọi sản phẩm trong kho kèm giá, tồn kho bán lẻ. state: selling đang bán, out hết hàng, blocked có giá nhưng khách chưa thấy, none không bán. */
+    public function products(Request $request): JsonResponse
+    {
+        $q = trim((string) $request->query('q'));
+        $like = '%'.addcslashes($q, '%_\\').'%';
+        $status = (string) $request->query('status');
+        $retail = DB::table('store_products')->get()->keyBy('product_id');
+        $all = Product::query()->withCurrentContents()
+            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereAny(['id', 'sku'], 'like', $like)
+                ->orWhereHas('contents', fn ($c) => $c->where('name', 'like', $like))))
+            ->orderBy('id')->get()->map(function (Product $p) use ($retail) {
+                $name = $p->currentContents()->first()?->name;
+                $sale = $retail[$p->id] ?? null;
+                // Cùng điều kiện với Product::scopeReady, là thứ quyết định người mua có thấy sản phẩm
+                $problem = match (true) {
+                    ! $p->active => 'Sản phẩm đang ẩn. Mở sản phẩm, tab Cơ bản, tích Gửi sản phẩm này cho khách.',
+                    $name === null => 'Chưa có tên và mô tả trong đợt đang dùng. Mở sản phẩm, tab Tên và mô tả để viết.',
+                    default => '',
+                };
+
+                return ['id' => $p->id, 'name' => Product::firstVariant((string) $name), 'problem' => $problem,
+                    'retail' => $sale ? ['price' => (int) $sale->price, 'stock' => (int) $sale->stock] : null,
+                    'state' => match (true) {
+                        ! $sale => 'none',
+                        $problem !== '' => 'blocked',
+                        default => $sale->stock > 0 ? 'selling' : 'out',
+                    }];
+            });
+        $found = $status === '' ? $all : $all->where('state', $status);
+        $pages = max(1, (int) ceil($found->count() / self::PER_PAGE));
+        $page = min($pages, max(1, $request->integer('page', 1)));
+
+        return response()->json(['page' => $page, 'total_pages' => $pages, 'total' => $found->count(),
+            'counts' => ['total' => $all->count()] + array_merge(['selling' => 0, 'out' => 0, 'blocked' => 0, 'none' => 0], $all->countBy('state')->all()),
+            'items' => $found->forPage($page, self::PER_PAGE)->values()]);
+    }
+
     /** Giá và tồn kho bán lẻ. Giá trống là thôi bán lẻ. */
     public function product(Request $request, Product $product): JsonResponse
     {

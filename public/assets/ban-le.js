@@ -1,7 +1,9 @@
 'use strict';
-// Bán lẻ trên Zalo Mini App: đơn hàng nhân viên xác nhận, khách hàng, quà đổi điểm, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
+// Bán lẻ trên Zalo Mini App: đơn hàng nhân viên xác nhận, sản phẩm đang bán, khách hàng, quà đổi điểm, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
 
 const storeFilter = { q: '', status: 'new' };
+const retailFilter = { q: '', status: '' };
+const RETAIL_STATES = { selling: ['Đang bán', 'ok'], out: ['Hết hàng', 'warn'], blocked: ['Khách chưa thấy', 'bad'], none: ['Không bán', ''] };
 const ORDER_STATES = { new: ['Chờ xác nhận', 'warn'], confirmed: ['Đã xác nhận', ''], shipping: ['Đang giao', ''], done: ['Đã giao', 'ok'], canceled: ['Đã hủy', 'bad'] };
 const ORDER_NEXT = { new: ['confirmed', 'Xác nhận đơn'], confirmed: ['shipping', 'Đã gửi hàng'], shipping: ['done', 'Đã giao xong'] };
 const METHODS = { cod: 'Trả khi nhận hàng', bank: 'Chuyển khoản' };
@@ -16,16 +18,32 @@ const orderList = (filter) => listBox({ path: '/store/orders', filter, search: '
         h('td', {}, o.receiver.name, sub(o.receiver.phone)), num(money(o.total)), h('td', {}, METHODS[o.method], ' ', tag(...PAID[o.payment])), tag(...ORDER_STATES[o.status])] }) });
 
 async function showStore(main, tab) {
-    const [conf, orders, buyers, rewards] = await Promise.all([api('GET', '/store/settings'), orderList(storeFilter), buyerList(), api('GET', '/store/rewards')]);
+    const [conf, orders, goods, buyers, rewards] = await Promise.all([api('GET', '/store/settings'), orderList(storeFilter), retailList(), buyerList(), api('GET', '/store/rewards')]);
     const list = h('div', {}, orders.nodes);
+    const items = h('div', {}, !conf.enabled && h('div', { className: 'notice act' }, 'Cửa hàng chưa mở nên Mini App báo "Cửa hàng đang tạm nghỉ" và chưa hiện sản phẩm nào.', button('Mở Cài đặt cửa hàng', () => view.show('cai-dat'))),
+        h('div', { className: 'head' }, h('p', { className: 'muted' }, 'Bấm vào sản phẩm để đặt giá và tồn kho. Sản phẩm có giá, còn hàng thì hiện trên Mini App ngay.'),
+            button('Thêm sản phẩm', () => productDialog(null, goods.load), 'primary')), goods.nodes);
     const people = h('div', {}, buyers.nodes);
     const gifts = rewardList(rewards.items, conf.point_spend);
     const setup = storeSettingsForm(conf, () => open('store', 'cai-dat'));
-    const view = tabs([{ key: 'don-hang', label: 'Đơn hàng', panel: list }, { key: 'khach-hang', label: 'Khách hàng', panel: people },
+    const view = tabs([{ key: 'don-hang', label: 'Đơn hàng', panel: list }, { key: 'san-pham', label: 'Sản phẩm', panel: items }, { key: 'khach-hang', label: 'Khách hàng', panel: people },
         { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => setTab('store', key));
-    main.replaceChildren(pageHead('Bán lẻ', 'Đơn của người mua trên Zalo Mini App. Danh sách tự cập nhật 30 giây một lần.'), view.bar, list, people, gifts, setup);
+    main.replaceChildren(pageHead('Bán lẻ', 'Sản phẩm và đơn hàng trên Zalo Mini App. Danh sách đơn tự cập nhật 30 giây một lần.'), view.bar, list, items, people, gifts, setup);
     clearInterval(logTimer);
     logTimer = setInterval(() => orders.load().catch(() => { /* mất mạng: lần sau thử lại */ }), 30000);
+}
+
+/** Mọi sản phẩm trong kho, đặt giá bán lẻ tại chỗ. Tên, mô tả, ảnh sửa ở cửa sổ sản phẩm của Kho hàng. */
+const retailList = () => listBox({ path: '/store/products', filter: retailFilter, search: 'Tìm tên, mã sản phẩm, SKU', nested: true,
+    states: [['', 'Tất cả', 'total'], ['selling', 'Đang bán', 'selling'], ['out', 'Hết hàng', 'out'], ['blocked', 'Khách chưa thấy', 'blocked'], ['none', 'Không bán', 'none']],
+    heads: ['Sản phẩm', 'Giá bán lẻ', 'Tồn kho', 'Trạng thái'], empty: 'Kho chưa có sản phẩm nào. Bấm Thêm sản phẩm để tạo.',
+    row: (p, reload) => ({ open: () => retailDialog(p, reload), cells: [h('td', {}, link(p.name || p.id, () => retailDialog(p, reload)), p.name && sub(p.id)),
+        num(p.retail ? money(p.retail.price) : ''), num(p.retail?.stock ?? ''), h('td', {}, tag(...RETAIL_STATES[p.state]), p.state === 'blocked' && sub(p.problem))] }) });
+
+function retailDialog(p, reload) {
+    const dlg = dialog(p.name || p.id, { note: `Mã ${p.id}` });
+    dlg.body.append(...clean([p.problem && h('p', { className: 'notice' }, `Khách chưa thấy sản phẩm này. ${p.problem}`), retailForm(p, async () => { dlg.close(); await reload(); },
+        [button('Sửa tên, mô tả, ảnh', async () => { dlg.close(); await productDialog(p.id, reload, 'noi-dung'); })])]));
 }
 
 const buyerList = () => listBox({ path: '/store/customers', filter: { q: '' }, search: 'Tìm khách bằng mã đơn, ví dụ DH12', nested: true, states: [['', 'Tất cả', 'total']],
@@ -123,11 +141,11 @@ function storeSettingsForm(c, reload) {
     return box;
 }
 
-/** Tab Bán lẻ trong cửa sổ sản phẩm. */
-const retailForm = (p, refresh) => form([h('p', { className: 'muted' }, 'Giá và tồn kho trên Zalo Mini App, tách khỏi giá gợi ý đăng Shopee ở tab Cơ bản. Mini App dùng tên và mô tả của bộ 1 trong đợt đang dùng.'),
+/** Giá và tồn kho: tab Bán lẻ trong cửa sổ sản phẩm của Kho hàng, và cửa sổ ở tab Sản phẩm của trang Bán lẻ. */
+const retailForm = (p, refresh, extra = []) => form([h('p', { className: 'muted' }, 'Giá và tồn kho trên Zalo Mini App, tách khỏi giá gợi ý đăng Shopee. Mini App dùng tên và mô tả của bộ 1 trong đợt đang dùng.'),
     h('div', { className: 'grid' }, field('Giá bán lẻ (đồng)', 'price', p.retail?.price, { type: 'number', min: 1000, hint: 'Bỏ trống là không bán lẻ' }),
         field('Tồn kho', 'stock', p.retail?.stock, { type: 'number', min: 0, hint: 'Tự trừ khi có đơn, tự cộng khi hủy đơn' }))], 'Lưu giá bán lẻ', async (data) => {
     await api('PUT', `/products/${p.id}/retail`, { price: data.price && Number(data.price), stock: data.stock && Number(data.stock) });
     toast(data.price ? 'Đã lưu giá bán lẻ' : 'Đã thôi bán lẻ sản phẩm này');
     await refresh();
-});
+}, extra);

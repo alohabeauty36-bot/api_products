@@ -85,6 +85,28 @@ class StoreTest extends TestCase
         $this->assertSame('https://drive.google.com/thumbnail?id=1AbCdEfGhIjK&sz=w800', \App\Services\MediaLink::imageUrl('https://drive.google.com/file/d/1AbCdEfGhIjK/view'));
     }
 
+    public function test_quan_tri_xem_san_pham_ban_le_va_ly_do_khach_chua_thay(): void
+    {
+        $this->shop();
+        $this->onSale();
+        $this->onSale('het-hang', 0);
+        $this->onSale('dang-an')->update(['active' => false]);
+        $this->onSale('chua-viet')->contents()->delete();
+        $this->product('khong-ban');
+        $list = fn (string $query = '') => $this->getJson("/v1/admin/store/products$query", $this->adminHeaders())->assertOk()->json();
+        $all = $list();
+        $this->assertSame(['total' => 5, 'selling' => 1, 'out' => 1, 'blocked' => 2, 'none' => 1], $all['counts']);
+        $rows = array_column($all['items'], null, 'id');
+        $this->assertSame(['Trà hoa cúc 30 gói', '', ['price' => 150000, 'stock' => 10]], [$rows['tra-hoa-cuc']['name'], $rows['tra-hoa-cuc']['problem'], $rows['tra-hoa-cuc']['retail']]);
+        $this->assertStringContainsString('đang ẩn', $rows['dang-an']['problem']);
+        $this->assertStringContainsString('Chưa có tên', $rows['chua-viet']['problem']);
+        $this->assertNull($rows['khong-ban']['retail']);
+        $this->assertSame(['dang-an'], array_column($list('?status=blocked&q=dang-an')['items'], 'id'));
+        // Đúng những sản phẩm người mua thấy
+        $this->assertEqualsCanonicalizing(['tra-hoa-cuc', 'het-hang'], array_column($this->getJson('/v1/store/products')->json('items'), 'id'));
+        $this->assertApiError($this->getJson('/v1/admin/store/products'), 401, 'TOKEN_INVALID');
+    }
+
     public function test_dat_hang_may_chu_tinh_tien_va_gui_lai_khong_thanh_hai_don(): void
     {
         $this->shop();
