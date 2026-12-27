@@ -74,10 +74,13 @@ class PageController
         abort_if(config('shoppe.setup_key') === '', 404);
     }
 
+    /** Riêng trang quản trị hiện được ảnh từ nơi khác, để xem thử banner trên Google Drive. */
     private function page(string $view, array $data = [], int $status = 200): Response
     {
+        $images = $view === 'admin' ? ' https:' : '';
+
         return response()->view($view, $data, $status)->withHeaders([
-            'Content-Security-Policy' => "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            'Content-Security-Policy' => "default-src 'self'; img-src 'self' data:$images; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             'Cache-Control' => 'no-store', 'Referrer-Policy' => 'no-referrer', 'X-Content-Type-Options' => 'nosniff',
         ]);
     }

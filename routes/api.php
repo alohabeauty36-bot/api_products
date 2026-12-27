@@ -47,6 +47,7 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     Route::get('/', [StoreController::class, 'show']);
     Route::get('products', [StoreController::class, 'products']);
     Route::get('products/{id}', [StoreController::class, 'product']);
+    Route::get('banners', [StoreController::class, 'banners']);
     Route::post('login', [StoreController::class, 'login']);
     Route::get('points', [StoreController::class, 'points']);
     Route::get('orders', [StoreController::class, 'orders']);
@@ -92,6 +93,10 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::post('store/rewards', [AdminStoreController::class, 'saveReward']);
         Route::put('store/rewards/{reward}', [AdminStoreController::class, 'saveReward'])->whereNumber('reward');
         Route::delete('store/rewards/{reward}', [AdminStoreController::class, 'deleteReward'])->whereNumber('reward');
+        Route::get('store/banners', [AdminStoreController::class, 'banners']);
+        Route::post('store/banners', [AdminStoreController::class, 'saveBanner']);
+        Route::put('store/banners/{banner}', [AdminStoreController::class, 'saveBanner'])->whereNumber('banner');
+        Route::delete('store/banners/{banner}', [AdminStoreController::class, 'deleteBanner'])->whereNumber('banner');
         Route::get('store/settings', [AdminStoreController::class, 'settings']);
         Route::put('store/settings', [AdminStoreController::class, 'update']);
         Route::post('store/test-token', [AdminStoreController::class, 'testToken']);

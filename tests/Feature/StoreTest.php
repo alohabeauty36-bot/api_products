@@ -296,6 +296,93 @@ class StoreTest extends TestCase
         $this->getJson('/v1/admin/store/orders?buyer=111', $admin)->assertJsonCount(2, 'items')->assertJsonPath('counts.total', 2)->assertJsonPath('counts.done', 1);
     }
 
+    private function banner(array $with = [], ?int $id = null)
+    {
+        return $this->json($id ? 'PUT' : 'POST', '/v1/admin/store/banners'.($id ? "/$id" : ''), array_merge(['image' => 'https://drive.google.com/file/d/1AbCdEfGhIjK/view?usp=sharing',
+            'alt' => 'Trà sen mới về', 'link_type' => 'none', 'link_value' => null, 'position' => 1, 'active' => true], $with), $this->adminHeaders());
+    }
+
+    public function test_banner_trang_chu_dung_thu_tu_va_chi_cai_dang_bat(): void
+    {
+        $this->assertApiError($this->getJson('/v1/store/banners'), 503, 'STORE_CLOSED');
+        $this->shop();
+        $this->getJson('/v1/store/banners')->assertOk()->assertExactJson(['items' => []]);
+        $this->onSale();
+        $this->banner(['alt' => 'Thứ ba', 'position' => 3, 'link_type' => 'product', 'link_value' => 'tra-hoa-cuc'])->assertOk();
+        $this->banner(['alt' => 'Thứ nhất', 'link_type' => 'line', 'link_value' => 'Trà', 'image' => 'https://anh.vn/b.jpg'])->assertOk();
+        $this->banner(['alt' => 'Đang tắt', 'position' => 2, 'active' => false])->assertOk();
+        $items = $this->banner(['alt' => 'Thứ hai', 'position' => 2, 'link_type' => 'points', 'link_value' => 'thừa'])->assertOk()->assertJsonCount(4, 'items')->json('items');
+        $this->assertSame([true, false], [$items[0]['active'], $items[1]['active']]);
+        $ids = array_column($items, 'id', 'alt');
+        $image = 'https://drive.google.com/thumbnail?id=1AbCdEfGhIjK&sz=w1200';
+        $this->getJson('/v1/store/banners')->assertOk()->assertExactJson(['items' => [
+            ['id' => $ids['Thứ nhất'], 'image' => 'https://anh.vn/b.jpg', 'alt' => 'Thứ nhất', 'link' => ['type' => 'line', 'value' => 'Trà']],
+            ['id' => $ids['Thứ hai'], 'image' => $image, 'alt' => 'Thứ hai', 'link' => ['type' => 'points', 'value' => '']],
+            ['id' => $ids['Thứ ba'], 'image' => $image, 'alt' => 'Thứ ba', 'link' => ['type' => 'product', 'value' => 'tra-hoa-cuc']]]]);
+
+        // Sản phẩm thôi bán lẻ: ảnh vẫn chạy, bấm không mở gì; vẫn tắt được banner đó
+        $this->putJson('/v1/admin/products/tra-hoa-cuc/retail', ['price' => null], $this->adminHeaders())->assertOk();
+        $this->getJson('/v1/store/banners')->assertJsonPath('items.2.link', ['type' => 'none', 'value' => '']);
+        $dead = ['link_type' => 'product', 'link_value' => 'tra-hoa-cuc'];
+        $this->assertApiError($this->banner($dead, $ids['Thứ ba']), 422, 'INVALID_INPUT');
+        $this->banner($dead + ['active' => false], $ids['Thứ ba'])->assertOk();
+        $this->deleteJson("/v1/admin/store/banners/{$ids['Thứ hai']}", [], $this->adminHeaders())->assertOk()->assertJsonCount(3, 'items');
+        $this->getJson('/v1/store/banners')->assertJsonCount(1, 'items');
+    }
+
+    public function test_banner_dien_sai_bao_dung_o_va_toi_da_10_cai_dang_bat(): void
+    {
+        $this->shop();
+        $this->product('khong-ban-le');
+        foreach (['image' => [['image' => 'http://anh.vn/b.jpg'], ['image' => 'https://drive.google.com/drive/folders/1AbCdEfGhIjK'], ['image' => null]], 'alt' => [['alt' => '']],
+            'link_type' => [['link_type' => 'web'], ['link_type' => null]], 'position' => [['position' => 0], ['position' => 'đầu']],
+            'link_value' => [['link_type' => 'line', 'link_value' => 'Bánh'], ['link_type' => 'line'], ['link_type' => 'product'], ['link_type' => 'product', 'link_value' => 'khong-ban-le']]] as $input => $cases) {
+            foreach ($cases as $case) {
+                $res = $this->banner($case);
+                $this->assertApiError($res, 422, 'INVALID_INPUT');
+                $this->assertSame([$input], array_keys($res->json('error.fields')), json_encode($case));
+            }
+        }
+        foreach (range(1, 10) as $i) {
+            $id = $this->banner(['position' => $i])->assertOk()->json('items.0.id');
+        }
+        $this->assertStringContainsString('đủ 10 banner', $this->banner()->assertStatus(422)->json('error.message'));
+        $this->banner(['active' => false])->assertOk()->assertJsonCount(11, 'items');
+        $this->banner(['alt' => 'Sửa cái đang bật'], $id)->assertOk();
+        $this->assertApiError($this->banner([], 999999), 404, 'NOT_FOUND');
+        foreach ([['GET', ''], ['POST', ''], ['PUT', "/$id"], ['DELETE', "/$id"]] as [$method, $path]) {
+            $this->assertApiError($this->json($method, "/v1/admin/store/banners$path"), 401, 'TOKEN_INVALID');
+            $this->assertApiError($this->json($method, "/v1/admin/store/banners$path", [], $this->buyer()), 401, 'TOKEN_INVALID');
+        }
+    }
+
+    public function test_loc_va_dem_don_cua_nguoi_mua(): void
+    {
+        $this->shop();
+        $this->onSale('tra-hoa-cuc', 1000);
+        $me = $this->buyer();
+        $code = $this->order($me)->json('code');
+        $row = (array) DB::table('store_orders')->first();
+        $copy = fn (string $status, int $n, string $buyer = '111') => array_map(fn ($i) => DB::table('store_orders')->insert(
+            ['id' => null, 'ref' => "$buyer-$status-$i", 'status' => $status, 'buyer' => $buyer] + $row), range(1, $n));
+        $copy('confirmed', 2);
+        $copy('done', 21);
+        $copy('shipping', 3, '222');
+        $counts = ['new' => 1, 'confirmed' => 2, 'shipping' => 0, 'done' => 21, 'canceled' => 0];
+        $get = fn (string $query) => $this->getJson("/v1/store/orders$query", $me)->assertOk()->assertJsonPath('counts', $counts)->json();
+        $this->assertSame(2, $get('')['total_pages']);
+        $waiting = $get('?status=new,confirmed');
+        $this->assertSame([1, 3], [$waiting['total_pages'], count($waiting['items'])]);
+        $this->assertSame($code, $waiting['items'][2]['code']);
+        $done = $get('?status=done&page=2');
+        $this->assertSame([2, 2, ['done']], [$done['page'], $done['total_pages'], array_column($done['items'], 'status')]);
+        $this->assertSame([], $get('?status=shipping')['items']);
+        $this->assertCount(1, $get('?status=new,la')['items']);
+        foreach (['?status=', '?status=la', '?status[]=new'] as $all) {
+            $this->assertCount(20, $get($all)['items'], $all);
+        }
+    }
+
     public function test_chi_mini_app_goi_duoc_phan_ban_le_tu_trinh_duyet(): void
     {
         $ask = fn (string $uri, string $origin) => $this->call('OPTIONS', $uri, server: ['HTTP_ORIGIN' => $origin, 'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'POST'])->headers->get('Access-Control-Allow-Origin');

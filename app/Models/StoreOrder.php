@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Casts\Sealed;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /** Đơn của người mua lẻ trên Zalo Mini App. */
@@ -37,6 +38,14 @@ class StoreOrder extends Model
     public static function balance(string $buyer, bool $lock = false): int
     {
         return (int) self::query()->where('buyer', $buyer)->when($lock, fn ($query) => $query->lockForUpdate())->selectRaw(self::BALANCE.' as n')->value('n');
+    }
+
+    /** Số đơn theo từng trạng thái, luôn đủ mọi trạng thái. */
+    public static function counts(Builder $orders): array
+    {
+        $counts = $orders->clone()->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
+
+        return array_map(fn ($status) => (int) ($counts[$status] ?? 0), array_combine($keys = array_keys(self::STATUSES), $keys));
     }
 
     public function toApi(): array

@@ -35,7 +35,7 @@ Không có xác nhận tiền tự động. Đừng ghi "Thanh toán thành côn
 ### Quan tâm Zalo OA và đăng nhập
 
 - Mở app, xem hàng, thêm vào giỏ: không gọi API cần đăng nhập.
-- Tab Đơn hàng, tab Điểm và phần đổi điểm ở màn hình đặt hàng hiện nút **Quan tâm Zalo OA**. Khách bấm thì gọi `followOA`, rồi `getUserInfo({ autoRequestPermission: true })` để lấy tên điền sẵn, sau đó mới gọi `getPoints`, `getOrders`. Khách không cho đọc tên vẫn đăng nhập.
+- Tab Đơn hàng, tab Tài khoản, màn hình Điểm và phần đổi điểm ở màn hình đặt hàng hiện nút **Quan tâm Zalo OA**. Khách bấm thì gọi `followOA`, rồi `getUserInfo({ autoRequestPermission: true })` để lấy tên điền sẵn, sau đó mới gọi `getPoints`, `getOrders`. Khách không cho đọc tên vẫn đăng nhập.
 - Khách từ chối quan tâm (mã lỗi `-201`) vẫn đặt hàng được, và xem được đơn sau khi đặt.
 - Cần quyền Yêu cầu theo dõi Official Account và OA đã liên kết với ứng dụng Zalo.
 
@@ -57,15 +57,18 @@ Khách quét mã QR trên thẻ thì mở Mini App ở trang Cửa hàng. Mọi 
 | `GET /store` | `getStore` | Không |
 | `GET /store/products?page=` | `getProducts` | Không |
 | `GET /store/products/{id}` | `getProduct` | Không |
+| `GET /store/banners` | `getBanners` | Không |
 | `POST /store/login` | `api.ts` tự gọi | Không |
 | `GET /store/points` | `getPoints` | Có |
 | `POST /store/orders` | `createOrder` | Có |
-| `GET /store/orders?page=` | `getOrders`, mới nhất trước | Có |
+| `GET /store/orders?page=&status=` | `getOrders`, mới nhất trước | Có |
 | `GET /store/orders/{code}` | `getOrder` | Có |
 
 Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 
-- Danh sách trả 20 mục mỗi trang. Kéo tới cuối thì tải trang sau, tới `total_pages` thì dừng.
+- Danh sách trả 20 mục mỗi trang. Trang chủ tải lần lượt mọi trang sản phẩm để xếp kệ và tìm kiếm.
+- Banner: ảnh tỉ lệ 9:4, `link.type` là `product` (mã sản phẩm), `line` (tên loại hàng), `points` hoặc `none`. Lỗi hay trống thì ẩn cả dải.
+- `status` của `GET /store/orders` là các trạng thái cách nhau dấu phẩy. `counts` là số đơn theo từng trạng thái, không phụ thuộc `status`.
 - `image`, `images` đặt thẳng vào `<img>`. Ảnh lấy từ Google Drive có lúc không tải được, nên `image` trống hoặc lỗi thì hiện ảnh thay thế.
 - `description` là chữ thường có xuống dòng: hiện bằng `white-space: pre-line`, không dùng `dangerouslySetInnerHTML`.
 - `product_line` là `Trà`, `Cà phê`, `Ngũ cốc` hoặc `Khác`. Trường chữ không có dữ liệu là `""`, khi đó ẩn dòng đó.
@@ -78,7 +81,7 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - `ref`: 8 đến 64 chữ, số, dấu `-`. Tạo bằng `crypto.randomUUID()` khi mở màn hình đặt hàng, đặt xong mới tạo mã khác. Gửi lại cùng `ref` thì nhận lại đúng đơn cũ.
 - `checkout` khác `null` nghĩa là Zalo chưa báo khách xong bước thanh toán. Hiện nút **Tiếp tục thanh toán**, gọi lại `pay`.
 - `bank` khác `null` khi đơn chuyển khoản còn chờ tiền. `content` là nội dung chuyển khoản, khách phải ghi đúng. `qr` là chuỗi VietQR đã có số tiền và nội dung.
-- Khách không tự hủy đơn được. Hiện nút gọi `phone` của `getStore`.
+- Khách không tự hủy đơn được. Hiện nút nhắn tin (`openChat` với Zalo OA, tin soạn sẵn mã đơn) và nút gọi `phone` của `getStore`.
 
 | `status` | Hiện | `payment` | Hiện |
 |---|---|---|---|
@@ -178,8 +181,12 @@ async function callAsBuyer<T>(method: "GET" | "POST", path: string, data?: unkno
 export const getStore = () => call<Store>("GET", "/store");
 export const getProducts = (page = 1) => call<Page<ProductCard>>("GET", `/store/products?page=${page}`);
 export const getProduct = (id: string) => call<ProductDetail>("GET", `/store/products/${id}`);
+/** Máy chủ chưa có API này thì trả lỗi, trang chủ tự ẩn banner. */
+export const getBanners = () => call<{ items: Banner[] }>("GET", "/store/banners");
 export const getPoints = () => callAsBuyer<Points>("GET", "/store/points");
-export const getOrders = (page = 1) => callAsBuyer<Page<Order>>("GET", `/store/orders?page=${page}`);
+/** status: các trạng thái cách nhau dấu phẩy, trống là mọi đơn. */
+export const getOrders = (page = 1, status = "") =>
+  callAsBuyer<Page<Order> & { counts?: Record<Order["status"], number> }>("GET", `/store/orders?page=${page}${status && `&status=${status}`}`);
 export const getOrder = (code: string) => callAsBuyer<Order>("GET", `/store/orders/${code}`);
 
 /** ref: mã ngẫu nhiên tạo khi mở màn hình đặt hàng, bấm lại hay mất mạng vẫn gửi mã cũ để không thành hai đơn. */
@@ -195,6 +202,10 @@ export type ProductDetail = ProductCard & {
   description: string; images: string[];
   ingredients: string; pack_spec: string; weight: string; brand: string; origin: string;
   shelf_life: string; maker_name: string; maker_address: string;
+};
+export type Banner = {
+  id: number; image: string; alt: string;
+  link: { type: "product" | "line" | "points" | "none"; value: string };
 };
 export type Points = {
   points: number; point_spend: number;
@@ -247,17 +258,22 @@ Trên trình duyệt máy tính, `getAccessToken`, thanh toán và `nativeStorag
 
 ## 5. Màn hình
 
-Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Điểm.
+Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Tài khoản.
 
 | Màn hình | Nội dung | API |
 |---|---|---|
-| Cửa hàng | Danh sách sản phẩm: ảnh, tên, giá, nhãn hết hàng | `getProducts` |
-| Chi tiết | Ảnh, tên, giá, mô tả, thành phần, quy cách, xuất xứ, nút Thêm vào giỏ | `getProduct` |
-| Giỏ hàng | Đổi số lượng, xóa, tạm tính, phí giao hàng, nút Đặt hàng | `getStore` |
+| Cửa hàng | Ô tìm kiếm, banner chạy, kệ theo loại hàng, dải điểm. Mỗi món có ảnh, tên, giá, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getBanners`, `getPoints` khi đã quan tâm |
+| Chi tiết | Ảnh, tên, giá, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nhắn cửa hàng về món này | `getProduct` |
+| Giỏ hàng | Đổi số lượng, xóa, tạm tính, phí giao hàng, nút Đặt hàng | `getProduct`, `getStore` |
 | Đặt hàng | Tên, số điện thoại, địa chỉ, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
-| Đơn hàng | Danh sách đơn: mã, ngày, tổng tiền, trạng thái | `getOrders` |
+| Đơn hàng | Lọc theo trạng thái, danh sách đơn: mã, ngày, ảnh, tổng tiền, trạng thái, nút Mua lại. Mục Đã giao là Lịch sử mua hàng | `getOrders` |
+| Chi tiết đơn | Tiến độ, thông tin chuyển khoản, sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, nút nhắn tin, gọi, mua lại | `getOrder`, `pay` |
+| Tài khoản | Tên, điểm, số đơn theo trạng thái, lối vào các màn hình dưới đây | `getPoints`, `getOrders` |
 | Điểm | Điểm đang có, cách tích điểm, danh sách quà và voucher. Đổi thì sang Giỏ hàng để đặt | `getPoints` |
-| Chi tiết đơn | Sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, trạng thái, thông tin chuyển khoản, nút gọi cửa hàng | `getOrder`, `pay` |
+| Yêu thích | Các món đã bấm tim, lưu trên điện thoại | `getProduct` |
+| Thông tin nhận hàng | Tên, số điện thoại, địa chỉ điền sẵn khi đặt hàng, lưu trên điện thoại | Không |
+| Nhắn tin | Chọn chuyện cần hỏi, mở khung chat Zalo OA với tin soạn sẵn. Khách tự bấm gửi | `openChat`, `getOrders` |
+| Chính sách | Đơn vị bán, giao hàng, đổi trả, bảo mật | `getStore` |
 
 - Khóa nút Đặt hàng khi đang gửi. Tạo đơn xong mới xóa giỏ.
 - Khi mở giỏ, lấy lại giá mới của từng sản phẩm.
@@ -283,7 +299,9 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Điểm.
 - [ ] Hết hàng khi đang đặt: báo đúng sản phẩm, giỏ còn nguyên
 - [ ] Đóng màn hình thanh toán giữa chừng: đơn vẫn xem được, có nút Tiếp tục thanh toán
 - [ ] Đổi voucher: `total` của đơn và số tiền trong màn hình thanh toán Zalo khớp nhau, điểm chỉ trừ một lần dù bấm lại
-- [ ] Đơn đã giao và đã thu tiền: tab Điểm tăng đúng `points` của đơn
+- [ ] Đơn đã giao và đã thu tiền: màn hình Điểm tăng đúng `points` của đơn
+- [ ] Bấm Nhắn tin: mở đúng khung chat Zalo OA, có tin soạn sẵn
+- [ ] Đóng app rồi mở lại: giỏ hàng, yêu thích và thông tin nhận hàng còn nguyên
 - [ ] Người mua này không mở được đơn của người khác
 - [ ] Đơn chuyển khoản: quét mã QR ra đúng số tiền và nội dung `DH...`
 - [ ] Nhân viên bấm Đã nhận tiền, Đã gửi hàng: khách mở lại đơn thấy đúng

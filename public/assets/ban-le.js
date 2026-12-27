@@ -1,5 +1,5 @@
 'use strict';
-// Bán lẻ trên Zalo Mini App: đơn hàng nhân viên xác nhận, sản phẩm đang bán, khách hàng, quà đổi điểm, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
+// Bán lẻ trên Zalo Mini App: đơn hàng nhân viên xác nhận, sản phẩm đang bán, khách hàng, quà đổi điểm, banner, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
 
 const storeFilter = { q: '', status: 'new' };
 const retailFilter = { q: '', status: '' };
@@ -8,6 +8,7 @@ const ORDER_STATES = { new: ['Chờ xác nhận', 'warn'], confirmed: ['Đã xá
 const ORDER_NEXT = { new: ['confirmed', 'Xác nhận đơn'], confirmed: ['shipping', 'Đã gửi hàng'], shipping: ['done', 'Đã giao xong'] };
 const METHODS = { cod: 'Trả khi nhận hàng', bank: 'Chuyển khoản' };
 const PAID = { unpaid: ['Chưa thu tiền', 'warn'], paid: ['Đã thu tiền', 'ok'], refunded: ['Đã hoàn tiền', ''] };
+const BANNER_LINKS = { none: 'Không mở gì', product: 'Một sản phẩm', line: 'Một loại hàng', points: 'Màn hình Điểm' };
 const points = (n) => `${n.toLocaleString('vi-VN')} điểm`;
 
 /** Danh sách đơn: mọi đơn ở trang Bán lẻ, hoặc đơn của một khách khi filter có buyer. */
@@ -25,10 +26,12 @@ async function showStore(main, tab) {
             button('Thêm sản phẩm', () => productDialog(null, goods.load), 'primary')), goods.nodes);
     const people = h('div', {}, buyers.nodes);
     const gifts = rewardList(rewards.items, conf.point_spend);
+    const banners = h('div');
     const setup = h('div', {}, storeSettingsForm(conf, () => open('store', 'cai-dat')), clean([conf.dev_machine && testTokenBox()]));
     const view = tabs([{ key: 'don-hang', label: 'Đơn hàng', panel: list }, { key: 'san-pham', label: 'Sản phẩm', panel: items }, { key: 'khach-hang', label: 'Khách hàng', panel: people },
-        { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => setTab('store', key));
-    main.replaceChildren(pageHead('Bán lẻ', 'Sản phẩm và đơn hàng trên Zalo Mini App. Danh sách đơn tự cập nhật 30 giây một lần.'), view.bar, list, items, people, gifts, setup);
+        { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts },
+        { key: 'banner', label: 'Banner', panel: banners, load: () => showBanners(banners).catch((err) => banners.replaceChildren(h('p', { className: 'notice error' }, err.message))) }, { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => setTab('store', key));
+    main.replaceChildren(pageHead('Bán lẻ', 'Sản phẩm và đơn hàng trên Zalo Mini App. Danh sách đơn tự cập nhật 30 giây một lần.'), view.bar, list, items, people, gifts, banners, setup);
     clearInterval(logTimer);
     logTimer = setInterval(() => orders.load().catch(() => { /* mất mạng: lần sau thử lại */ }), 30000);
 }
@@ -79,6 +82,62 @@ function rewardDialog(r, draw) {
         done(res, 'Đã lưu');
     }, r.id ? [button('Xóa', async () => {
         if (await ask(`Xóa ${r.name}?`, 'Khách không đổi được món này nữa. Đơn đã đổi giữ nguyên.', 'Xóa', true)) done(await api('DELETE', `/store/rewards/${r.id}`), 'Đã xóa');
+    }, 'danger')] : []);
+    dlg.body.append(box);
+}
+
+/** Banner chạy ở trang chủ Mini App. Chỉ tải khi mở tab. */
+async function showBanners(box) {
+    const draw = (list) => box.replaceChildren(
+        h('div', { className: 'head' }, h('p', { className: 'muted' }, 'Dải ảnh chạy ở trang chủ Mini App, bật tối đa 10 banner. Ảnh dưới đây cắt đúng như khách thấy.'),
+            button('Thêm banner', () => bannerDialog({ position: list.reduce((top, b) => Math.max(top, b.position), 0) + 1, active: true, link_type: 'none' }, draw), 'primary')),
+        table(['Ảnh', 'Nội dung', 'Bấm vào mở', 'Thứ tự', 'Trạng thái'], list.map((b) => ({ open: () => bannerDialog(b, draw), cells: [bannerImage(b), link(b.alt, () => bannerDialog(b, draw)),
+            h('td', {}, BANNER_LINKS[b.link_type], sub(b.link_value)), num(b.position), b.active ? tag('Đang bật', 'ok') : tag('Đang tắt')] })), 'Chưa có banner nào. Trang chủ Mini App ẩn phần banner.'));
+    draw((await api('GET', '/store/banners')).items);
+}
+
+function bannerImage(b) {
+    const box = h('div', { className: 'banner-image' }, h('img', { src: b.preview, alt: b.alt, onerror: () => box.replaceChildren(sub('Ảnh không tải được. Kiểm tra link và quyền chia sẻ trên Drive.')) }));
+    return box;
+}
+
+/** Mọi sản phẩm đang có trên Mini App, kể cả hết hàng. */
+async function retailProducts() {
+    const all = [];
+    for (const status of ['selling', 'out']) {
+        for (let page = 1, pages = 1; page <= pages; page++) {
+            const data = await api('GET', `/store/products?${new URLSearchParams({ status, page })}`);
+            pages = data.total_pages;
+            all.push(...data.items);
+        }
+    }
+    return all;
+}
+
+async function bannerDialog(b, draw) {
+    const products = await retailProducts();
+    const dlg = dialog(b.id ? 'Sửa banner' : 'Thêm banner');
+    const done = (res, text) => { dlg.close(); draw(res.items); toast(text); };
+    const target = h('div');
+    const showTarget = (type, value = '') => {
+        const options = { product: products.map((p) => [p.id, p.name]), line: settings.product_lines.map((l) => [l, l]) }[type];
+        if (!options) { target.replaceChildren(); return; }
+        if (value && !options.some(([v]) => v === value)) options.unshift([value, `${value} (đã thôi bán lẻ)`]);
+        target.replaceChildren(field(type === 'product' ? 'Sản phẩm' : 'Loại hàng', 'link_value', value, { required: true, options: [['', 'Chọn trong danh sách'], ...options],
+            hint: type === 'product' && !products.length && 'Chưa có sản phẩm nào bán lẻ. Đặt giá ở tab Sản phẩm trước' }));
+    };
+    showTarget(b.link_type, b.link_value);
+    const box = form(clean([b.id && bannerImage(b),
+        field('Link ảnh', 'image', b.image, { required: true, maxLength: 500, hint: 'Ảnh ngang 1080 x 480. File trên Drive phải chia sẻ cho Bất kỳ ai có đường liên kết.' }),
+        field('Nội dung banner bằng chữ', 'alt', b.alt, { required: true, maxLength: 150, hint: 'Đọc cho người khiếm thị và hiện khi ảnh hỏng, ví dụ Trà sen mới về' }),
+        h('div', { className: 'grid' }, field('Khách bấm vào thì mở', 'link_type', b.link_type, { options: Object.entries(BANNER_LINKS), onchange: (e) => showTarget(e.target.value) }), target,
+            field('Thứ tự', 'position', b.position, { type: 'number', required: true, min: 1, hint: 'Số nhỏ đứng trước' })),
+        checkbox('Hiện trên Mini App', 'active', b.active)]), 'Lưu banner', async (data) => {
+        const res = await api(b.id ? 'PUT' : 'POST', `/store/banners${b.id ? `/${b.id}` : ''}`, data);
+        delete box.dataset.dirty;
+        done(res, 'Đã lưu banner');
+    }, b.id ? [button('Xóa', async () => {
+        if (await ask('Xóa banner này?', 'Trang chủ Mini App thôi hiện banner này. Muốn ẩn tạm thì bỏ tích Hiện trên Mini App.', 'Xóa', true)) done(await api('DELETE', `/store/banners/${b.id}`), 'Đã xóa banner');
     }, 'danger')] : []);
     dlg.body.append(box);
 }
