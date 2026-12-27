@@ -21,9 +21,26 @@ class StoreController
     /** Số đơn chờ xác nhận mỗi người mua, để không ai đặt ảo làm hết tồn kho. */
     private const MAX_WAITING = 5;
 
+    /** Số banner chạy ở trang chủ. */
+    public const MAX_BANNERS = 10;
+
+    private const BANNER_WIDTH = 1200;
+
     public function show(): JsonResponse
     {
         return response()->json(array_intersect_key(Store::open(), array_flip(['name', 'phone', 'shipping_fee'])));
+    }
+
+    /** Banner đang bật. Trỏ tới sản phẩm đã thôi bán lẻ thì vẫn hiện ảnh nhưng không mở gì. */
+    public function banners(): JsonResponse
+    {
+        Store::open();
+        $banners = DB::table('store_banners')->where('active', true)->orderBy('position')->orderBy('id')->limit(self::MAX_BANNERS)->get();
+        $selling = Product::query()->retail()->whereIn('products.id', $banners->where('link_type', 'product')->pluck('link_value'))->pluck('products.id')->all();
+
+        return response()->json(['items' => $banners->map(fn ($b) => ['id' => $b->id, 'image' => MediaLink::imageUrl($b->image, self::BANNER_WIDTH), 'alt' => $b->alt,
+            'link' => $b->link_type === 'product' && ! in_array($b->link_value, $selling, true) ? ['type' => 'none', 'value' => '']
+                : ['type' => $b->link_type, 'value' => $b->link_value]])]);
     }
 
     public function products(): JsonResponse
@@ -52,9 +69,13 @@ class StoreController
 
     public function orders(Request $request): JsonResponse
     {
-        $page = StoreOrder::query()->where('buyer', Store::buyer($request->bearerToken()))->orderByDesc('id')->paginate(self::PER_PAGE);
+        $orders = StoreOrder::query()->where('buyer', Store::buyer($request->bearerToken()));
+        $status = $request->query('status');
+        $status = array_intersect(explode(',', is_string($status) ? $status : ''), array_keys(StoreOrder::STATUSES));     // bỏ giá trị lạ
+        $page = $orders->clone()->when($status, fn ($query) => $query->whereIn('status', $status))->orderByDesc('id')->paginate(self::PER_PAGE);
 
-        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'items' => collect($page->items())->map($this->order(...))->all()]);
+        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'items' => collect($page->items())->map($this->order(...))->all(),
+            'counts' => StoreOrder::counts($orders)]);
     }
 
     public function showOrder(Request $request, string $code): JsonResponse
@@ -152,7 +173,7 @@ class StoreController
 
     private function onSale(): Builder
     {
-        return Product::query()->ready()->join('store_products', 'store_products.product_id', '=', 'products.id')
+        return Product::query()->retail()
             ->select('products.*', 'store_products.price as store_price', 'store_products.stock as store_stock')
             ->withCurrentContents()->with(['media' => fn ($m) => $m->where('vip', false)->whereIn('kind', ['cover', 'image'])]);
     }

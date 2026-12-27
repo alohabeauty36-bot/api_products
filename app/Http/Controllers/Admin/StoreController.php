@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\ApiException;
+use App\Http\Controllers\StoreController as PublicStore;
 use App\Models\Product;
 use App\Models\StoreOrder;
+use App\Services\MediaLink;
 use App\Services\Payment;
 use App\Services\Store;
 use Illuminate\Http\JsonResponse;
@@ -12,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** Bán lẻ: nhân viên xác nhận đơn và tiền, giá và tồn kho bán lẻ, cài đặt cửa hàng. */
 class StoreController
@@ -26,10 +29,10 @@ class StoreController
         $page = $orders->clone()->when(isset(StoreOrder::STATUSES[$status]), fn ($query) => $query->where('status', $status))
             ->when($q !== '', fn ($query) => $query->whereKey(StoreOrder::idFrom(ctype_digit($q) ? "DH$q" : $q)))
             ->orderByDesc('id')->paginate(self::PER_PAGE);
-        $counts = $orders->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
+        $counts = StoreOrder::counts($orders);
 
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(),
-            'counts' => ['total' => (int) $counts->sum()] + collect(StoreOrder::STATUSES)->map(fn ($_, $s) => (int) ($counts[$s] ?? 0))->all(),
+            'counts' => ['total' => array_sum($counts)] + $counts,
             'items' => collect($page->items())->map($this->row(...))->all()]);
     }
 
@@ -69,6 +72,63 @@ class StoreController
         DB::table('store_rewards')->where('id', $reward)->delete();
 
         return $this->rewards();
+    }
+
+    /** preview: ảnh như khách thấy, để trang quản trị vẽ thử. */
+    public function banners(): JsonResponse
+    {
+        return response()->json(['items' => DB::table('store_banners')->orderBy('position')->orderBy('id')->get()
+            ->map(fn ($b) => ['active' => (bool) $b->active, 'preview' => MediaLink::imageUrl($b->image)] + (array) $b)]);
+    }
+
+    /** Thêm hoặc sửa banner trang chủ Mini App. */
+    public function saveBanner(Request $request, ?int $banner = null): JsonResponse
+    {
+        $data = $request->validate(['image' => 'required|string|max:500', 'alt' => 'required|string|max:150',
+            'link_type' => ['required', Rule::in(['product', 'line', 'points', 'none'])], 'link_value' => 'nullable|string|max:100',
+            'position' => 'required|integer|min:1|max:1000000', 'active' => 'required|boolean'],
+            ['alt.required' => 'Điền nội dung banner bằng chữ.', 'link_type' => 'Chọn nơi mở khi khách bấm banner.',
+                'position.required' => 'Thứ tự là số từ 1.', 'position.integer' => 'Thứ tự là số từ 1.', 'position.min' => 'Thứ tự là số từ 1.'],
+            ['image' => 'link ảnh', 'alt' => 'nội dung banner', 'link_value' => 'nơi mở', 'position' => 'thứ tự']);
+        $banners = DB::table('store_banners');
+        if ($banner && ! $banners->clone()->where('id', $banner)->exists()) {
+            throw ApiException::notFound('Banner này đã bị xóa. Tải lại trang để xem danh sách mới.');
+        }
+        try {
+            $data['image'] = MediaLink::parse($data['image'])->url;
+        } catch (ApiException $e) {
+            throw ValidationException::withMessages(['image' => $e->getMessage()]);
+        }
+        $data['link_value'] = $this->bannerTarget($data['link_type'], (string) ($data['link_value'] ?? ''), (bool) $data['active']);
+        if ($data['active'] && $banners->clone()->where('active', true)->where('id', '<>', $banner ?? 0)->count() >= PublicStore::MAX_BANNERS) {
+            throw ValidationException::withMessages(['active' => 'Đang bật đủ '.PublicStore::MAX_BANNERS.' banner. Tắt bớt một banner rồi bật lại.']);
+        }
+        $banner ? $banners->where('id', $banner)->update($data) : $banners->insert($data);
+
+        return $this->banners();
+    }
+
+    public function deleteBanner(int $banner): JsonResponse
+    {
+        DB::table('store_banners')->where('id', $banner)->delete();
+
+        return $this->banners();
+    }
+
+    /** Banner đang tắt thì không xét sản phẩm còn bán hay không, để tắt được banner có sản phẩm đã thôi bán lẻ. */
+    private function bannerTarget(string $type, string $value, bool $active): string
+    {
+        if ($type === 'product') {
+            $id = Product::query()->retail()->where('products.id', $value)->value('products.id');
+
+            return $id ?? ($active || $value === '' ? throw ValidationException::withMessages(['link_value' => 'Sản phẩm này chưa bán lẻ. Đặt giá ở tab Sản phẩm trước, hoặc chọn sản phẩm khác.']) : $value);
+        }
+        if ($type === 'line') {
+            return in_array($value, config('shoppe.product_lines'), true) ? $value
+                : throw ValidationException::withMessages(['link_value' => 'Chọn một loại hàng trong danh sách.']);
+        }
+
+        return '';
     }
 
     /** Nhân viên đổi trạng thái đơn hoặc xác nhận tiền. Hủy đơn thì trả hàng và quà về kho. */

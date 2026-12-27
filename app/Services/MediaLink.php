@@ -40,9 +40,9 @@ final class MediaLink
     }
 
     /** Link đặt thẳng vào <img> được: trang xem của Drive đổi thành ảnh thu nhỏ, link khác giữ nguyên. */
-    public static function imageUrl(string $url): string
+    public static function imageUrl(string $url, int $width = 800): string
     {
-        return preg_match('~^https://drive\.google\.com/file/d/([A-Za-z0-9_-]+)/~', $url, $m) ? "https://drive.google.com/thumbnail?id=$m[1]&sz=w800" : $url;
+        return preg_match('~^https://drive\.google\.com/file/d/([A-Za-z0-9_-]+)/~', $url, $m) ? "https://drive.google.com/thumbnail?id=$m[1]&sz=w$width" : $url;
     }
 
     /** Nhận cả link thư mục lẫn mã thư mục. Trống = bỏ. */

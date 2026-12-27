@@ -47,6 +47,12 @@ class Product extends Model
             fn (Builder $c) => $c->whereColumn('product_contents.batch_id', 'products.batch_id'));
     }
 
+    /** Sản phẩm người mua thấy trên Zalo Mini App: gửi được và đã có giá bán lẻ. */
+    public function scopeRetail(Builder $q): void
+    {
+        $q->ready()->join('store_products', 'store_products.product_id', '=', 'products.id');
+    }
+
     /**
      * Phiên bản kho app khách thấy: đổi khi thêm, ẩn, sửa sản phẩm, đổi đợt, thay tên hay ảnh.
      * App so với lần đồng bộ trước để báo "Kho có sản phẩm mới" (docs/API.md mục 2, library).
