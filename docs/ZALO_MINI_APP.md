@@ -23,7 +23,7 @@ Quy tắc:
 1. Khách mở app, xem sản phẩm ngay, không phải đăng nhập.
 2. Khách thêm vào giỏ. Giỏ chỉ nằm trên máy khách.
 3. Khách bấm Đặt hàng, điền tên, số điện thoại, địa chỉ và chọn cách thanh toán.
-4. `createOrder` gửi đơn. Lần đầu, `api.ts` tự lấy mã truy cập Zalo và đăng nhập, khách không thấy gì.
+4. `createOrder` gửi đơn. Khách chưa đăng nhập thì `api.ts` tự lấy mã truy cập Zalo và đăng nhập, khách không thấy gì.
 5. Máy chủ tính tiền, trừ tồn kho, trả đơn có `checkout`.
 6. `pay(order.checkout)` mở màn hình xác nhận của Zalo, đúng cách khách đã chọn.
 7. Khách xong thì có sự kiện `PaymentDone`. Mini App mở chi tiết đơn và gọi `getOrder`.
@@ -31,6 +31,13 @@ Quy tắc:
 9. Nhân viên gọi xác nhận, thấy tiền về thì bấm Đã nhận tiền. Khách mở lại đơn sẽ thấy trạng thái mới.
 
 Không có xác nhận tiền tự động. Đừng ghi "Thanh toán thành công" sau bước 7, hãy ghi "Đã đặt hàng, cửa hàng sẽ gọi xác nhận".
+
+### Quan tâm Zalo OA và đăng nhập
+
+- Mở app, xem hàng, thêm vào giỏ: không gọi API cần đăng nhập.
+- Tab Đơn hàng, tab Điểm và phần đổi điểm ở màn hình đặt hàng hiện nút **Quan tâm Zalo OA**. Khách bấm thì gọi `followOA`, rồi `getUserInfo({ autoRequestPermission: true })` để lấy tên điền sẵn, sau đó mới gọi `getPoints`, `getOrders`. Khách không cho đọc tên vẫn đăng nhập.
+- Khách từ chối quan tâm (mã lỗi `-201`) vẫn đặt hàng được, và xem được đơn sau khi đặt.
+- Cần quyền Yêu cầu theo dõi Official Account và OA đã liên kết với ứng dụng Zalo.
 
 ### Thẻ khách hàng và điểm
 
@@ -259,7 +266,7 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Điểm.
 
 - App có thanh toán **phải dùng Checkout SDK**, kể cả trả khi nhận hàng và chuyển khoản. Luôn mở `pay` trước, thông tin chuyển khoản trong chi tiết đơn chỉ để khách xem lại. Chuyển khoản trong Checkout SDK đang là bản Beta, nếu Zalo chưa cho dùng thì ẩn lựa chọn này, không bỏ qua `pay`.
 - Cho xem sản phẩm mà không bắt đăng nhập. Không làm form tên và mật khẩu.
-- Khách tự gõ số điện thoại. Ghi rõ ngay dưới ô: "Dùng để giao hàng và liên hệ về đơn". Không xin quyền lấy số điện thoại, tên, ảnh.
+- Khách tự gõ số điện thoại. Ghi rõ ngay dưới ô: "Dùng để giao hàng và liên hệ về đơn". Không xin quyền lấy số điện thoại. Chỉ xin tên sau khi khách bấm Quan tâm Zalo OA.
 - Không dẫn ra trang ngoài. Phải có trang chính sách ghi đúng tên đơn vị bán, nội dung do chủ cửa hàng cung cấp.
 - Thực phẩm có thể phải nộp giấy tờ khi duyệt. Theo bài tổng hợp của bên thứ ba, ngành như thực phẩm chức năng bị xét kỹ hơn, nên hỏi Zalo trước. Không viết công dụng chữa bệnh.
 - Vùng bấm tối thiểu 44 x 44 pt, tối đa 4 tab dưới, việc lâu hơn 300 ms phải có dấu hiệu đang tải.
@@ -268,6 +275,7 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Điểm.
 ## 7. Kiểm tra trước khi coi là xong
 
 - [ ] Mở app lần đầu xem được sản phẩm, không bị hỏi quyền hay đăng nhập
+- [ ] Bấm Quan tâm Zalo OA: đồng ý thì thấy điểm, từ chối thì vẫn đặt hàng được
 - [ ] Bấm Đặt hàng hai lần, hoặc mất mạng rồi thử lại: chỉ có một đơn
 - [ ] Đổi giá ở trang quản trị khi hàng đang trong giỏ: đơn dùng giá mới, khách thấy tổng mới trước khi trả tiền
 - [ ] Hết hàng khi đang đặt: báo đúng sản phẩm, giỏ còn nguyên
