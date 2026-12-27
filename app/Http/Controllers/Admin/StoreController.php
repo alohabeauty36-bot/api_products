@@ -170,7 +170,15 @@ class StoreController
             unset($config[$key]);
         }
 
-        return response()->json($config + ['banks' => Payment::BANKS, 'notify_url' => url('v1/store/zalo/notify')]);
+        unset($config['test_login']);
+
+        return response()->json($config + ['dev_machine' => Store::onDevMachine(), 'banks' => Payment::BANKS, 'notify_url' => url('v1/store/zalo/notify')]);
+    }
+
+    /** Access token thử để đăng nhập Mini App khi chạy trên máy, chưa cần Zalo. */
+    public function testToken(): JsonResponse
+    {
+        return response()->json(['access_token' => Store::createTestToken()]);
     }
 
     public function update(Request $request): JsonResponse

@@ -107,6 +107,36 @@ class StoreTest extends TestCase
         $this->assertApiError($this->getJson('/v1/admin/store/products'), 401, 'TOKEN_INVALID');
     }
 
+    public function test_access_token_thu_chi_dung_duoc_tren_may(): void
+    {
+        $s = $this->shop();
+        $this->assertTrue($s['dev_machine']);
+        $this->assertArrayNotHasKey('test_login', $s);
+        $this->onSale();
+        $make = fn () => $this->postJson('/v1/admin/store/test-token', [], $this->adminHeaders())->assertOk()->json('access_token');
+        $old = $make();
+        $token = $make();
+        $this->buyer();     // Zalo giả: token lạ thì vẫn hỏi Zalo như thường
+        $login = fn (string $t, array $server = []) => $this->withServerVariables($server)->postJson('/v1/store/login', ['access_token' => $t]);
+        $me = ['Authorization' => 'Bearer '.$login($token)->assertOk()->json('token')];
+        Http::assertNotSent(fn (Request $r) => $r->hasHeader('access_token', $token));
+        $this->getJson('/v1/store/points', $me)->assertOk()->assertJsonPath('points', 0);
+        $this->order($me)->assertOk();
+        $this->assertCount(1, $this->getJson('/v1/store/orders', $me)->json('items'));
+        $this->assertStringNotContainsString($token, (string) DB::table('settings')->where('name', 'store_json')->value('value'));
+        // Lưu cài đặt cửa hàng không làm mất token thử; token cũ hết dùng được
+        $this->shop();
+        $login($token)->assertOk();
+        $this->assertApiError($login($old), 401, 'ZALO_LOGIN_FAILED');
+        // Gọi từ nơi khác, bằng tên miền thật hoặc qua proxy thì không nhận
+        foreach ([['REMOTE_ADDR' => '203.0.113.5'], ['HTTP_X_FORWARDED_FOR' => '127.0.0.1']] as $server) {
+            $this->assertApiError($login($token, $server), 401, 'ZALO_LOGIN_FAILED');
+        }
+        $this->withServerVariables([]);
+        $this->assertApiError($this->postJson('https://api.tenmien.vn/v1/store/login', ['access_token' => $token]), 401, 'ZALO_LOGIN_FAILED');
+        $this->assertApiError($this->postJson('https://api.tenmien.vn/v1/admin/store/test-token', [], $this->adminHeaders()), 422, 'INVALID_INPUT');
+    }
+
     public function test_dat_hang_may_chu_tinh_tien_va_gui_lai_khong_thanh_hai_don(): void
     {
         $this->shop();

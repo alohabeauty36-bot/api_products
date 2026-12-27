@@ -6,6 +6,7 @@ use App\Exceptions\ApiException;
 use App\Models\Setting;
 use App\Models\StoreOrder;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -16,7 +17,8 @@ use Throwable;
 class Store
 {
     public const DEFAULTS = ['enabled' => false, 'name' => '', 'phone' => '', 'shipping_fee' => 0, 'point_spend' => 0, 'bank_bin' => '', 'account_no' => '',
-        'account_name' => '', 'app_id' => '', 'app_secret' => '', 'private_key' => '', 'sandbox' => false];
+        'account_name' => '', 'app_id' => '', 'app_secret' => '', 'private_key' => '', 'sandbox' => false,
+        'test_login' => null];
 
     /** Lưu mã hóa, không gửi ra trang quản trị. */
     public const SECRETS = ['app_secret', 'private_key'];
@@ -55,12 +57,38 @@ class Store
         return $config;
     }
 
+    /**
+     * Máy của người phát triển: gọi thẳng từ chính máy này bằng tên máy cục bộ, không qua proxy.
+     * Trên hosting luôn sai, nên access token thử không tạo và không dùng được ở đó.
+     */
+    public static function onDevMachine(): bool
+    {
+        $request = request();
+        $host = strtolower(preg_replace('/:\d+$/', '', (string) $request->server('HTTP_HOST')));
+
+        return in_array($request->server('REMOTE_ADDR'), ['127.0.0.1', '::1'], true) && ! $request->headers->has('X-Forwarded-For')
+            && (in_array($host, ['localhost', '127.0.0.1', '[::1]'], true) || str_ends_with($host, '.test'));
+    }
+
+    /** Access token thử thay cho Zalo khi chạy trên máy. Mỗi token là một khách mới; chỉ lưu mã băm nên chỉ xem được lúc tạo. */
+    public static function createTestToken(): string
+    {
+        if (! self::onDevMachine()) {
+            throw ApiException::invalid('Access token thử chỉ tạo được khi mở trang quản trị ngay trên máy chạy máy chủ, ví dụ http://127.0.0.1:8000/quan-tri.');
+        }
+        $token = Str::random(200);
+        // Mã khách dạng số dài như Zalo trả về. Bắt đầu bằng 0 để không trùng khách thật
+        self::save(['test_login' => ['hash' => hash('sha256', $token), 'id' => '0'.random_int(10 ** 17, 10 ** 18 - 1)]]);
+
+        return $token;
+    }
+
     /** Hỏi Zalo mã truy cập này của ai, trả phiên cho Mini App. */
     public static function login(string $accessToken): string
     {
-        $secret = self::config()['app_secret'];
+        ['app_secret' => $secret, 'test_login' => $test] = self::config();
         try {
-            $id = Http::timeout(15)->withHeaders(['access_token' => $accessToken, 'appsecret_proof' => hash_hmac('sha256', $accessToken, $secret)])
+            $id = $test && hash_equals($test['hash'], hash('sha256', $accessToken)) && self::onDevMachine() ? $test['id'] : Http::timeout(15)->withHeaders(['access_token' => $accessToken, 'appsecret_proof' => hash_hmac('sha256', $accessToken, $secret)])
                 ->get('https://graph.zalo.me/v2.0/me', ['fields' => 'id'])->json('id');
         } catch (Throwable $e) {
             report($e);

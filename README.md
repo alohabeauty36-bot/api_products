@@ -137,6 +137,8 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 3. Đơn mới nằm ở **Bán lẻ → Đơn hàng → Chờ xác nhận**. Nhân viên gọi khách, bấm **Xác nhận đơn**, **Đã gửi hàng**, **Đã giao xong**.
 4. Tiền không tự xác nhận. Chuyển khoản: thấy khoản tiền có nội dung `DH...` trong app ngân hàng rồi bấm **Đã nhận tiền**. Trả khi nhận hàng: bấm khi đã thu được tiền.
 
+**Thử trên máy khi chưa có Zalo.** Mở trang quản trị bằng địa chỉ trên máy (`http://127.0.0.1:8000/quan-tri`, `localhost` hoặc tên miền `.test`), vào **Bán lẻ → Cài đặt cửa hàng → Đăng nhập thử trên máy**, bấm **Tạo access token thử** rồi dán vào `chay-local.bat` của Mini App. Token đi qua cùng API đăng nhập như token thật; chỉ bước hỏi Zalo được bỏ. Mỗi token là một khách mới. Trên hosting không có nút này và token thử bị từ chối.
+
 Hủy đơn thì hàng tự trả về tồn kho. Hoàn tiền phải tự chuyển, trang quản trị chỉ ghi lại. Zalo không nhận được kết quả thì trang này báo để cập nhật tay ở trang quản lý Mini App.
 
 **Tích điểm.** Bật ở **Cài đặt cửa hàng → Số tiền được 1 điểm**; đổi mức chỉ áp dụng cho đơn mới. Khách được cộng điểm khi đơn đã giao và đã thu tiền, tính trên tiền hàng, không tính phí giao. Quà và voucher khách đổi được đặt ở tab **Quà đổi điểm**, mỗi đơn đổi một món. Đơn có quà thì trong đơn ghi tên quà để đóng gói kèm. Hủy đơn hoặc hoàn tiền thì điểm tự tính lại; quà chỉ tự trả về kho khi hủy đơn.
