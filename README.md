@@ -133,7 +133,7 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 1. **Bán lẻ → Sản phẩm**: bấm vào sản phẩm, điền giá và tồn kho. Để trống giá là không bán lẻ. Sản phẩm phải có tên, mô tả và đang tích **Gửi sản phẩm này cho khách**; thiếu thì danh sách ghi **Khách chưa thấy** kèm lý do. Tab **Bán lẻ** trong cửa sổ sản phẩm của Kho hàng sửa cùng một giá.
    Sản phẩm dùng chung với kho của App Shoppe: thêm ở đây thì khách dùng App Shoppe cũng nhận được.
-2. **Bán lẻ → Cài đặt cửa hàng**: điền tên, số điện thoại, phí giao hàng, tài khoản nhận tiền, rồi làm theo mục **Nối Zalo**. Tích **Mở cửa hàng** khi đã đủ.
+2. **Bán lẻ → Cài đặt cửa hàng**: điền tên, số điện thoại, phí giao hàng, tài khoản nhận tiền, rồi làm theo mục **Nối Zalo**. Tích **Mở cửa hàng** khi đã đủ. **Link logo** không bắt buộc: dán link ảnh trên Drive đã chia sẻ cho Bất kỳ ai có đường liên kết, logo hiện cạnh tên cửa hàng ở đầu trang chủ Mini App.
 3. Đơn mới nằm ở **Bán lẻ → Đơn hàng → Chờ xác nhận**. Nhân viên gọi khách, bấm **Xác nhận đơn**, **Đã gửi hàng**, **Đã giao xong**.
 4. Tiền không tự xác nhận. Chuyển khoản: thấy khoản tiền có nội dung `DH...` trong app ngân hàng rồi bấm **Đã nhận tiền**. Trả khi nhận hàng: bấm khi đã thu được tiền.
 5. **Bán lẻ → Banner**: ảnh chạy ở trang chủ Mini App, bật tối đa 10. Dùng ảnh ngang 1080 x 480; ảnh trên Google Drive phải chia sẻ cho **Bất kỳ ai có đường liên kết**. Bấm vào banner mở được một sản phẩm, một loại hàng hoặc màn hình Điểm.

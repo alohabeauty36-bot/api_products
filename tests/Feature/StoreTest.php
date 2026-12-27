@@ -65,7 +65,21 @@ class StoreTest extends TestCase
         $this->getJson('/v1/admin/settings', $this->adminHeaders())->assertOk()->assertJsonMissingPath('store_json');
         $this->shop(['app_secret' => null, 'private_key' => null]);
         $this->assertSame('khoa-rieng', Store::config()['private_key'], 'Bỏ trống ô khóa là giữ khóa cũ');
-        $this->getJson('/v1/store')->assertExactJson(['name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000]);
+        $this->getJson('/v1/store')->assertExactJson(['logo' => '', 'name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000]);
+    }
+
+    public function test_doi_logo_cua_hang(): void
+    {
+        $this->shop(['logo' => 'https://drive.google.com/open?id=1LogoMocTam']);
+        $thumb = 'https://drive.google.com/thumbnail?id=1LogoMocTam&sz=w400';
+        $this->getJson('/v1/store')->assertOk()->assertJsonPath('logo', $thumb);
+        $this->assertSame($thumb, $this->shop()['logo_preview'], 'Lưu mà không gửi logo thì giữ logo cũ');
+        $bad = $this->putJson('/v1/admin/store/settings', ['enabled' => true, 'sandbox' => false, 'logo' => 'http://a.vn/logo.png'], $this->adminHeaders());
+        $this->assertApiError($bad, 422, 'INVALID_INPUT');
+        $this->assertStringContainsString('https://', $bad->json('error.fields.logo.0'));
+        $this->getJson('/v1/store')->assertJsonPath('logo', $thumb);
+        $this->shop(['logo' => null]);
+        $this->getJson('/v1/store')->assertOk()->assertJsonPath('logo', '');
     }
 
     public function test_xem_san_pham_khong_can_dang_nhap(): void

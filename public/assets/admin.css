@@ -168,6 +168,8 @@ textarea.short { min-height: 76px; }
 .qr { width: 200px; height: 200px; border-radius: 8px; border: 1px solid var(--line); }
 .banner-image { width: 225px; max-width: 100%; aspect-ratio: 9 / 4; margin-bottom: 4px; overflow: hidden; border-radius: 8px; background: var(--sunken); }
 .banner-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.logo-image { display: flex; align-items: center; justify-content: center; width: 96px; height: 80px; border-radius: 8px; background: #0b5d45; }
+.logo-image img { width: 52px; height: 52px; padding: 7px; border-radius: 50%; background: #fff; object-fit: contain; }
 .secret { font-size: 15px; overflow-wrap: anywhere; }
 .otp { display: block; font-size: 18px; max-width: 260px; }
 .codes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }

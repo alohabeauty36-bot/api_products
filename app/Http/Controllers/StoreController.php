@@ -26,9 +26,13 @@ class StoreController
 
     private const BANNER_WIDTH = 1200;
 
+    public const LOGO_WIDTH = 400;
+
     public function show(): JsonResponse
     {
-        return response()->json(array_intersect_key(Store::open(), array_flip(['name', 'phone', 'shipping_fee'])));
+        $config = Store::open();
+
+        return response()->json(['logo' => MediaLink::imageUrl($config['logo'], self::LOGO_WIDTH)] + array_intersect_key($config, array_flip(['name', 'phone', 'shipping_fee'])));
     }
 
     /** Banner đang bật. Trỏ tới sản phẩm đã thôi bán lẻ thì vẫn hiện ảnh nhưng không mở gì. */
