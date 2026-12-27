@@ -25,7 +25,7 @@ async function showStore(main, tab) {
             button('Thêm sản phẩm', () => productDialog(null, goods.load), 'primary')), goods.nodes);
     const people = h('div', {}, buyers.nodes);
     const gifts = rewardList(rewards.items, conf.point_spend);
-    const setup = storeSettingsForm(conf, () => open('store', 'cai-dat'));
+    const setup = h('div', {}, storeSettingsForm(conf, () => open('store', 'cai-dat')), clean([conf.dev_machine && testTokenBox()]));
     const view = tabs([{ key: 'don-hang', label: 'Đơn hàng', panel: list }, { key: 'san-pham', label: 'Sản phẩm', panel: items }, { key: 'khach-hang', label: 'Khách hàng', panel: people },
         { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => setTab('store', key));
     main.replaceChildren(pageHead('Bán lẻ', 'Sản phẩm và đơn hàng trên Zalo Mini App. Danh sách đơn tự cập nhật 30 giây một lần.'), view.bar, list, items, people, gifts, setup);
@@ -139,6 +139,23 @@ function storeSettingsForm(c, reload) {
         await reload();
     });
     return box;
+}
+
+/** Chỉ hiện khi trang quản trị mở ngay trên máy chạy máy chủ. */
+function testTokenBox() {
+    const out = h('div');
+    return h('div', {}, h('h3', {}, 'Đăng nhập thử trên máy'),
+        h('p', { className: 'muted' }, 'Tạo access token thử để xem tab Đơn hàng, tab Điểm và đặt hàng khi chưa nối Zalo. Dán token vào cửa sổ chay-local.bat của Mini App. Token chỉ dùng được trên máy này, máy chủ trên hosting không nhận.'),
+        button('Tạo access token thử', async () => {
+            const { access_token: value } = await api('POST', '/store/test-token');
+            const box = field('Access token thử', '', value, { readOnly: true, hint: 'Chỉ hiện một lần. Mỗi token là một khách mới, token tạo trước đó hết dùng được.' });
+            const input = box.querySelector('input');
+            out.replaceChildren(box, button('Chép token', async () => {
+                input.select();
+                try { await navigator.clipboard.writeText(value); } catch { document.execCommand('copy'); }
+                toast('Đã chép access token thử');
+            }));
+        }), out);
 }
 
 /** Giá và tồn kho: tab Bán lẻ trong cửa sổ sản phẩm của Kho hàng, và cửa sổ ở tab Sản phẩm của trang Bán lẻ. */

@@ -94,6 +94,7 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::delete('store/rewards/{reward}', [AdminStoreController::class, 'deleteReward'])->whereNumber('reward');
         Route::get('store/settings', [AdminStoreController::class, 'settings']);
         Route::put('store/settings', [AdminStoreController::class, 'update']);
+        Route::post('store/test-token', [AdminStoreController::class, 'testToken']);
 
         Route::get('settings', [SettingController::class, 'show']);
         Route::put('settings', [SettingController::class, 'update']);
