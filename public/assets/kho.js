@@ -30,16 +30,23 @@ async function productDialog(id, reload, tab = '') {
             text('Giá (đồng)', 'price', { type: 'number', min: 0 }), text('Kho hàng', 'stock', { type: 'number', min: 0 }), text('SKU', 'sku'),
             id && field('Đợt đang dùng', 'batch_id', p.batch_id, { options: [['', 'Chưa chọn'], ...batches.map((b) => [b.id, b.name])] })),
         field('Thư mục Google Drive', 'drive_folder', p.drive_folder_id && `https://drive.google.com/drive/folders/${p.drive_folder_id}`, { placeholder: 'https://drive.google.com/drive/folders/...', hint: 'Bên trong có 3 thư mục con: anh-dai-dien, anh-san-pham, video' }),
-        checkbox('Gửi sản phẩm này cho khách', 'active', p.active));
+        checkbox('Gửi sản phẩm này cho khách', 'active', p.active),
+        !id && h('div', {}, h('h3', {}, 'Bán trên Zalo Mini App'), h('p', { className: 'muted' }, 'Không bán lẻ thì bỏ trống. Sửa lại được ở tab Bán lẻ. Khách thấy sản phẩm sau khi có tên và mô tả.'), retailFields(p, categories)));
     const detail = h('div', {}, grid(text('Thương hiệu', 'brand', { maxLength: 80 }), text('Xuất xứ', 'origin', { maxLength: 80, placeholder: 'Việt Nam' }), text('Hạn sử dụng', 'shelf_life', { placeholder: '12 tháng' }),
         text('Quy cách', 'pack_spec', { placeholder: '30 gói x 3 gam' }), text('Tổ chức sản xuất', 'maker_name', { maxLength: 80 }), text('Địa chỉ sản xuất', 'maker_address', { maxLength: 80 })),
     text('Thành phần', 'ingredients', { type: 'textarea' }),
     text('Ngành hàng trên Shopee', 'category', { placeholder: 'Thực phẩm và đồ uống > Đồ uống > Trà', hint: 'Bỏ trống thì app tự nhớ sau lần đăng đầu' }));
     const info = form([basic, detail], id ? 'Lưu thông tin' : 'Tạo sản phẩm', async (data) => {
         for (const k of ['price', 'stock']) data[k] = data[k] === null ? null : Number(data[k]);
+        const retail = id ? null : await takeRetail(data, true);
         const saved = await api(id ? 'PATCH' : 'POST', id ? `/products/${id}` : '/products', data);
+        let next = id ? view.current : 'noi-dung';
         toast(id ? 'Đã lưu thông tin' : 'Đã tạo sản phẩm');
-        await refresh(saved.id, id ? view.current : 'noi-dung');
+        if (retail?.price) {
+            // Sản phẩm đã tạo rồi: lỗi ở bước này thì mở tab Bán lẻ để điền lại, không bắt tạo lại
+            try { await api('PUT', `/products/${saved.id}/retail`, retail); } catch (err) { next = 'ban-le'; toast(`Đã tạo sản phẩm nhưng chưa lưu được giá bán lẻ. ${err.message}`, true); }
+        }
+        await refresh(saved.id, next);
     }, id ? [button('Xóa sản phẩm', async () => {
         if (!(await ask('Xóa sản phẩm này?', 'Mất cả tên, mô tả và danh sách ảnh, không lấy lại được. Muốn tạm ngừng thì bỏ tích Gửi sản phẩm này cho khách.', 'Xóa sản phẩm', true))) return;
         await api('DELETE', `/products/${id}`);

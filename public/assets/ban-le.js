@@ -259,14 +259,46 @@ function testTokenBox() {
         }), out);
 }
 
-/** Giá, tồn kho, danh mục: tab Bán lẻ trong cửa sổ sản phẩm của Kho hàng, và cửa sổ ở tab Sản phẩm của trang Bán lẻ. */
+/**
+ * Ba ô bán lẻ: giá, tồn kho, danh mục. Dùng ở tab Bán lẻ, cửa sổ ở trang Bán lẻ và form thêm sản phẩm.
+ * Tên ô có chữ retail_ để không lẫn với giá, kho gợi ý đăng Shopee trong cùng form.
+ */
+function retailFields(p, categories) {
+    const name = field('Tên danh mục mới', 'retail_category_name', '', { required: true, maxLength: 40, placeholder: 'Bánh kẹo', hint: 'Đứng cuối menu, đổi thứ tự ở Bán lẻ, tab Danh mục' });
+    const input = name.querySelector('input');
+    const pick = (value) => { name.hidden = input.disabled = value !== 'new'; if (value === 'new') input.focus(); };
+    // Chưa bán lẻ thì chọn sẵn danh mục trùng tên dòng sản phẩm
+    const current = (p.retail ? p.retail.category_id : categories.find((c) => c.name === p.product_line)?.id) ?? '';
+    pick(current);
+    return h('div', { className: 'grid' }, field('Giá bán lẻ (đồng)', 'retail_price', p.retail?.price, { type: 'number', min: 1000, hint: 'Bỏ trống là không bán lẻ' }),
+        field('Tồn kho', 'retail_stock', p.retail?.stock, { type: 'number', min: 0, hint: 'Tự trừ khi có đơn, tự cộng khi hủy đơn' }),
+        field('Danh mục trên Mini App', 'retail_category', current, { options: [['', 'Chưa xếp'], ...categories.map((c) => [c.id, c.name]), ['new', '+ Thêm danh mục mới']],
+            onchange: (e) => pick(e.target.value), hint: 'Chưa xếp thì Mini App để ở mục Khác' }), name);
+}
+
+/** Lấy ba ô bán lẻ ra khỏi data của form, tạo danh mục mới nếu cần. Trả dữ liệu cho API retail. */
+async function takeRetail(data, creating = false) {
+    const { retail_price: price, retail_stock: stock, retail_category: category, retail_category_name: name } = data;
+    for (const key of Object.keys(data)) if (key.startsWith('retail_')) delete data[key];
+    const stop = (text, input) => { throw Object.assign(new Error(text), { input: document.querySelector(`dialog[open] [name=${input}]`) }); };
+    if (price && !stock) stop('Điền tồn kho để bán lẻ sản phẩm này. Hết hàng thì điền 0.', 'retail_stock');
+    if (!price && (category === 'new' || (creating && category))) stop('Điền giá bán lẻ thì sản phẩm mới vào được danh mục trên Mini App.', 'retail_price');
+    let id = category && Number(category);
+    if (category === 'new') {
+        const wanted = name.trim().toLowerCase();
+        const find = (items) => items.find((c) => c.name.toLowerCase() === wanted)?.id;
+        const { items } = await api('GET', '/store/categories');
+        id = find(items);       // có sẵn tên này, kể cả vừa tạo ở lần bấm lưu bị lỗi trước đó, thì dùng luôn
+        id ??= find((await api('POST', '/store/categories', { name, position: items.reduce((top, c) => Math.max(top, c.position), 0) + 1 })).items);
+    }
+    return { price: price && Number(price), stock: stock && Number(stock), category_id: id };
+}
+
+/** Tab Bán lẻ trong cửa sổ sản phẩm của Kho hàng, và cửa sổ ở tab Sản phẩm của trang Bán lẻ. */
 const retailForm = (p, categories, refresh, extra = []) => form([h('p', { className: 'muted' }, 'Giá và tồn kho trên Zalo Mini App, tách khỏi giá gợi ý đăng Shopee. Mini App dùng tên và mô tả của bộ 1 trong đợt đang dùng.'),
-    h('div', { className: 'grid' }, field('Giá bán lẻ (đồng)', 'price', p.retail?.price, { type: 'number', min: 1000, hint: 'Bỏ trống là không bán lẻ' }),
-        field('Tồn kho', 'stock', p.retail?.stock, { type: 'number', min: 0, hint: 'Tự trừ khi có đơn, tự cộng khi hủy đơn' }),
-        // Chưa bán lẻ thì chọn sẵn danh mục trùng tên dòng sản phẩm
-        field('Danh mục trên Mini App', 'category_id', (p.retail ? p.retail.category_id : categories.find((c) => c.name === p.product_line)?.id) ?? '',
-            { options: [['', 'Chưa xếp'], ...categories.map((c) => [c.id, c.name])], hint: categories.length ? 'Chưa xếp thì Mini App để ở mục Khác' : 'Chưa có danh mục nào. Thêm ở Bán lẻ, tab Danh mục' }))], 'Lưu giá bán lẻ', async (data) => {
-    await api('PUT', `/products/${p.id}/retail`, { price: data.price && Number(data.price), stock: data.stock && Number(data.stock), category_id: data.category_id && Number(data.category_id) });
-    toast(data.price ? 'Đã lưu giá bán lẻ' : 'Đã thôi bán lẻ sản phẩm này');
+    retailFields(p, categories)], 'Lưu giá bán lẻ', async (data) => {
+    const retail = await takeRetail(data);
+    await api('PUT', `/products/${p.id}/retail`, retail);
+    toast(retail.price ? 'Đã lưu giá bán lẻ' : 'Đã thôi bán lẻ sản phẩm này');
     await refresh();
 }, extra);
