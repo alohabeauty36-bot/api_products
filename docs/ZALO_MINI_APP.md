@@ -22,7 +22,7 @@ Quy tắc:
 
 1. Khách mở app, xem sản phẩm ngay, không phải đăng nhập.
 2. Khách thêm vào giỏ. Giỏ chỉ nằm trên máy khách.
-3. Khách bấm Đặt hàng, điền tên, số điện thoại, địa chỉ và chọn cách thanh toán.
+3. Khách bấm Đặt hàng, điền tên, số điện thoại, địa chỉ (chọn tỉnh thành, chọn xã phường, gõ số nhà) và chọn cách thanh toán.
 4. `createOrder` gửi đơn. Khách chưa đăng nhập thì `api.ts` tự lấy mã truy cập Zalo và đăng nhập, khách không thấy gì.
 5. Máy chủ tính tiền, trừ tồn kho, trả đơn có `checkout`.
 6. `pay(order.checkout)` mở màn hình xác nhận của Zalo, đúng cách khách đã chọn.
@@ -85,7 +85,7 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - `carrier`, `tracking_code` của đơn là đơn vị giao và mã vận đơn, `cancel_reason` là lý do hủy. Trống thì ẩn.
 - Đơn chuyển khoản quá lâu chưa có tiền có thể bị máy chủ tự hủy, tùy cửa hàng cài đặt.
 - `quantity` từ 1 đến 99, mỗi đơn tối đa 50 sản phẩm khác nhau.
-- `receiver.name` tối đa 100 ký tự, `address` 300, `note` 300. `phone` là số Việt Nam 10 chữ số, bắt đầu bằng 0.
+- `receiver.name` tối đa 100 ký tự, `address` 300, `note` 300. `address` là một dòng do app ghép từ ba ô địa chỉ, ví dụ `12 Yersin, Phường Thủ Dầu Một, Thành phố Hồ Chí Minh`. `phone` là số Việt Nam 10 chữ số, bắt đầu bằng 0.
 - `point_spend` là số tiền hàng được 1 điểm, tính sau khi trừ voucher, không tính phí giao, bỏ phần lẻ. Bằng 0 là cửa hàng không tích điểm: ẩn dòng nói về điểm được cộng.
 - Món đổi được khi `in_stock`, `points` của món không quá điểm đang có, và `discount` nhỏ hơn tiền hàng. Món chưa đổi được vẫn hiện, nhưng mờ và không bấm được.
 - `first_order` của `GET /store` là ưu đãi đơn đầu tiên, `null` là không có. Máy chủ tự trừ `discount` vào đơn đầu tiên của mỗi tài khoản Zalo khi tiền hàng đạt `min_goods` và đơn không đổi điểm; phí giao tính trên tiền hàng sau khi giảm. `first_order` của `GET /store/points` cho biết tài khoản này còn được ưu đãi không. Khách chưa quan tâm OA và chưa đặt đơn nào trên máy thì coi là còn.
@@ -295,13 +295,13 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Tài khoản.
 | Cửa hàng | Ô tìm kiếm, banner chạy, ưu đãi đơn đầu tiên, dải điểm, kệ Đang giảm giá, kệ Bán chạy, menu và kệ theo danh mục. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getPoints` khi đã quan tâm |
 | Chi tiết | Ảnh, tên, giá, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
 | Giỏ hàng | Đổi số lượng, xóa, tạm tính, phí giao hàng, còn thiếu bao nhiêu thì được miễn phí giao, nút Đặt hàng | `getProduct`, `getStore` |
-| Đặt hàng | Tên, số điện thoại, địa chỉ, khu vực giao hàng khi cửa hàng có chia, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
+| Đặt hàng | Tên, số điện thoại, tỉnh thành, xã phường, số nhà, khu vực giao hàng khi cửa hàng có chia, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
 | Đơn hàng | Lọc theo trạng thái, danh sách đơn: mã, ngày, ảnh, tổng tiền, trạng thái, nút Mua lại. Mục Đã giao là Lịch sử mua hàng | `getOrders` |
 | Chi tiết đơn | Tiến độ, vận đơn hoặc lý do hủy, thông tin chuyển khoản, sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, nút nhắn tin, gọi, mua lại | `getOrder`, `pay` |
 | Tài khoản | Tên, điểm, số đơn theo trạng thái, lối vào các màn hình dưới đây | `getPoints`, `getOrders` |
 | Điểm | Điểm đang có, cách tích điểm, danh sách quà và voucher. Đổi thì sang Giỏ hàng để đặt | `getPoints` |
 | Yêu thích | Các món đã bấm tim, lưu trên điện thoại | `getProduct` |
-| Thông tin nhận hàng | Tên, số điện thoại, địa chỉ điền sẵn khi đặt hàng, lưu trên điện thoại | Không |
+| Thông tin nhận hàng | Tên, số điện thoại, địa chỉ (ba ô như màn hình Đặt hàng) điền sẵn khi đặt hàng, lưu trên điện thoại | Không |
 | Nhắn tin | Chọn chuyện cần hỏi, mở khung chat Zalo OA với tin soạn sẵn. Khách tự bấm gửi | `openChat`, `getOrders` |
 | Chính sách | Đơn vị bán, giao hàng, đổi trả, bảo mật | `getStore` |
 
