@@ -383,7 +383,7 @@ class StoreController
 
         unset($config['test_login']);
 
-        return response()->json($config + ['logo_preview' => MediaLink::imageUrl($config['logo'], PublicStore::LOGO_WIDTH), 'dev_machine' => Store::onDevMachine(), 'banks' => Payment::BANKS, 'notify_url' => url('v1/store/zalo/notify'),
+        return response()->json($config + ['logo_preview' => MediaLink::imageUrl($config['logo'], PublicStore::LOGO_WIDTH), 'dev_machine' => Store::onDevMachine(), 'banks' => Payment::BANKS, 'provinces' => config('provinces'), 'notify_url' => url('v1/store/zalo/notify'),
             'webhook_url' => url('v1/pay/sepay'), 'webhook_key' => Payment::config()['webhook_key']]);
     }
 
@@ -398,7 +398,7 @@ class StoreController
         $names = ['name' => 'tên cửa hàng', 'logo' => 'link logo', 'phone' => 'số điện thoại', 'shipping_fee' => 'phí giao hàng', 'point_spend' => 'số tiền được 1 điểm', 'bank_bin' => 'ngân hàng', 'account_no' => 'số tài khoản',
             'account_name' => 'tên chủ tài khoản', 'app_id' => 'Mini App ID', 'app_secret' => 'App Secret', 'private_key' => 'Private Key',
             'free_ship_from' => 'mức miễn phí giao', 'first_discount' => 'số tiền giảm cho đơn đầu tiên', 'first_min' => 'đơn tối thiểu', 'hold_hours' => 'số giờ giữ hàng', 'low_stock' => 'mức sắp hết hàng', 'telegram_token' => 'Bot token', 'telegram_chat' => 'Chat ID',
-            'shipping_zones.*.name' => 'tên khu vực', 'shipping_zones.*.fee' => 'phí giao của khu vực'];
+            'shipping_zones.*.name' => 'tên khu vực', 'shipping_zones.*.fee' => 'phí giao của khu vực', 'shipping_zones.*.provinces' => 'tỉnh thành của khu vực', 'shipping_zones.*.provinces.*' => 'tỉnh thành'];
         $data = $request->validate(['enabled' => 'required|boolean', 'sandbox' => 'required|boolean', 'name' => 'nullable|string|max:100', 'logo' => 'nullable|string|max:500',
             'phone' => ['nullable', 'string', 'regex:/^0\d{8,10}$/'], 'shipping_fee' => 'nullable|integer|min:0|max:10000000',
             'point_spend' => 'nullable|integer|min:0|max:1000000000',
@@ -407,9 +407,12 @@ class StoreController
             'app_secret' => 'nullable|string|max:200', 'private_key' => 'nullable|string|max:200',
             'free_ship_from' => 'sometimes|nullable|integer|min:0|max:1000000000', 'hold_hours' => 'sometimes|nullable|integer|min:0|max:720', 'low_stock' => 'sometimes|nullable|integer|min:0|max:100000',
             'first_discount' => 'sometimes|nullable|integer|min:0|max:1000000000', 'first_min' => 'sometimes|nullable|integer|min:0|max:1000000000',
-            'shipping_zones' => 'sometimes|nullable|list|max:70', 'shipping_zones.*.name' => 'required|string|max:60|distinct:ignore_case', 'shipping_zones.*.fee' => 'required|integer|min:0|max:10000000',
+            'shipping_zones' => 'sometimes|nullable|list|max:34', 'shipping_zones.*.name' => 'required|string|max:60|distinct:ignore_case', 'shipping_zones.*.fee' => 'required|integer|min:0|max:10000000',
+            'shipping_zones.*.provinces' => 'required|list', 'shipping_zones.*.provinces.*' => ['string', 'distinct:strict', Rule::in(array_column(array_merge(...array_values(config('provinces'))), 0))],
             'auto_confirm' => 'sometimes|boolean', 'telegram_token' => ['nullable', 'string', 'max:200', 'regex:/^\d+:[A-Za-z0-9_-]{20,}$/'], 'telegram_chat' => ['sometimes', 'nullable', 'string', 'regex:/^-?\d{1,20}$/']],
-            ['telegram_token.regex' => 'Bot token không đúng dạng. Chép nguyên dòng token @BotFather gửi, ví dụ 123456:ABC...', 'shipping_zones.*.name.distinct' => 'Có hai khu vực trùng tên. Đặt tên khác nhau.'], $names);
+            ['telegram_token.regex' => 'Bot token không đúng dạng. Chép nguyên dòng token @BotFather gửi, ví dụ 123456:ABC...', 'shipping_zones.*.name.distinct' => 'Có hai khu vực trùng tên. Đặt tên khác nhau.',
+                'shipping_zones.*.provinces.required' => 'Có khu vực chưa chọn tỉnh thành. Chọn ít nhất một tỉnh thành, hoặc xóa khu vực đó.',
+                'shipping_zones.*.provinces.*.distinct' => 'Có tỉnh thành nằm ở hai khu vực. Bỏ tỉnh thành đó ở một khu vực.'], $names);
         // Ô khóa để trống là giữ khóa cũ
         $data = array_filter($data, fn ($v, $k) => $v !== null || ! in_array($k, Store::SECRETS, true), ARRAY_FILTER_USE_BOTH);
         if (isset($data['logo'])) {
@@ -428,7 +431,7 @@ class StoreController
             }
         }
         if (array_key_exists('shipping_zones', $data)) {
-            $data['shipping_zones'] = array_map(fn ($z) => ['name' => $z['name'], 'fee' => (int) $z['fee']], $data['shipping_zones'] ?? []);
+            $data['shipping_zones'] = array_map(fn ($z) => ['name' => $z['name'], 'fee' => (int) $z['fee'], 'provinces' => $z['provinces']], $data['shipping_zones'] ?? []);
         }
         $data = array_map(fn ($v) => $v ?? '', $data);
         $missing = array_diff_key(array_filter(array_merge(Store::config(), $data), fn ($v) => $v === ''), ['enabled' => 0, 'logo' => 0, 'telegram_token' => 0, 'telegram_chat' => 0, 'test_login' => 0]);

@@ -193,8 +193,64 @@ function logoImage(src) {
     return box;
 }
 
+/**
+ * Các khu vực giao hàng: tên, phí và những tỉnh thành thuộc khu vực. Mỗi tỉnh thành chỉ nằm ở một khu vực.
+ * regions: { miền: [[mã, tên]] }. Ô trong này không đặt name để form không gom lẫn, lấy dữ liệu bằng read().
+ */
+function zoneEditor(zones, regions) {
+    const rows = [];
+    const list = h('div');
+    const node = h('div', {}, zones.some((z) => !z.provinces?.length) && h('p', { className: 'notice' }, 'Các khu vực đang có chưa chọn tỉnh thành nên khách vẫn phải tự chọn khu vực. Chọn tỉnh thành cho từng khu vực rồi lưu để phí giao tự tính.'),
+        list, h('div', { className: 'bar gap' }, button('Thêm khu vực', () => { add({ name: '', fee: '', provinces: [] }, true).name.focus(); changed(); })));
+    const changed = () => { refresh(); node.dispatchEvent(new Event('input', { bubbles: true })); };
+
+    function refresh() {
+        for (const row of rows) {
+            for (const c of row.checks) c.disabled = !c.checked && rows.some((r) => r !== row && r.checks.some((x) => x.checked && x.value === c.value));
+            const names = row.checks.filter((c) => c.checked).map((c) => c.title);
+            row.summary.textContent = names.length ? `${names.length} tỉnh thành: ${names.join(', ')}` : 'Chưa chọn tỉnh thành, bấm để chọn';
+        }
+    }
+
+    function add(z, open = false) {
+        const row = { checks: [], summary: h('summary') };
+        const groups = Object.entries(regions).map(([region, provinces]) => {
+            const checks = provinces.map(([code, name]) => h('input', { type: 'checkbox', value: code, title: name, checked: !!z.provinces?.includes(code), onchange: refresh }));
+            row.checks.push(...checks);
+            return h('fieldset', {}, h('legend', {}, region, ' ', link('Chọn hết', () => {
+                const free = checks.filter((c) => !c.disabled);
+                const on = free.some((c) => !c.checked);
+                free.forEach((c) => { c.checked = on; });
+                changed();
+            })), checks.map((c) => h('label', { className: 'check' }, c, h('span', {}, c.title))));
+        });
+        const name = field('Tên khu vực', '', z.name, { maxLength: 60, placeholder: 'Miền Nam', hint: 'Khách thấy cạnh phí giao' });
+        const fee = field('Phí giao (đồng)', '', z.fee, { type: 'number', min: 0, max: 10000000, placeholder: '40000' });
+        row.name = name.querySelector('input');
+        row.fee = fee.querySelector('input');
+        row.node = h('div', { className: 'zone' }, h('div', { className: 'grid' }, name, fee), h('details', { open }, row.summary, h('div', { className: 'provinces' }, groups)),
+            link('Xóa khu vực này', () => { rows.splice(rows.indexOf(row), 1); row.node.remove(); changed(); }));
+        rows.push(row);
+        list.append(row.node);
+        return row;
+    }
+
+    zones.forEach((z) => add(z, !z.provinces?.length));
+    refresh();
+    const stop = (text, input) => { throw Object.assign(new Error(text), { input }); };
+    return { node, read: () => rows.map((row) => {
+        const name = row.name.value.trim();
+        const provinces = row.checks.filter((c) => c.checked).map((c) => c.value);
+        if (!name) stop('Điền tên khu vực giao hàng, hoặc bấm Xóa khu vực này.', row.name);
+        if (row.fee.value === '') stop(`Điền phí giao của khu vực ${name}. Miễn phí thì điền 0.`, row.fee);
+        if (!provinces.length) stop(`Chọn tỉnh thành cho khu vực ${name}, hoặc bấm Xóa khu vực này.`, row.summary);
+        return { name, fee: Number(row.fee.value), provinces };
+    }) };
+}
+
 function storeSettingsForm(c, reload) {
     const secret = (label, name, hint) => field(label, name, '', { type: 'password', autocomplete: 'off', placeholder: c[`has_${name}`] ? 'Đã lưu, bỏ trống để giữ' : '', hint });
+    const zones = zoneEditor(c.shipping_zones, c.provinces);
     const box = form(clean([
         checkbox('Mở cửa hàng', 'enabled', c.enabled, 'Tắt thì người mua không xem và đặt hàng được, đơn cũ vẫn xem được.'),
         h('div', { className: 'grid' }, field('Tên cửa hàng', 'name', c.name, { maxLength: 100 }), field('Số điện thoại', 'phone', c.phone, { inputMode: 'tel', hint: 'Người mua bấm để gọi' }),
@@ -203,8 +259,9 @@ function storeSettingsForm(c, reload) {
             field('Miễn phí giao từ (đồng)', 'free_ship_from', c.free_ship_from || '', { type: 'number', min: 0, step: 1000, hint: 'Tính trên tiền hàng sau khi trừ voucher. Bỏ trống là luôn tính phí' }),
             field('Số tiền được 1 điểm (đồng)', 'point_spend', c.point_spend, { type: 'number', min: 0, hint: 'Ví dụ 10000: mua 150.000đ được 15 điểm. 0 là không tích điểm. Chỉ áp dụng cho đơn mới' })),
         c.logo_preview && logoImage(c.logo_preview),
-        field('Phí giao theo khu vực', 'shipping_zones', c.shipping_zones.map((z) => `${z.name} = ${z.fee}`).join('\n'), { type: 'textarea', className: 'short', placeholder: 'Nội thành Hà Nội = 15000\nMiền Nam = 40000',
-            hint: 'Mỗi dòng một khu vực, tên và phí cách nhau dấu =. Khách chọn khu vực khi đặt hàng, có sẵn mục Nơi khác tính theo phí giao hàng ở trên. Bỏ trống là một mức cho mọi nơi' }),
+        h('h3', {}, 'Phí giao theo tỉnh thành'),
+        h('p', { className: 'muted' }, 'Gom các tỉnh thành cùng mức phí vào một khu vực. Khách chọn tỉnh thành là Mini App tự tính phí. Tỉnh thành không nằm trong khu vực nào tính theo Phí giao hàng ở trên. Không có khu vực nào là một mức cho mọi nơi.'),
+        zones.node,
         h('h3', {}, 'Ưu đãi đơn đầu tiên'),
         h('p', { className: 'muted' }, 'Tự trừ vào đơn đầu tiên của mỗi tài khoản Zalo, khách không cần nhập mã. Mini App giới thiệu ưu đãi này ở trang chủ và giỏ hàng. Đơn hủy trước khi giao thì khách vẫn còn ưu đãi.'),
         h('div', { className: 'grid' }, field('Giảm cho đơn đầu tiên (đồng)', 'first_discount', c.first_discount || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 20000. Bỏ trống là tắt ưu đãi' }),
@@ -235,12 +292,7 @@ function storeSettingsForm(c, reload) {
             h('li', {}, 'Ô Notify URL của cả hai dán địa chỉ ', h('code', {}, c.notify_url), '.'), h('li', {}, 'Chép các khóa về đây.')),
         h('div', { className: 'grid' }, field('Mini App ID', 'app_id', c.app_id, { inputMode: 'numeric' }), secret('App Secret', 'app_secret', 'Của Zalo App, ở developers.zalo.me'), secret('Private Key', 'private_key', 'Ở cấu hình chung của Checkout SDK')),
         checkbox('Chạy thử thanh toán', 'sandbox', c.sandbox, 'Dùng COD_SANDBOX và BANK_SANDBOX, chỉ người phát triển Mini App thấy. Bán thật thì bỏ tích.')]), 'Lưu cài đặt cửa hàng', async (data) => {
-        data.shipping_zones = (data.shipping_zones ?? '').split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
-            const [, name, fee] = line.match(/^(.+?)\s*[=:]\s*([\d.,\s]+)đ?$/) ?? [];
-            if (!name) throw Object.assign(new Error(`Dòng "${line}" chưa đúng. Viết tên khu vực, dấu = rồi tới phí, ví dụ Nội thành Hà Nội = 15000.`), { input: box.elements.shipping_zones });
-            return { name, fee: Number(fee.replace(/\D/g, '')) };
-        });
-        await api('PUT', '/store/settings', data);
+        await api('PUT', '/store/settings', { ...data, shipping_zones: zones.read() });
         delete box.dataset.dirty;
         toast('Đã lưu cài đặt cửa hàng');
         await reload();

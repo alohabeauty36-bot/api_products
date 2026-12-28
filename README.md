@@ -145,7 +145,7 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Xử lý đơn.** Mở một đơn để in phiếu giao, sửa người nhận (trước khi gửi hàng), ghi mã vận đơn, ghi chú nội bộ, xem ai đã đổi gì lúc nào. Hủy đơn phải chọn lý do, khách thấy lý do này. Đơn đã giao mà khách trả thì bấm **Khách trả hàng**, chọn có cho hàng về kho hay không.
 
-**Phí giao.** Ở **Cài đặt cửa hàng**: mức chung, mức miễn phí theo tiền hàng, và phí từng khu vực, mỗi dòng một khu vực dạng `Nội thành Hà Nội = 15000`. Mini App bản cũ chưa hỏi khu vực nên đơn từ bản đó tính theo mức chung.
+**Phí giao.** Ở **Cài đặt cửa hàng**: mức chung, mức miễn phí theo tiền hàng, và phí theo tỉnh thành: gom các tỉnh thành cùng phí vào một khu vực, khách chọn tỉnh thành là Mini App tự tính. Khu vực đặt từ bản trước chưa có tỉnh thành thì khách vẫn tự chọn khu vực, tới khi bạn chọn tỉnh thành cho mọi khu vực rồi lưu. Mini App bản cũ vẫn để khách tự chọn khu vực, bản cũ hơn nữa tính theo mức chung.
 
 **Ưu đãi đơn đầu tiên.** Ở **Cài đặt cửa hàng → Ưu đãi đơn đầu tiên**: điền số tiền giảm và đơn tối thiểu, bỏ trống số tiền giảm là tắt. Máy chủ tự trừ vào đơn đầu tiên của mỗi tài khoản Zalo, trong đơn ghi là "Ưu đãi đơn đầu tiên". Đơn hủy trước khi giao thì khách vẫn còn ưu đãi; khách trả hàng thì không. Một người dùng nhiều tài khoản Zalo thì mỗi tài khoản được một lần, nên nhân viên để ý khi gọi xác nhận.
 

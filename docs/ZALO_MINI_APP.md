@@ -80,8 +80,9 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - `price` là giá khách trả. `old_price` khác `null` là món đang giảm: hiện thêm giá gốc gạch ngang.
 - `sale_until` là lúc hết giảm giá, `null` là không giảm hoặc chưa định ngày.
 - `GET /store/best-sellers` trả tối đa 10 món còn hàng, bán nhiều nhất trước, tính từ đơn cửa hàng đã xác nhận trong 90 ngày. Dưới 3 món hoặc lỗi thì ẩn kệ Bán chạy.
-- Phí giao: tiền hàng sau khi trừ voucher đạt `free_ship_from` (lớn hơn 0) thì miễn phí. Không thì theo khu vực khách chọn trong `shipping_zones`, nơi không có trong danh sách tính `shipping_fee`. Danh sách trống thì không hỏi khu vực.
-- `zone` khi đặt hàng là đúng một `name` trong `shipping_zones`; chọn Nơi khác thì không gửi. Khu vực vừa bị đổi thì lỗi `INVALID_INPUT` ở ô `zone`.
+- Phí giao: tiền hàng sau khi trừ voucher đạt `free_ship_from` (lớn hơn 0) thì miễn phí. Không thì theo khu vực trong `shipping_zones` có tỉnh thành khách chọn, tỉnh thành không thuộc khu vực nào tính `shipping_fee`.
+- `provinces` là mã các tỉnh thành của khu vực, cùng mã với `src/dia-gioi.json`. Khi đặt hàng gửi `province` là mã tỉnh thành khách chọn, máy chủ tự ra khu vực và ghi vào `zone` của đơn.
+- Có khu vực thiếu `provinces` (cửa hàng chưa xếp lại, hoặc máy chủ bản cũ) thì app cho khách tự chọn khu vực và gửi `zone` là đúng một `name` trong `shipping_zones`; chọn Nơi khác thì không gửi. Khu vực vừa bị đổi thì lỗi `INVALID_INPUT` ở ô `zone`.
 - `carrier`, `tracking_code` của đơn là đơn vị giao và mã vận đơn, `cancel_reason` là lý do hủy. Trống thì ẩn.
 - Đơn chuyển khoản quá lâu chưa có tiền có thể bị máy chủ tự hủy, tùy cửa hàng cài đặt.
 - `quantity` từ 1 đến 99, mỗi đơn tối đa 50 sản phẩm khác nhau.
@@ -218,9 +219,9 @@ export type Page<T> = { page: number; total_pages: number; items: T[] };
 /**
  * logo: link ảnh, trống là chưa đặt. free_ship_from: tiền hàng được miễn phí giao, 0 là không có.
  * first_order: giảm cho đơn đầu tiên khi tiền hàng đạt min_goods, null là không có.
- * shipping_fee là phí cho nơi không có trong shipping_zones. Máy chủ bản cũ không có các trường có dấu ?.
+ * shipping_fee là phí cho nơi không có trong shipping_zones. provinces: mã các tỉnh thành của khu vực. Máy chủ bản cũ không có các trường có dấu ?.
  */
-export type Store = { name: string; logo?: string; phone: string; shipping_fee: number; free_ship_from?: number; shipping_zones?: { name: string; fee: number }[]; first_order?: { discount: number; min_goods: number } | null };
+export type Store = { name: string; logo?: string; phone: string; shipping_fee: number; free_ship_from?: number; shipping_zones?: { name: string; fee: number; provinces?: string[] }[]; first_order?: { discount: number; min_goods: number } | null };
 export type Category = { id: number; name: string };
 /** product_line: tên danh mục, trống là chưa xếp. old_price: giá gốc khi đang giảm, null là không giảm. sale_until: lúc hết giảm, null là chưa định. */
 export type ProductCard = { id: string; name: string; image: string; price: number; old_price?: number | null; sale_until?: string | null; in_stock: boolean; product_line: string };
@@ -244,6 +245,7 @@ export type NewOrder = {
   items: { product_id: string; quantity: number }[];
   receiver: { name: string; phone: string; address: string };
   note: string;
+  province?: string;
   zone?: string;
   reward_id?: number;
   first_discount?: number;
@@ -295,7 +297,7 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Tài khoản.
 | Cửa hàng | Ô tìm kiếm, banner chạy, ưu đãi đơn đầu tiên, dải điểm, kệ Đang giảm giá, kệ Bán chạy, menu và kệ theo danh mục. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getPoints` khi đã quan tâm |
 | Chi tiết | Ảnh, tên, giá, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
 | Giỏ hàng | Đổi số lượng, xóa, tạm tính, phí giao hàng, còn thiếu bao nhiêu thì được miễn phí giao, nút Đặt hàng | `getProduct`, `getStore` |
-| Đặt hàng | Tên, số điện thoại, tỉnh thành, xã phường, số nhà, khu vực giao hàng khi cửa hàng có chia, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
+| Đặt hàng | Tên, số điện thoại, tỉnh thành, xã phường, số nhà, khu vực giao hàng khi khu vực chưa xếp tỉnh thành, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
 | Đơn hàng | Lọc theo trạng thái, danh sách đơn: mã, ngày, ảnh, tổng tiền, trạng thái, nút Mua lại. Mục Đã giao là Lịch sử mua hàng | `getOrders` |
 | Chi tiết đơn | Tiến độ, vận đơn hoặc lý do hủy, thông tin chuyển khoản, sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, nút nhắn tin, gọi, mua lại | `getOrder`, `pay` |
 | Tài khoản | Tên, điểm, số đơn theo trạng thái, lối vào các màn hình dưới đây | `getPoints`, `getOrders` |
@@ -327,7 +329,7 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Tài khoản.
 - [ ] Bấm Đặt hàng hai lần, hoặc mất mạng rồi thử lại: chỉ có một đơn
 - [ ] Đổi giá ở trang quản trị khi hàng đang trong giỏ: đơn dùng giá mới, khách thấy tổng mới trước khi trả tiền
 - [ ] Đặt giá khuyến mãi: app hiện giá mới kèm giá gốc gạch ngang, đơn tính giá mới
-- [ ] Chọn từng khu vực giao hàng, và đơn đủ mức miễn phí giao: tổng tiền trước khi đặt khớp với đơn
+- [ ] Chọn tỉnh thành ở từng khu vực giao hàng, và đơn đủ mức miễn phí giao: tổng tiền trước khi đặt khớp với đơn
 - [ ] Bấm chia sẻ ở chi tiết sản phẩm, gửi cho một tài khoản khác: người nhận bấm vào thì mở đúng món đó
 - [ ] Khách mới đặt đơn đủ mức: được giảm đúng số tiền, đơn thứ hai không giảm nữa. Xóa app rồi vào lại bằng tài khoản đã mua: app báo không còn ưu đãi và hiện tổng mới trước khi đặt
 - [ ] Hết hàng khi đang đặt: báo đúng sản phẩm, giỏ còn nguyên

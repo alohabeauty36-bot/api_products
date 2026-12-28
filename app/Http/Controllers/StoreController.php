@@ -176,6 +176,7 @@ class StoreController
             'note' => 'nullable|string|max:300',
             'reward_id' => 'nullable|integer',
             'first_discount' => 'nullable|integer|min:0',
+            'province' => 'nullable|string|max:10',
             'zone' => ['nullable', 'string', Rule::in(array_column(Store::config()['shipping_zones'], 'name'))],
         ], ['zone' => 'Cửa hàng vừa đổi khu vực giao hàng. Đóng ứng dụng, mở lại rồi chọn khu vực mới.', 'receiver.phone.regex' => 'Số điện thoại cần đủ 10 chữ số, bắt đầu bằng 0.'],
             ['receiver.name' => 'tên người nhận', 'receiver.phone' => 'số điện thoại', 'receiver.address' => 'địa chỉ', 'note' => 'ghi chú']);
@@ -234,7 +235,8 @@ class StoreController
                 : 'Đơn này không dùng được ưu đãi đơn đầu tiên, vì tài khoản Zalo này đã từng đặt hàng hoặc ưu đãi vừa thay đổi. Xem lại tổng tiền rồi bấm Đặt hàng lần nữa.', ['first_discount' => $first]);
         }
         $goods -= $reward->discount ?? 0;
-        $zone = (string) ($data['zone'] ?? '');
+        // Mini App bản cũ không gửi tỉnh thành mà gửi khu vực khách tự chọn
+        $zone = (isset($data['province']) ? Store::zoneOf($config, $data['province']) : null) ?? (string) ($data['zone'] ?? '');
         $fee = Store::shippingFee($config, $goods, $zone);
 
         $order = StoreOrder::query()->create(['buyer' => $buyer, 'zone' => $zone, 'ref' => $data['ref'], 'method' => $data['method'], 'items' => $items, 'shipping_fee' => $fee,
