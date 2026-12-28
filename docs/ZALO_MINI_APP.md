@@ -2,7 +2,7 @@
 
 Đưa nguyên file này cho Claude ở dự án Mini App. File tự đủ, không cần mở repo máy chủ (`api_products`).
 
-Các API ở đây **đã có** trên máy chủ và đã qua test. `src/api.ts` ở mục 4 đã chạy với máy chủ này trong Chromium. Bước đăng nhập và thanh toán chưa thử với Zalo thật. Tài liệu Zalo đọc ngày 24/12/2026.
+Các API ở đây **đã có** trên máy chủ và đã qua test. `src/services/api.ts` ở mục 4 đã chạy với máy chủ này trong Chromium. Bước đăng nhập và thanh toán chưa thử với Zalo thật. Tài liệu Zalo đọc ngày 24/12/2026.
 
 ## 1. Giao việc cho Claude
 
@@ -12,7 +12,7 @@ Quy tắc:
 
 1. Không code thừa: không thêm thư viện, lớp hay màn hình ngoài mục 5. Không làm nút chưa có chức năng.
 2. Chỉ gọi API ở mục 3. Không tự nghĩ ra API, trường dữ liệu hay mã lỗi. Thiếu thì dừng lại và hỏi.
-3. Chép nguyên `src/api.ts` ở mục 4, mọi màn hình gọi máy chủ qua file đó.
+3. Chép nguyên `src/services/api.ts` ở mục 4, mọi màn hình gọi máy chủ qua file đó.
 4. Giao diện tiếng Việt, dùng `zmp-ui`. Mỗi màn hình có đủ trạng thái đang tải, trống và lỗi.
 5. Tiền luôn do máy chủ tính. Điểm cũng vậy: hiện số máy chủ trả về, không tự tính. Tổng tiền trong giỏ chỉ để xem trước, sau khi đặt thì hiện `total` của đơn.
 6. Không để khóa bí mật của Zalo App hay Checkout SDK trong Mini App. Không ghi token, địa chỉ, số điện thoại ra `console`.
@@ -147,7 +147,7 @@ server: { proxy: { "/v1": { target: "https://api.tenmien.vn", changeOrigin: true
 
 Chạy trên điện thoại thì dùng địa chỉ https đầy đủ. File `.env` do `zmp` tạo có token triển khai, không đưa vào git.
 
-**`src/api.ts`**
+**`src/services/api.ts`**
 
 ```ts
 import { CheckoutSDK, getAccessToken } from "zmp-sdk/apis";
