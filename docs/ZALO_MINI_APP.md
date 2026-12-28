@@ -6,7 +6,7 @@ Các API ở đây **đã có** trên máy chủ và đã qua test. `src/api.ts`
 
 ## 1. Giao việc cho Claude
 
-Mini App để **người mua lẻ** xem sản phẩm, đặt hàng, theo dõi đơn, tích điểm và đổi quà. Có hai cách thanh toán: trả tiền khi nhận hàng, hoặc chuyển khoản. Nhân viên cửa hàng tự kiểm tra và xác nhận cả hai trong trang quản trị của máy chủ.
+Mini App để **người mua lẻ** xem sản phẩm, đặt hàng, theo dõi đơn, tích điểm và đổi quà. Có hai cách thanh toán: trả tiền khi nhận hàng, hoặc chuyển khoản. Nhân viên cửa hàng xác nhận trong trang quản trị của máy chủ; cửa hàng có nối SePay thì tiền chuyển khoản được máy chủ tự xác nhận.
 
 Quy tắc:
 
@@ -28,9 +28,9 @@ Quy tắc:
 6. `pay(order.checkout)` mở màn hình xác nhận của Zalo, đúng cách khách đã chọn.
 7. Khách xong thì có sự kiện `PaymentDone`. Mini App mở chi tiết đơn và gọi `getOrder`.
 8. Chọn chuyển khoản: trang chi tiết đơn hiện `bank` để khách chuyển tiền.
-9. Nhân viên gọi xác nhận, thấy tiền về thì bấm Đã nhận tiền. Khách mở lại đơn sẽ thấy trạng thái mới.
+9. Nhân viên gọi xác nhận, thấy tiền về thì bấm Đã nhận tiền, hoặc máy chủ tự ghi nhận khi cửa hàng có nối SePay. Khách mở lại đơn sẽ thấy trạng thái mới.
 
-Không có xác nhận tiền tự động. Đừng ghi "Thanh toán thành công" sau bước 7, hãy ghi "Đã đặt hàng, cửa hàng sẽ gọi xác nhận".
+Tiền chưa chắc đã về ngay sau bước 7. Đừng ghi "Thanh toán thành công" sau bước 7, hãy ghi "Đã đặt hàng, cửa hàng sẽ gọi xác nhận".
 
 ### Quan tâm Zalo OA và đăng nhập
 
@@ -76,7 +76,11 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - `product_line` là tên danh mục của sản phẩm, `""` là chưa xếp: để vào mục Khác, đứng cuối.
 - Trường chữ không có dữ liệu là `""`, khi đó ẩn dòng đó.
 - `logo` là link ảnh đặt thẳng vào `<img>`, đổi ở trang quản trị. Trống hoặc không tải được thì dùng logo đi kèm trong app (`src/logo.png`).
-- `shipping_fee` là một mức cố định cho mọi đơn.
+- `price` là giá khách trả. `old_price` khác `null` là món đang giảm: hiện thêm giá gốc gạch ngang.
+- Phí giao: tiền hàng sau khi trừ voucher đạt `free_ship_from` (lớn hơn 0) thì miễn phí. Không thì theo khu vực khách chọn trong `shipping_zones`, nơi không có trong danh sách tính `shipping_fee`. Danh sách trống thì không hỏi khu vực.
+- `zone` khi đặt hàng là đúng một `name` trong `shipping_zones`; chọn Nơi khác thì không gửi. Khu vực vừa bị đổi thì lỗi `INVALID_INPUT` ở ô `zone`.
+- `carrier`, `tracking_code` của đơn là đơn vị giao và mã vận đơn, `cancel_reason` là lý do hủy. Trống thì ẩn.
+- Đơn chuyển khoản quá lâu chưa có tiền có thể bị máy chủ tự hủy, tùy cửa hàng cài đặt.
 - `quantity` từ 1 đến 99, mỗi đơn tối đa 50 sản phẩm khác nhau.
 - `receiver.name` tối đa 100 ký tự, `address` 300, `note` 300. `phone` là số Việt Nam 10 chữ số, bắt đầu bằng 0.
 - `point_spend` là số tiền hàng được 1 điểm, tính sau khi trừ voucher, không tính phí giao, bỏ phần lẻ. Bằng 0 là cửa hàng không tích điểm: ẩn dòng nói về điểm được cộng.
@@ -202,11 +206,14 @@ export const createOrder = (order: NewOrder) => callAsBuyer<Order>("POST", "/sto
 export const pay = (checkout: Checkout) => CheckoutSDK.createOrder(checkout);
 
 export type Page<T> = { page: number; total_pages: number; items: T[] };
-/** logo: link ảnh, trống là chưa đặt. Máy chủ bản cũ không có trường này. */
-export type Store = { name: string; logo?: string; phone: string; shipping_fee: number };
+/**
+ * logo: link ảnh, trống là chưa đặt. free_ship_from: tiền hàng được miễn phí giao, 0 là không có.
+ * shipping_fee là phí cho nơi không có trong shipping_zones. Máy chủ bản cũ không có các trường có dấu ?.
+ */
+export type Store = { name: string; logo?: string; phone: string; shipping_fee: number; free_ship_from?: number; shipping_zones?: { name: string; fee: number }[] };
 export type Category = { id: number; name: string };
-/** product_line: tên danh mục, trống là chưa xếp. */
-export type ProductCard = { id: string; name: string; image: string; price: number; in_stock: boolean; product_line: string };
+/** product_line: tên danh mục, trống là chưa xếp. old_price: giá gốc khi đang giảm, null là không giảm. */
+export type ProductCard = { id: string; name: string; image: string; price: number; old_price?: number | null; in_stock: boolean; product_line: string };
 export type ProductDetail = ProductCard & {
   description: string; images: string[];
   ingredients: string; pack_spec: string; weight: string; brand: string; origin: string;
@@ -226,6 +233,7 @@ export type NewOrder = {
   items: { product_id: string; quantity: number }[];
   receiver: { name: string; phone: string; address: string };
   note: string;
+  zone?: string;
   reward_id?: number;
 };
 export type Order = {
@@ -237,6 +245,7 @@ export type Order = {
   shipping_fee: number; total: number;
   points: number; points_used: number; reward: { id: number; name: string; discount: number } | null;
   receiver: { name: string; phone: string; address: string }; note: string;
+  zone?: string; carrier?: string; tracking_code?: string; cancel_reason?: string;
   checkout: Checkout | null;
   bank: { bank: string; account_no: string; account_name: string; content: string; qr: string } | null;
 };
@@ -255,7 +264,7 @@ useEffect(() => {
 }, [currentOrderCode]);
 ```
 
-Zalo báo máy chủ có thể chậm vài giây, khi đó `checkout` vẫn còn. Trong 10 giây đầu sau `PaymentDone`, ẩn nút Tiếp tục thanh toán rồi gọi lại `getOrder` một lần. Không hẹn giờ hỏi tiền về, vì nhân viên xác nhận bằng tay.
+Zalo báo máy chủ có thể chậm vài giây, khi đó `checkout` vẫn còn. Trong 10 giây đầu sau `PaymentDone`, ẩn nút Tiếp tục thanh toán rồi gọi lại `getOrder` một lần. Không hẹn giờ hỏi tiền về, vì nhân viên có thể phải xác nhận bằng tay.
 
 **Mã QR chuyển khoản**: vẽ từ `bank.qr` bằng thư viện `qrcode` (`npm i qrcode`), kèm nút chép số tài khoản, số tiền và nội dung.
 
@@ -271,12 +280,12 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Tài khoản.
 
 | Màn hình | Nội dung | API |
 |---|---|---|
-| Cửa hàng | Ô tìm kiếm, banner chạy, menu và kệ theo danh mục, dải điểm. Mỗi món có ảnh, tên, giá, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getPoints` khi đã quan tâm |
+| Cửa hàng | Ô tìm kiếm, banner chạy, menu và kệ theo danh mục, dải điểm. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getPoints` khi đã quan tâm |
 | Chi tiết | Ảnh, tên, giá, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nhắn cửa hàng về món này | `getProduct` |
-| Giỏ hàng | Đổi số lượng, xóa, tạm tính, phí giao hàng, nút Đặt hàng | `getProduct`, `getStore` |
-| Đặt hàng | Tên, số điện thoại, địa chỉ, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
+| Giỏ hàng | Đổi số lượng, xóa, tạm tính, phí giao hàng, còn thiếu bao nhiêu thì được miễn phí giao, nút Đặt hàng | `getProduct`, `getStore` |
+| Đặt hàng | Tên, số điện thoại, địa chỉ, khu vực giao hàng khi cửa hàng có chia, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
 | Đơn hàng | Lọc theo trạng thái, danh sách đơn: mã, ngày, ảnh, tổng tiền, trạng thái, nút Mua lại. Mục Đã giao là Lịch sử mua hàng | `getOrders` |
-| Chi tiết đơn | Tiến độ, thông tin chuyển khoản, sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, nút nhắn tin, gọi, mua lại | `getOrder`, `pay` |
+| Chi tiết đơn | Tiến độ, vận đơn hoặc lý do hủy, thông tin chuyển khoản, sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, nút nhắn tin, gọi, mua lại | `getOrder`, `pay` |
 | Tài khoản | Tên, điểm, số đơn theo trạng thái, lối vào các màn hình dưới đây | `getPoints`, `getOrders` |
 | Điểm | Điểm đang có, cách tích điểm, danh sách quà và voucher. Đổi thì sang Giỏ hàng để đặt | `getPoints` |
 | Yêu thích | Các món đã bấm tim, lưu trên điện thoại | `getProduct` |
@@ -305,6 +314,8 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Tài khoản.
 - [ ] Bấm Quan tâm Zalo OA: đồng ý thì thấy điểm, từ chối thì vẫn đặt hàng được
 - [ ] Bấm Đặt hàng hai lần, hoặc mất mạng rồi thử lại: chỉ có một đơn
 - [ ] Đổi giá ở trang quản trị khi hàng đang trong giỏ: đơn dùng giá mới, khách thấy tổng mới trước khi trả tiền
+- [ ] Đặt giá khuyến mãi: app hiện giá mới kèm giá gốc gạch ngang, đơn tính giá mới
+- [ ] Chọn từng khu vực giao hàng, và đơn đủ mức miễn phí giao: tổng tiền trước khi đặt khớp với đơn
 - [ ] Hết hàng khi đang đặt: báo đúng sản phẩm, giỏ còn nguyên
 - [ ] Đóng màn hình thanh toán giữa chừng: đơn vẫn xem được, có nút Tiếp tục thanh toán
 - [ ] Đổi voucher: `total` của đơn và số tiền trong màn hình thanh toán Zalo khớp nhau, điểm chỉ trừ một lần dù bấm lại
