@@ -174,7 +174,7 @@ class Store
         $config = self::config();
         $json = fn (array $v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);      // giống JSON.stringify, khác là sai mac
         $out = ['amount' => $order->total, 'desc' => 'Đơn hàng '.$order->code(), 'extradata' => $json(['order' => $order->code()]),
-            'item' => array_map(fn ($i) => ['id' => $i['product_id'], 'quantity' => $i['quantity'], 'amount' => $i['price'] * $i['quantity']], $order->items),
+            'item' => array_map(fn ($i) => ['id' => $i['product_id'].(isset($i['variant_id']) ? "-{$i['variant_id']}" : ''), 'quantity' => $i['quantity'], 'amount' => $i['price'] * $i['quantity']], $order->items),
             'method' => $json(['id' => strtoupper($order->method).($config['sandbox'] ? '_SANDBOX' : ''), 'isCustom' => false])];
 
         return $out + ['mac' => self::sign(self::line(['item' => $json($out['item'])] + $out), $config['private_key'])];

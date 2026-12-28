@@ -6,6 +6,7 @@ use App\Exceptions\ApiException;
 use App\Http\Controllers\StoreController as PublicStore;
 use App\Models\Product;
 use App\Models\StoreOrder;
+use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Payment;
 use App\Services\Store;
@@ -13,6 +14,7 @@ use App\Services\Telegram;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -265,10 +267,12 @@ class StoreController
     public function waiting(): JsonResponse
     {
         defer(Store::expireOrders(...))->always();
-        $low = fn (string $op) => Product::query()->retail()->where('store_products.stock', $op, 0)->where('store_products.stock', '<=', Store::config()['low_stock'])->count();
+        $level = Store::config()['low_stock'];
+        $selling = fn () => Product::query()->retail()->where('store_products.stock', '>', 0);
 
         return response()->json(['new' => StoreOrder::query()->where('status', 'new')->count(), 'latest' => (int) StoreOrder::query()->max('id'),
-            'low' => $low('>'), 'out' => $low('=')]);
+            'low' => $selling()->where(fn ($query) => $query->where('store_products.stock', '<=', $level)->orWhereHas('variants', fn ($v) => $v->where('stock', '<=', $level)))->count(),
+            'out' => Product::query()->retail()->where('store_products.stock', 0)->count()]);
     }
 
     /** Tìm Chat ID và gửi tin thử. */
@@ -289,14 +293,16 @@ class StoreController
         $like = '%'.addcslashes($q, '%_\\').'%';
         $status = (string) $request->query('status');
         $retail = DB::table('store_products')->get()->keyBy('product_id');
+        $variants = StoreVariant::query()->orderBy('position')->get()->groupBy('product_id');
         $categories = DB::table('store_categories')->pluck('name', 'id');
         $low = Store::config()['low_stock'];
         $all = Product::query()->withCurrentContents()
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereAny(['id', 'sku'], 'like', $like)
                 ->orWhereHas('contents', fn ($c) => $c->where('name', 'like', $like))))
-            ->orderBy('id')->get()->map(function (Product $p) use ($retail, $categories, $low) {
+            ->orderBy('id')->get()->map(function (Product $p) use ($retail, $variants, $categories, $low) {
                 $name = $p->currentContents()->first()?->name;
                 $sale = $retail[$p->id] ?? null;
+                $kinds = $variants[$p->id] ?? collect();
                 // Cùng điều kiện với Product::scopeListed, là thứ quyết định người mua có thấy sản phẩm
                 $problem = match (true) {
                     ! $p->active => 'Sản phẩm đang ẩn. Mở sản phẩm, tab Cơ bản, tích Đang bán.',
@@ -307,8 +313,8 @@ class StoreController
                 return ['id' => $p->id, 'name' => Product::firstVariant((string) $name), 'problem' => $problem,
                     'product_line' => (string) $p->product_line, 'category' => $categories[$sale?->category_id] ?? '',
                     'retail_only' => $p->retail_only,
-                    'retail' => $sale ? self::retail($sale) : null,
-                    'low' => $sale && $problem === '' && $sale->stock > 0 && $sale->stock <= $low,
+                    'retail' => $sale ? self::retail($sale, $kinds) : null,
+                    'low' => $sale && $problem === '' && $sale->stock > 0 && ($sale->stock <= $low || $kinds->contains('stock', '<=', $low)),
                     'state' => match (true) {
                         ! $sale => 'none',
                         $problem !== '' => 'blocked',
@@ -330,17 +336,28 @@ class StoreController
 
     /**
      * Giá, tồn kho và danh mục bán lẻ. Giá trống là thôi bán lẻ. Không gửi category_id, sale_price thì giữ như cũ.
+     * variants: phân loại hàng (combo), khi đó giá và tồn kho nằm ở từng loại, price và stock bên ngoài bỏ qua; mảng trống là thôi chia loại.
      * stock_was: tồn kho lúc mở cửa sổ. Có gửi thì chỉ cộng trừ phần chênh, để đơn đặt trong lúc đang sửa không bị mất.
      */
     public function product(Request $request, Product $product): JsonResponse
     {
         $data = $request->validate(['price' => 'nullable|integer|min:1000|max:1000000000', 'stock' => 'required_with:price|nullable|integer|min:0|max:1000000',
             'stock_was' => 'nullable|integer|min:0', 'category_id' => 'sometimes|nullable|integer|exists:store_categories,id',
-            'sale_price' => 'sometimes|nullable|integer|min:1000|lt:price', 'sale_until' => 'sometimes|nullable|date_format:Y-m-d|after_or_equal:today'],
+            'sale_price' => 'sometimes|nullable|integer|min:1000|lt:price', 'sale_until' => 'sometimes|nullable|date_format:Y-m-d|after_or_equal:today',
+            'variant_name' => 'nullable|string|max:30', 'variants' => 'sometimes|list|max:'.StoreVariant::MAX, 'variants.*.id' => 'nullable|integer|distinct',
+            'variants.*.name' => 'required|string|max:40|distinct:ignore_case', 'variants.*.price' => 'required|integer|min:1000|max:1000000000',
+            'variants.*.sale_price' => 'nullable|integer|min:1000|lt:variants.*.price', 'variants.*.stock' => 'required|integer|min:0|max:1000000', 'variants.*.stock_was' => 'nullable|integer|min:0'],
             ['category_id' => 'Danh mục này đã bị xóa. Đóng cửa sổ rồi mở lại để chọn danh mục khác.', 'sale_price.lt' => 'Giá khuyến mãi phải thấp hơn giá bán lẻ.',
+                'variants.*.name.distinct' => 'Có hai phân loại trùng tên. Đặt tên khác nhau.', 'variants.*.sale_price.lt' => 'Giá khuyến mãi của phân loại phải thấp hơn giá bán của loại đó.',
                 'sale_until' => 'Ngày hết khuyến mãi phải từ hôm nay trở đi. Bỏ trống nếu chưa định ngày.'],
-            ['price' => 'giá bán lẻ', 'stock' => 'tồn kho', 'sale_price' => 'giá khuyến mãi']);
-        if (($data['price'] ?? null) === null) {
+            ['price' => 'giá bán lẻ', 'stock' => 'tồn kho', 'sale_price' => 'giá khuyến mãi', 'variant_name' => 'tên nhóm phân loại', 'variants' => 'phân loại', 'variants.*.name' => 'tên phân loại',
+                'variants.*.price' => 'giá của phân loại', 'variants.*.sale_price' => 'giá khuyến mãi của phân loại', 'variants.*.stock' => 'tồn kho của phân loại']);
+        $variants = $data['variants'] ?? null;
+        unset($data['variants']);
+        $data['variant_name'] = $variants ? (string) ($data['variant_name'] ?? '') : '';
+        if ($variants) {
+            $this->saveVariants($product, $data, $variants);
+        } elseif (($data['price'] ?? null) === null) {
             DB::table('store_products')->where('product_id', $product->id)->delete();
         } else {
             if (array_key_exists('sale_price', $data)) {
@@ -348,8 +365,13 @@ class StoreController
             } else {
                 unset($data['sale_until']);
             }
-            DB::transaction(function () use ($product, $data) {
+            DB::transaction(function () use ($product, $data, $variants) {
                 $now = DB::table('store_products')->where('product_id', $product->id)->lockForUpdate()->first();
+                $kinds = DB::table('store_variants')->where('product_id', $product->id);
+                if ($variants === null && $kinds->exists()) {
+                    throw ApiException::invalid('Sản phẩm này đang bán theo phân loại. Tải lại trang rồi sửa giá ở từng loại.');
+                }
+                $kinds->delete();
                 if ($now && isset($data['stock_was'])) {
                     $data['stock'] = max(0, $now->stock + $data['stock'] - $data['stock_was']);
                 }
@@ -365,12 +387,40 @@ class StoreController
         return response()->json(['retail' => $sale ? self::retail($sale) : null]);
     }
 
-    /** Phần bán lẻ của một sản phẩm. sale_until: ngày cuối còn giảm; on_sale: đang giảm. */
-    public static function retail(object $sale): array
+    /** Lưu từng loại, rồi ghi tổng tồn kho và giá loại rẻ nhất vào store_products. Loại có id thì giữ id để đơn cũ và giỏ của khách còn đúng. */
+    private function saveVariants(Product $product, array $data, array $variants): void
     {
+        DB::transaction(function () use ($product, $data, $variants) {
+            DB::table('store_products')->where('product_id', $product->id)->lockForUpdate()->first();
+            $now = StoreVariant::query()->where('product_id', $product->id)->lockForUpdate()->get()->keyBy('id');
+            $rows = [];
+            foreach ($variants as $i => $v) {
+                $old = isset($v['id']) ? $now[$v['id']] ?? throw ApiException::invalid('Phân loại này vừa được người khác xóa. Đóng cửa sổ rồi mở lại để xem.') : null;
+                $rows[] = ['id' => $old?->id, 'product_id' => $product->id, 'name' => $v['name'], 'price' => (int) $v['price'], 'sale_price' => $v['sale_price'] ?? null, 'position' => $i + 1,
+                    'stock' => $old && isset($v['stock_was']) ? max(0, $old->stock + $v['stock'] - $v['stock_was']) : (int) $v['stock']];
+            }
+            $first = collect($rows)->sortBy(fn ($r) => $r['sale_price'] ?? $r['price'])->first();
+            $onSale = array_filter(array_column($rows, 'sale_price'));
+            DB::table('store_products')->updateOrInsert(['product_id' => $product->id], array_intersect_key($data, ['category_id' => 0]) + ['variant_name' => $data['variant_name'],
+                'price' => $first['price'], 'sale_price' => $first['sale_price'], 'sale_until' => $onSale && isset($data['sale_until']) ? $data['sale_until'].' 23:59:59' : null,
+                'stock' => array_sum(array_column($rows, 'stock'))]);
+            StoreVariant::query()->where('product_id', $product->id)->whereNotIn('id', array_filter(array_column($rows, 'id')))->delete();
+            foreach ($rows as $row) {
+                DB::table('store_variants')->updateOrInsert(['id' => $row['id']], array_diff_key($row, ['id' => 0]));
+            }
+        }, 3);
+    }
+
+    /** Phần bán lẻ của một sản phẩm. sale_until: ngày cuối còn giảm; on_sale: đang giảm. */
+    public static function retail(object $sale, ?Collection $variants = null): array
+    {
+        $variants ??= StoreVariant::query()->where('product_id', $sale->product_id)->orderBy('position')->get();
+        $discounted = $sale->sale_price !== null || $variants->whereNotNull('sale_price')->isNotEmpty();
+
         return ['price' => (int) $sale->price, 'stock' => (int) $sale->stock, 'category_id' => $sale->category_id,
             'sale_price' => $sale->sale_price === null ? null : (int) $sale->sale_price, 'sale_until' => $sale->sale_until ? substr($sale->sale_until, 0, 10) : null,
-            'on_sale' => $sale->sale_price !== null && ($sale->sale_until === null || Carbon::parse($sale->sale_until)->isFuture())];
+            'variant_name' => $sale->variant_name, 'variants' => $variants->map->only(['id', 'name', 'price', 'sale_price', 'stock'])->values()->all(),
+            'on_sale' => $discounted && ($sale->sale_until === null || Carbon::parse($sale->sale_until)->isFuture())];
     }
 
     public function settings(): JsonResponse

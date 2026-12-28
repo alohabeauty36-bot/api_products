@@ -93,13 +93,17 @@ class StoreOrder extends Model
     {
         $returned = $this->status === 'done';
         $this->fill(['status' => 'canceled', 'cancel_reason' => $reason]);
+        $missed = [];
         if ($restock) {
             foreach ($this->items as $i) {
-                DB::table('store_products')->where('product_id', $i['product_id'])->increment('stock', $i['quantity']);
+                if (! StoreVariant::restock($i['product_id'], $i['variant_id'] ?? null, $i['quantity'])) {
+                    $missed[] = "{$i['name']} x {$i['quantity']}";
+                }
             }
             DB::table('store_rewards')->where('id', $this->reward['id'] ?? 0)->increment('stock');
         }
-        $this->log($by, ($returned ? 'Khách trả hàng' : 'Hủy đơn').($restock ? ', hàng về kho' : ', không nhập lại kho').($reason === '' ? '' : ". Lý do: $reason"));
+        $this->log($by, ($returned ? 'Khách trả hàng' : 'Hủy đơn').($restock ? ', hàng về kho' : ', không nhập lại kho').($reason === '' ? '' : ". Lý do: $reason")
+            .($missed ? '. Phân loại đã đổi nên chưa cộng kho, hãy tự cộng: '.implode(', ', $missed) : ''));
     }
 
     public function toApi(): array

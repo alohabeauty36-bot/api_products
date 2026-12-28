@@ -44,7 +44,7 @@ async function productDialog(id, reload, tab = '', retailOnly = false) {
         const saved = await api(id ? 'PATCH' : 'POST', id ? `/products/${id}` : '/products', data);
         let next = id ? view.current : 'noi-dung';
         toast(id ? 'Đã lưu thông tin' : 'Đã tạo sản phẩm');
-        if (retail?.price) {
+        if (retail?.price || retail?.variants.length) {
             // Sản phẩm đã tạo rồi: lỗi ở bước này thì mở tab Bán lẻ để điền lại, không bắt tạo lại
             try { await api('PUT', `/products/${saved.id}/retail`, retail); } catch (err) { next = 'ban-le'; toast(`Đã tạo sản phẩm nhưng chưa lưu được giá bán lẻ. ${err.message}`, true); }
         }

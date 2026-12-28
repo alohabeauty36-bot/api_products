@@ -32,9 +32,10 @@ class StoreReportController
             $row['total'] += $o->total;
             unset($row);
             foreach ($o->items as $i) {
-                $products[$i['product_id']] ??= ['id' => $i['product_id'], 'name' => $i['name'], 'quantity' => 0, 'amount' => 0];
-                $products[$i['product_id']]['quantity'] += $i['quantity'];
-                $products[$i['product_id']]['amount'] += $i['quantity'] * $i['price'];
+                $key = $i['product_id'].'|'.($i['variant_id'] ?? '');       // mỗi phân loại một dòng
+                $products[$key] ??= ['id' => $i['product_id'], 'name' => $i['name'], 'quantity' => 0, 'amount' => 0];
+                $products[$key]['quantity'] += $i['quantity'];
+                $products[$key]['amount'] += $i['quantity'] * $i['price'];
             }
         }
         $sum = fn (string $key) => array_sum(array_column($periods, $key));

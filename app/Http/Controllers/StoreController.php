@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\ApiException;
 use App\Models\Product;
 use App\Models\StoreOrder;
+use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Store;
 use App\Services\Telegram;
@@ -168,7 +169,8 @@ class StoreController
             'ref' => ['required', 'string', 'regex:/^[A-Za-z0-9-]{8,64}$/'],
             'method' => 'required|in:cod,bank',
             'items' => 'required|list|max:50',
-            'items.*.product_id' => 'required|string|max:100|distinct',
+            'items.*.product_id' => 'required|string|max:100',
+            'items.*.variant_id' => 'nullable|integer',
             'items.*.quantity' => 'required|integer|min:1|max:99',
             'receiver.name' => 'required|string|max:100',
             'receiver.phone' => ['required', 'string', 'regex:/^0\d{9}$/'],
@@ -199,11 +201,13 @@ class StoreController
     /** Tin báo đơn mới. Không gửi tên, số điện thoại, địa chỉ khách qua Telegram. */
     private function announcement(StoreOrder $order): string
     {
-        $low = Product::query()->retail()->whereIn('products.id', array_column($order->items, 'product_id'))->where('store_products.stock', '<=', Store::config()['low_stock'])
-            ->pluck('store_products.stock', 'products.id');
+        $low = Store::config()['low_stock'];
+        $products = DB::table('store_products')->whereIn('product_id', array_column($order->items, 'product_id'))->pluck('stock', 'product_id');
+        $variants = DB::table('store_variants')->whereIn('id', array_column($order->items, 'variant_id'))->pluck('stock', 'id');
         $lines = ["Đơn mới {$order->code()}: ".number_format($order->total, 0, ',', '.').'đ, '.($order->method === 'bank' ? 'chuyển khoản' : 'trả khi nhận hàng')];
         foreach ($order->items as $i) {
-            $lines[] = "- {$i['name']} x {$i['quantity']}".(isset($low[$i['product_id']]) ? " (kho còn {$low[$i['product_id']]})" : '');
+            $left = isset($i['variant_id']) ? $variants[$i['variant_id']] ?? null : $products[$i['product_id']] ?? null;
+            $lines[] = "- {$i['name']} x {$i['quantity']}".($left !== null && $left <= $low ? " (kho còn $left)" : '');
         }
 
         return implode("\n", [...$lines, 'Xử lý: '.url('quan-tri#store/don-hang')]);
@@ -214,16 +218,28 @@ class StoreController
         if (StoreOrder::query()->where(['buyer' => $buyer, 'status' => 'new'])->count() >= self::MAX_WAITING) {
             throw new ApiException(409, 'TOO_MANY_ORDERS', 'Bạn đang có '.self::MAX_WAITING.' đơn chờ xác nhận. Chờ cửa hàng gọi xác nhận rồi đặt thêm nhé.');
         }
-        $want = collect($data['items'])->pluck('quantity', 'product_id')->sortKeys();      // cùng thứ tự để hai đơn không khóa chéo nhau
-        $products = $this->onSale()->whereIn('products.id', $want->keys())->get()->keyBy('id');
+        $products = $this->onSale()->whereIn('products.id', array_column($data['items'], 'product_id'))->get()->keyBy('id');
         $items = [];
-        foreach ($want as $id => $quantity) {
-            $p = $products[$id] ?? null;
-            if (! $p || ! DB::table('store_products')->where('product_id', $id)->where('stock', '>=', $quantity)->decrement('stock', $quantity)) {
-                throw new ApiException(409, 'OUT_OF_STOCK', $p ? $this->name($p).' không còn đủ số lượng bạn chọn. Giảm số lượng hoặc bỏ khỏi giỏ.'
-                    : 'Một sản phẩm trong giỏ không còn bán. Bỏ khỏi giỏ rồi đặt lại.', ['product_id' => (string) $id]);
+        foreach ($data['items'] as $i) {
+            $p = $products[$i['product_id']] ?? null;
+            $variants = $p ? $this->variants($p) : [];
+            // Mini App bản cũ không gửi variant_id: bán đúng loại có giá đang hiện
+            $v = isset($i['variant_id']) ? array_column($variants, null, 'id')[$i['variant_id']] ?? null : self::cheapest($variants);
+            if (! $p || (isset($i['variant_id']) && ! $v)) {
+                throw new ApiException(409, 'OUT_OF_STOCK', $p ? 'Loại bạn chọn của '.$this->name($p).' không còn bán. Bỏ khỏi giỏ rồi chọn loại khác.'
+                    : 'Một sản phẩm trong giỏ không còn bán. Bỏ khỏi giỏ rồi đặt lại.', ['product_id' => $i['product_id']]);
             }
-            $items[] = ['product_id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? '', 'price' => (int) $p->store_price, 'quantity' => (int) $quantity];
+            $key = sprintf('%s|%020d', $p->id, $v['id'] ?? 0);
+            $items[$key] ??= ['product_id' => $p->id] + ($v ? ['variant_id' => $v['id']] : []) + ['name' => $this->name($p).($v ? " ({$v['name']})" : ''),
+                'image' => $this->photos($p)[0] ?? '', 'price' => $v['price'] ?? (int) $p->store_price, 'quantity' => 0];
+            $items[$key]['quantity'] += (int) $i['quantity'];
+        }
+        ksort($items, SORT_STRING);     // cùng thứ tự để hai đơn không khóa chéo nhau
+        $items = array_values($items);
+        foreach ($items as $i) {
+            if (! StoreVariant::take($i['product_id'], $i['variant_id'] ?? null, $i['quantity'])) {
+                throw new ApiException(409, 'OUT_OF_STOCK', "{$i['name']} không còn đủ số lượng bạn chọn. Giảm số lượng hoặc bỏ khỏi giỏ.", ['product_id' => $i['product_id']]);
+            }
         }
         $config = Store::config();
         $spend = $config['point_spend'];
@@ -276,16 +292,39 @@ class StoreController
     private function onSale(): Builder
     {
         return Product::query()->retail()->leftJoin('store_categories', 'store_categories.id', '=', 'store_products.category_id')
-            ->select('products.*', 'store_products.price as full_price', 'store_products.stock as store_stock', 'store_products.sale_until', 'store_categories.name as store_category')
+            ->select('products.*', 'store_products.price as full_price', 'store_products.stock as store_stock', 'store_products.sale_until', 'store_products.variant_name', 'store_categories.name as store_category')
             ->selectRaw(self::PRICE.' as store_price', [now()])
-            ->withCurrentContents()->with(['media' => fn ($m) => $m->where('vip', false)->whereIn('kind', ['cover', 'image'])]);
+            ->withCurrentContents()->with(['variants', 'media' => fn ($m) => $m->where('vip', false)->whereIn('kind', ['cover', 'image'])]);
     }
 
     private function card(Product $p): array
     {
-        return ['id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? '', 'price' => (int) $p->store_price,
-            'old_price' => $p->store_price < $p->full_price ? (int) $p->full_price : null,
-            'sale_until' => $p->store_price < $p->full_price && $p->sale_until ? Carbon::parse($p->sale_until)->toIso8601String() : null, 'in_stock' => $p->store_stock > 0, 'product_line' => (string) $p->store_category];
+        $variants = $this->variants($p);
+        $shown = self::cheapest($variants) ?? $this->price($p, (int) $p->store_price, (int) $p->full_price, (int) $p->store_stock);
+
+        return ['id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? ''] + array_diff_key($shown, ['name' => 0])
+            + ['product_line' => (string) $p->store_category, 'variant_name' => $variants ? $p->variant_name : '', 'variants' => $variants];
+    }
+
+    private function price(Product $p, int $price, int $full, int $stock): array
+    {
+        return ['price' => $price, 'old_price' => $price < $full ? $full : null,
+            'sale_until' => $price < $full && $p->sale_until ? Carbon::parse($p->sale_until)->toIso8601String() : null, 'in_stock' => $stock > 0];
+    }
+
+    /** Các phân loại kèm giá đang bán, đúng thứ tự cửa hàng đặt. */
+    private function variants(Product $p): array
+    {
+        $sale = $p->sale_until === null || Carbon::parse($p->sale_until)->isFuture();
+
+        return $p->variants->map(fn (StoreVariant $v) => ['id' => $v->id, 'name' => $v->name]
+            + $this->price($p, $sale ? $v->sale_price ?? $v->price : $v->price, $v->price, $v->stock))->all();
+    }
+
+    /** Loại đại diện cho sản phẩm ở danh sách: rẻ nhất trong các loại còn hàng, hết sạch thì rẻ nhất. */
+    private static function cheapest(array $variants): ?array
+    {
+        return collect($variants)->sortBy([['in_stock', 'desc'], ['price', 'asc']])->first();
     }
 
     private function name(Product $p): string

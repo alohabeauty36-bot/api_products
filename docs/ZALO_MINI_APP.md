@@ -78,6 +78,9 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - Trường chữ không có dữ liệu là `""`, khi đó ẩn dòng đó.
 - `logo` là link ảnh đặt thẳng vào `<img>`, đổi ở trang quản trị. Trống hoặc không tải được thì dùng logo đi kèm trong app (`src/logo.png`).
 - `price` là giá khách trả. `old_price` khác `null` là món đang giảm: hiện thêm giá gốc gạch ngang.
+- `variants` khác trống là món bán theo phân loại (combo 1 hộp, 2 hộp...): khách phải chọn một loại, mỗi loại có `price`, `old_price`, `sale_until`, `in_stock` riêng. `variant_name` là tên nhóm, ghi phía trên các lựa chọn, trống thì ghi "Phân loại". Loại hết hàng vẫn hiện nhưng không bấm được.
+- Món có `variants` thì `price`, `old_price`, `sale_until` bên ngoài là của loại rẻ nhất còn hàng: ở danh sách ghi "Từ", nút thêm nhanh thì mở trang sản phẩm để chọn loại.
+- `items[].variant_id` khi đặt hàng là `id` của loại khách chọn. Không gửi thì máy chủ bán loại rẻ nhất còn hàng. Loại đã bị xóa hoặc không đủ hàng thì lỗi `OUT_OF_STOCK`. Trong đơn, `name` đã có sẵn tên loại, ví dụ `Trà hoa cúc (2 Hộp)`.
 - `sale_until` là lúc hết giảm giá, `null` là không giảm hoặc chưa định ngày.
 - `GET /store/best-sellers` trả tối đa 10 món còn hàng, bán nhiều nhất trước, tính từ đơn cửa hàng đã xác nhận trong 90 ngày. Dưới 3 món hoặc lỗi thì ẩn kệ Bán chạy.
 - Phí giao: tiền hàng sau khi trừ voucher đạt `free_ship_from` (lớn hơn 0) thì miễn phí. Không thì theo khu vực khách chọn trong `shipping_zones`, nơi không có trong danh sách tính `shipping_fee`. Danh sách trống thì không hỏi khu vực.
@@ -222,8 +225,11 @@ export type Page<T> = { page: number; total_pages: number; items: T[] };
  */
 export type Store = { name: string; logo?: string; phone: string; shipping_fee: number; free_ship_from?: number; shipping_zones?: { name: string; fee: number }[]; first_order?: { discount: number; min_goods: number } | null };
 export type Category = { id: number; name: string };
-/** product_line: tên danh mục, trống là chưa xếp. old_price: giá gốc khi đang giảm, null là không giảm. sale_until: lúc hết giảm, null là chưa định. */
-export type ProductCard = { id: string; name: string; image: string; price: number; old_price?: number | null; sale_until?: string | null; in_stock: boolean; product_line: string };
+/** Một phân loại (combo) của sản phẩm, giá riêng từng loại. */
+export type Variant = { id: number; name: string; price: number; old_price: number | null; sale_until: string | null; in_stock: boolean };
+/** product_line: tên danh mục, trống là chưa xếp. old_price: giá gốc khi đang giảm, null là không giảm. sale_until: lúc hết giảm, null là chưa định.
+ * variants: các loại để khách chọn, trống là bán một loại; khi đó price là giá loại rẻ nhất còn hàng. variant_name: tên nhóm, ví dụ Combo. */
+export type ProductCard = { id: string; name: string; image: string; price: number; old_price?: number | null; sale_until?: string | null; in_stock: boolean; product_line: string; variant_name?: string; variants?: Variant[] };
 export type ProductDetail = ProductCard & {
   description: string; images: string[];
   ingredients: string; pack_spec: string; weight: string; brand: string; origin: string;
@@ -241,7 +247,7 @@ export type Points = {
 export type NewOrder = {
   ref: string;
   method: "cod" | "bank";
-  items: { product_id: string; quantity: number }[];
+  items: { product_id: string; variant_id?: number; quantity: number }[];
   receiver: { name: string; phone: string; address: string };
   note: string;
   zone?: string;
@@ -253,7 +259,7 @@ export type Order = {
   status: "new" | "confirmed" | "shipping" | "done" | "canceled";
   method: "cod" | "bank";
   payment: "unpaid" | "paid" | "refunded";
-  items: { product_id: string; name: string; image: string; price: number; quantity: number }[];
+  items: { product_id: string; variant_id?: number; name: string; image: string; price: number; quantity: number }[];
   shipping_fee: number; total: number;
   points: number; points_used: number; reward: { id: number; name: string; discount: number } | null;
   receiver: { name: string; phone: string; address: string }; note: string;
@@ -280,7 +286,7 @@ Zalo báo máy chủ có thể chậm vài giây, khi đó `checkout` vẫn còn
 
 **Mã QR chuyển khoản**: vẽ từ `bank.qr` bằng thư viện `qrcode` (`npm i qrcode`), kèm nút chép số tài khoản, số tiền và nội dung.
 
-**Giỏ hàng**: lưu `[{ product_id, quantity }]` bằng `nativeStorage` của `zmp-sdk/apis`. Mini App không có cookie hay `localStorage`. Phải xin quyền Native Storage ở Mini App Center, chưa được duyệt thì khách thường gặp lỗi, nên bọc `try/catch` và vẫn cho mua khi không lưu được.
+**Giỏ hàng**: lưu `[{ product_id, variant_id, quantity }]` bằng `nativeStorage` của `zmp-sdk/apis`. Mini App không có cookie hay `localStorage`. Phải xin quyền Native Storage ở Mini App Center, chưa được duyệt thì khách thường gặp lỗi, nên bọc `try/catch` và vẫn cho mua khi không lưu được.
 
 Trên trình duyệt máy tính, `getAccessToken`, thanh toán và `nativeStorage` không chạy đầy đủ. Thử các phần này trong ứng dụng Zalo.
 
@@ -293,7 +299,7 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Tài khoản.
 | Màn hình | Nội dung | API |
 |---|---|---|
 | Cửa hàng | Ô tìm kiếm, banner chạy, ưu đãi đơn đầu tiên, dải điểm, kệ Đang giảm giá, kệ Bán chạy, menu và kệ theo danh mục. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getPoints` khi đã quan tâm |
-| Chi tiết | Ảnh, tên, giá, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
+| Chi tiết | Ảnh, tên, giá, chọn phân loại, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
 | Giỏ hàng | Đổi số lượng, xóa, tạm tính, phí giao hàng, còn thiếu bao nhiêu thì được miễn phí giao, nút Đặt hàng | `getProduct`, `getStore` |
 | Đặt hàng | Tên, số điện thoại, tỉnh thành, xã phường, số nhà, khu vực giao hàng khi cửa hàng có chia, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
 | Đơn hàng | Lọc theo trạng thái, danh sách đơn: mã, ngày, ảnh, tổng tiền, trạng thái, nút Mua lại. Mục Đã giao là Lịch sử mua hàng | `getOrders` |
@@ -330,6 +336,7 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Tài khoản.
 - [ ] Chọn từng khu vực giao hàng, và đơn đủ mức miễn phí giao: tổng tiền trước khi đặt khớp với đơn
 - [ ] Bấm chia sẻ ở chi tiết sản phẩm, gửi cho một tài khoản khác: người nhận bấm vào thì mở đúng món đó
 - [ ] Khách mới đặt đơn đủ mức: được giảm đúng số tiền, đơn thứ hai không giảm nữa. Xóa app rồi vào lại bằng tài khoản đã mua: app báo không còn ưu đãi và hiện tổng mới trước khi đặt
+- [ ] Món bán theo combo: chọn từng loại thấy đúng giá, bỏ hai loại vào giỏ thành hai dòng, đơn ghi đúng tên loại và trừ đúng tồn kho của loại đó
 - [ ] Hết hàng khi đang đặt: báo đúng sản phẩm, giỏ còn nguyên
 - [ ] Đóng màn hình thanh toán giữa chừng: đơn vẫn xem được, có nút Tiếp tục thanh toán
 - [ ] Đổi voucher: `total` của đơn và số tiền trong màn hình thanh toán Zalo khớp nhau, điểm chỉ trừ một lần dù bấm lại
