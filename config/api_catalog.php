@@ -37,6 +37,8 @@ return [
         'off_warning' => 'Trang chủ Mini App không hiện banner. Mua hàng không bị ảnh hưởng.'],
     'GET v1/store/categories' => ['name' => 'Danh mục sản phẩm', 'about' => 'Menu chọn loại hàng trên trang chủ Zalo Mini App', 'auth' => 'none', 'per' => 'ip', 'limit' => 300, 'off' => true,
         'off_warning' => 'Menu trên Mini App không theo thứ tự bạn đặt. Mua hàng không bị ảnh hưởng.'],
+    'GET v1/store/best-sellers' => ['name' => 'Sản phẩm bán chạy', 'about' => 'Kệ Bán chạy trên trang chủ Zalo Mini App', 'auth' => 'none', 'per' => 'ip', 'limit' => 300, 'off' => true,
+        'off_warning' => 'Trang chủ Mini App không hiện kệ Bán chạy. Mua hàng không bị ảnh hưởng.'],
     'POST v1/store/login' => ['name' => 'Người mua đăng nhập', 'about' => 'Xác nhận tài khoản Zalo của người mua', 'auth' => 'none', 'per' => 'ip', 'limit' => 60, 'off' => true,
         'off_warning' => 'Người mua không đặt hàng và không xem được đơn.'],
     'POST v1/store/orders' => ['name' => 'Đặt hàng', 'about' => 'Tạo đơn bán lẻ, trừ tồn kho', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 30, 'off' => true,

@@ -44,6 +44,16 @@ class StoreOrder extends Model
         return (int) self::query()->where('buyer', $buyer)->when($lock, fn ($query) => $query->lockForUpdate())->selectRaw(self::BALANCE.' as n')->value('n');
     }
 
+    /**
+     * Người mua chưa có đơn nào. Đơn hủy trước khi giao không tính, để khách đặt nhầm còn dùng được ưu đãi; trả hàng sau khi giao thì đã tính là mua.
+     * lock: đang đặt đơn, để hai đơn gửi cùng lúc không cùng được ưu đãi.
+     */
+    public static function isFirst(string $buyer, bool $lock = false): bool
+    {
+        return ! self::query()->where('buyer', $buyer)->where(fn ($query) => $query->where('status', '<>', 'canceled')->orWhereNotNull('done_at'))
+            ->when($lock, fn ($query) => $query->lockForUpdate())->first('id');
+    }
+
     /** Số đơn theo từng trạng thái, luôn đủ mọi trạng thái. */
     public static function counts(Builder $orders): array
     {

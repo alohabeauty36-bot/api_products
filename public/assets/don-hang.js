@@ -35,7 +35,7 @@ async function orderDialog(id, reload, tab = 'don') {
         h('h3', {}, 'Người nhận'), h('p', {}, `${o.receiver.name}, `, h('a', { href: `tel:${o.receiver.phone}` }, o.receiver.phone), sub(o.receiver.address), o.zone && sub(`Khu vực: ${o.zone}`), o.note && sub(`Ghi chú của khách: ${o.note}`)),
         (o.carrier || o.tracking_code) && h('p', {}, 'Vận đơn: ', [o.carrier, o.tracking_code].filter(Boolean).join(', ')),
         table(['Sản phẩm', 'Giá', 'Số lượng', 'Thành tiền'], [...o.items.map((i) => [i.name, num(money(i.price)), num(i.quantity), num(money(i.price * i.quantity))]),
-            ...(o.reward ? [[`Đổi ${points(o.points_used)}: ${o.reward.name}`, '', '', num(o.reward.discount ? `-${money(o.reward.discount)}` : 'Quà tặng')]] : []),
+            ...(o.reward ? [[o.points_used ? `Đổi ${points(o.points_used)}: ${o.reward.name}` : o.reward.name, '', '', num(o.reward.discount ? `-${money(o.reward.discount)}` : 'Quà tặng')]] : []),
             ['Phí giao hàng', '', '', num(money(o.shipping_fee))], [h('b', {}, 'Tổng cộng'), '', '', num(h('b', {}, money(o.total)))]], ''),
         o.points > 0 && alive && o.payment !== 'refunded' && h('p', { className: 'muted' }, `Khách được ${points(o.points)} khi đơn đã giao và đã thu tiền.`),
         h('div', { className: 'foot' }, h('div', { className: 'bar' },

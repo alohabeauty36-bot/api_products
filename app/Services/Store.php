@@ -22,6 +22,7 @@ class Store
     public const DEFAULTS = ['enabled' => false, 'name' => '', 'logo' => '', 'phone' => '', 'shipping_fee' => 0, 'point_spend' => 0, 'bank_bin' => '', 'account_no' => '',
         'account_name' => '', 'app_id' => '', 'app_secret' => '', 'private_key' => '', 'sandbox' => false,
         'free_ship_from' => 0, 'shipping_zones' => [],      // [{name, fee}]; nơi khác tính theo shipping_fee
+        'first_discount' => 0, 'first_min' => 0,            // giảm cho đơn đầu tiên khi tiền hàng đạt first_min, 0 = không có
         'hold_hours' => 0,                                  // đơn chuyển khoản chưa trả tiền quá số giờ này thì tự hủy, 0 = không
         'low_stock' => 5, 'auto_confirm' => false, 'telegram_token' => '', 'telegram_chat' => '',
         'test_login' => null];
@@ -60,6 +61,14 @@ class Store
         }
 
         return (int) (collect($config['shipping_zones'])->firstWhere('name', $zone)['fee'] ?? $config['shipping_fee']);
+    }
+
+    /** Ưu đãi đơn đầu tiên để Mini App quảng cáo, null là cửa hàng không bật. */
+    public static function firstOrder(): ?array
+    {
+        ['first_discount' => $discount, 'first_min' => $min] = self::config();
+
+        return $discount > 0 ? ['discount' => $discount, 'min_goods' => $min] : null;
     }
 
     /** Đơn chuyển khoản mới đặt, quá giờ giữ hàng mà chưa có tiền. */

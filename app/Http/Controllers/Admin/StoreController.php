@@ -397,7 +397,7 @@ class StoreController
     {
         $names = ['name' => 'tên cửa hàng', 'logo' => 'link logo', 'phone' => 'số điện thoại', 'shipping_fee' => 'phí giao hàng', 'point_spend' => 'số tiền được 1 điểm', 'bank_bin' => 'ngân hàng', 'account_no' => 'số tài khoản',
             'account_name' => 'tên chủ tài khoản', 'app_id' => 'Mini App ID', 'app_secret' => 'App Secret', 'private_key' => 'Private Key',
-            'free_ship_from' => 'mức miễn phí giao', 'hold_hours' => 'số giờ giữ hàng', 'low_stock' => 'mức sắp hết hàng', 'telegram_token' => 'Bot token', 'telegram_chat' => 'Chat ID',
+            'free_ship_from' => 'mức miễn phí giao', 'first_discount' => 'số tiền giảm cho đơn đầu tiên', 'first_min' => 'đơn tối thiểu', 'hold_hours' => 'số giờ giữ hàng', 'low_stock' => 'mức sắp hết hàng', 'telegram_token' => 'Bot token', 'telegram_chat' => 'Chat ID',
             'shipping_zones.*.name' => 'tên khu vực', 'shipping_zones.*.fee' => 'phí giao của khu vực'];
         $data = $request->validate(['enabled' => 'required|boolean', 'sandbox' => 'required|boolean', 'name' => 'nullable|string|max:100', 'logo' => 'nullable|string|max:500',
             'phone' => ['nullable', 'string', 'regex:/^0\d{8,10}$/'], 'shipping_fee' => 'nullable|integer|min:0|max:10000000',
@@ -406,6 +406,7 @@ class StoreController
             'account_name' => 'nullable|string|max:60', 'app_id' => ['nullable', 'string', 'regex:/^\d{5,30}$/'],
             'app_secret' => 'nullable|string|max:200', 'private_key' => 'nullable|string|max:200',
             'free_ship_from' => 'sometimes|nullable|integer|min:0|max:1000000000', 'hold_hours' => 'sometimes|nullable|integer|min:0|max:720', 'low_stock' => 'sometimes|nullable|integer|min:0|max:100000',
+            'first_discount' => 'sometimes|nullable|integer|min:0|max:1000000000', 'first_min' => 'sometimes|nullable|integer|min:0|max:1000000000',
             'shipping_zones' => 'sometimes|nullable|list|max:70', 'shipping_zones.*.name' => 'required|string|max:60|distinct:ignore_case', 'shipping_zones.*.fee' => 'required|integer|min:0|max:10000000',
             'auto_confirm' => 'sometimes|boolean', 'telegram_token' => ['nullable', 'string', 'max:200', 'regex:/^\d+:[A-Za-z0-9_-]{20,}$/'], 'telegram_chat' => ['sometimes', 'nullable', 'string', 'regex:/^-?\d{1,20}$/']],
             ['telegram_token.regex' => 'Bot token không đúng dạng. Chép nguyên dòng token @BotFather gửi, ví dụ 123456:ABC...', 'shipping_zones.*.name.distinct' => 'Có hai khu vực trùng tên. Đặt tên khác nhau.'], $names);
@@ -421,7 +422,7 @@ class StoreController
         $data['shipping_fee'] = (int) ($data['shipping_fee'] ?? 0);
         $data['point_spend'] = (int) ($data['point_spend'] ?? 0);
         $data['account_name'] = strtoupper(Str::ascii((string) ($data['account_name'] ?? '')));
-        foreach (['free_ship_from', 'hold_hours', 'low_stock'] as $key) {
+        foreach (['free_ship_from', 'first_discount', 'first_min', 'hold_hours', 'low_stock'] as $key) {
             if (array_key_exists($key, $data)) {
                 $data[$key] = (int) $data[$key];
             }
@@ -435,6 +436,9 @@ class StoreController
             throw ApiException::invalid('Muốn mở cửa hàng thì điền thêm: '.implode(', ', array_intersect_key($names, $missing)).'.');
         }
         $config = array_merge(Store::config(), $data);
+        if ($config['first_discount'] > 0 && $config['first_min'] <= $config['first_discount']) {
+            throw ValidationException::withMessages(['first_min' => 'Đơn tối thiểu phải lớn hơn số tiền giảm. Tăng đơn tối thiểu, hoặc bỏ trống số tiền giảm để tắt ưu đãi.']);
+        }
         if ($config['auto_confirm']) {
             if ($config['account_no'] === '') {
                 throw ValidationException::withMessages(['account_no' => 'Điền tài khoản nhận tiền rồi mới bật tự xác nhận chuyển khoản.']);
