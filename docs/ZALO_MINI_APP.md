@@ -154,8 +154,11 @@ import { CheckoutSDK, getAccessToken } from "zmp-sdk/apis";
 
 const API_URL: string = import.meta.env.VITE_API_URL; // ví dụ https://api.tenmien.vn/v1, không có dấu / ở cuối
 
+/** Phần kèm theo lỗi khi đặt hàng. fields: lỗi từng ô. first_discount: ưu đãi đơn đầu tiên còn được giảm. */
+export type ErrorExtra = { fields?: Record<string, string | string[]>; first_discount?: number };
+
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string, public extra: Record<string, any> = {}) {
+  constructor(public status: number, public code: string, message: string, public extra: ErrorExtra = {}) {
     super(message);
   }
 }
@@ -172,7 +175,8 @@ async function call<T>(method: "GET" | "POST", path: string, data?: unknown, tok
   }
   const json = await res.json().catch(() => null);
   if (res.ok && json) return json;
-  const { code = `HTTP_${res.status}`, message = "Máy chủ đang lỗi. Thử lại sau ít phút.", ...extra } = json?.error ?? {};
+  const error: ErrorExtra & { code?: string; message?: string } = json?.error ?? {};
+  const { code = `HTTP_${res.status}`, message = "Máy chủ đang lỗi. Thử lại sau ít phút.", ...extra } = error;
   throw new ApiError(res.status, code, message, extra);
 }
 
