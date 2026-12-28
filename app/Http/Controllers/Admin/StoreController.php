@@ -74,6 +74,56 @@ class StoreController
         return $this->rewards();
     }
 
+    /** Danh mục sản phẩm trên Mini App. products: số sản phẩm đã xếp vào, visible: trong đó khách đang thấy. */
+    public function categories(): JsonResponse
+    {
+        $count = fn ($query) => $query->whereNotNull('store_products.category_id')->groupBy('store_products.category_id')
+            ->selectRaw('store_products.category_id, count(*) as n')->pluck('n', 'category_id');
+        $all = $count(DB::table('store_products'));
+        $visible = $count(Product::query()->retail()->toBase());
+
+        return response()->json(['items' => DB::table('store_categories')->orderBy('position')->orderBy('id')->get()
+            ->map(fn ($c) => (array) $c + ['products' => (int) ($all[$c->id] ?? 0), 'visible' => (int) ($visible[$c->id] ?? 0)])]);
+    }
+
+    public function saveCategory(Request $request, ?int $category = null): JsonResponse
+    {
+        $order = 'Thứ tự là số từ 1.';
+        $data = $request->validate(['name' => 'required|string|max:40', 'position' => 'required|integer|min:1|max:1000000'],
+            ['position.required' => $order, 'position.integer' => $order, 'position.min' => $order], ['name' => 'tên danh mục', 'position' => 'thứ tự']);
+        $all = DB::table('store_categories')->pluck('name', 'id');
+        if ($category && ! isset($all[$category])) {
+            throw ApiException::notFound('Danh mục này đã bị xóa. Tải lại trang để xem danh sách mới.');
+        }
+        $name = mb_strtolower($data['name']);
+        if ($name === 'tất cả') {
+            throw ValidationException::withMessages(['name' => 'Mini App đã có sẵn mục Tất cả. Đặt tên khác.']);
+        }
+        if ($all->except([$category])->contains(fn ($other) => mb_strtolower($other) === $name)) {
+            throw ValidationException::withMessages(['name' => 'Đã có danh mục tên này. Đặt tên khác hoặc sửa danh mục cũ.']);
+        }
+        DB::transaction(function () use ($category, $data) {
+            $others = DB::table('store_categories')->where('id', '<>', $category ?? 0);
+            if ($others->clone()->where('position', $data['position'])->exists()) {
+                $others->where('position', '>=', $data['position'])->increment('position');      // nhường chỗ, để điền 1 là đứng đầu thật
+            }
+            $category ? DB::table('store_categories')->where('id', $category)->update($data) : DB::table('store_categories')->insert($data);
+        });
+
+        return $this->categories();
+    }
+
+    /** Sản phẩm trong danh mục vẫn bán, chỉ thành chưa xếp. Banner đang mở danh mục này vẫn chạy nhưng không mở gì. */
+    public function deleteCategory(int $category): JsonResponse
+    {
+        DB::transaction(function () use ($category) {
+            DB::table('store_banners')->where(['link_type' => 'line', 'link_value' => (string) $category])->update(['link_type' => 'none', 'link_value' => '']);
+            DB::table('store_categories')->where('id', $category)->delete();
+        });
+
+        return $this->categories();
+    }
+
     /** preview: ảnh như khách thấy, để trang quản trị vẽ thử. */
     public function banners(): JsonResponse
     {
@@ -124,8 +174,9 @@ class StoreController
             return $id ?? ($active || $value === '' ? throw ValidationException::withMessages(['link_value' => 'Sản phẩm này chưa bán lẻ. Đặt giá ở tab Sản phẩm trước, hoặc chọn sản phẩm khác.']) : $value);
         }
         if ($type === 'line') {
-            return in_array($value, config('shoppe.product_lines'), true) ? $value
-                : throw ValidationException::withMessages(['link_value' => 'Chọn một loại hàng trong danh sách.']);
+            $id = ctype_digit($value) ? DB::table('store_categories')->where('id', $value)->value('id') : null;
+
+            return $id ? (string) $id : throw ValidationException::withMessages(['link_value' => 'Chọn một danh mục trong danh sách.']);
         }
 
         return '';
@@ -178,10 +229,11 @@ class StoreController
         $like = '%'.addcslashes($q, '%_\\').'%';
         $status = (string) $request->query('status');
         $retail = DB::table('store_products')->get()->keyBy('product_id');
+        $categories = DB::table('store_categories')->pluck('name', 'id');
         $all = Product::query()->withCurrentContents()
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereAny(['id', 'sku'], 'like', $like)
                 ->orWhereHas('contents', fn ($c) => $c->where('name', 'like', $like))))
-            ->orderBy('id')->get()->map(function (Product $p) use ($retail) {
+            ->orderBy('id')->get()->map(function (Product $p) use ($retail, $categories) {
                 $name = $p->currentContents()->first()?->name;
                 $sale = $retail[$p->id] ?? null;
                 // Cùng điều kiện với Product::scopeReady, là thứ quyết định người mua có thấy sản phẩm
@@ -192,7 +244,8 @@ class StoreController
                 };
 
                 return ['id' => $p->id, 'name' => Product::firstVariant((string) $name), 'problem' => $problem,
-                    'retail' => $sale ? ['price' => (int) $sale->price, 'stock' => (int) $sale->stock] : null,
+                    'product_line' => (string) $p->product_line, 'category' => $categories[$sale?->category_id] ?? '',
+                    'retail' => $sale ? ['price' => (int) $sale->price, 'stock' => (int) $sale->stock, 'category_id' => $sale->category_id] : null,
                     'state' => match (true) {
                         ! $sale => 'none',
                         $problem !== '' => 'blocked',
@@ -208,18 +261,19 @@ class StoreController
             'items' => $found->forPage($page, self::PER_PAGE)->values()]);
     }
 
-    /** Giá và tồn kho bán lẻ. Giá trống là thôi bán lẻ. */
+    /** Giá, tồn kho và danh mục bán lẻ. Giá trống là thôi bán lẻ. Không gửi category_id thì giữ danh mục cũ. */
     public function product(Request $request, Product $product): JsonResponse
     {
-        $data = $request->validate(['price' => 'nullable|integer|min:1000|max:1000000000', 'stock' => 'required_with:price|nullable|integer|min:0|max:1000000'],
-            [], ['price' => 'giá bán lẻ', 'stock' => 'tồn kho']);
+        $data = $request->validate(['price' => 'nullable|integer|min:1000|max:1000000000', 'stock' => 'required_with:price|nullable|integer|min:0|max:1000000',
+            'category_id' => 'sometimes|nullable|integer|exists:store_categories,id'],
+            ['category_id' => 'Danh mục này đã bị xóa. Đóng cửa sổ rồi mở lại để chọn danh mục khác.'], ['price' => 'giá bán lẻ', 'stock' => 'tồn kho']);
         if (($data['price'] ?? null) === null) {
             DB::table('store_products')->where('product_id', $product->id)->delete();
         } else {
-            DB::table('store_products')->updateOrInsert(['product_id' => $product->id], ['price' => $data['price'], 'stock' => $data['stock']]);
+            DB::table('store_products')->updateOrInsert(['product_id' => $product->id], $data);
         }
 
-        return response()->json(['retail' => DB::table('store_products')->where('product_id', $product->id)->first(['price', 'stock'])]);
+        return response()->json(['retail' => DB::table('store_products')->where('product_id', $product->id)->first(['price', 'stock', 'category_id'])]);
     }
 
     public function settings(): JsonResponse

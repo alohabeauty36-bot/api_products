@@ -35,16 +35,34 @@ class StoreController
         return response()->json(['logo' => MediaLink::imageUrl($config['logo'], self::LOGO_WIDTH)] + array_intersect_key($config, array_flip(['name', 'phone', 'shipping_fee'])));
     }
 
-    /** Banner đang bật. Trỏ tới sản phẩm đã thôi bán lẻ thì vẫn hiện ảnh nhưng không mở gì. */
+    /** Banner đang bật. Trỏ tới sản phẩm đã thôi bán lẻ hoặc danh mục đã xóa thì vẫn hiện ảnh nhưng không mở gì. */
     public function banners(): JsonResponse
     {
         Store::open();
         $banners = DB::table('store_banners')->where('active', true)->orderBy('position')->orderBy('id')->limit(self::MAX_BANNERS)->get();
         $selling = Product::query()->retail()->whereIn('products.id', $banners->where('link_type', 'product')->pluck('link_value'))->pluck('products.id')->all();
+        $categories = DB::table('store_categories')->pluck('name', 'id');
 
-        return response()->json(['items' => $banners->map(fn ($b) => ['id' => $b->id, 'image' => MediaLink::imageUrl($b->image, self::BANNER_WIDTH), 'alt' => $b->alt,
-            'link' => $b->link_type === 'product' && ! in_array($b->link_value, $selling, true) ? ['type' => 'none', 'value' => '']
-                : ['type' => $b->link_type, 'value' => $b->link_value]])]);
+        $link = function (object $b) use ($selling, $categories): array {
+            $value = match ($b->link_type) {
+                'product' => in_array($b->link_value, $selling, true) ? $b->link_value : null,
+                'line' => $categories[$b->link_value] ?? null,
+                default => '',
+            };
+
+            return $value === null ? ['type' => 'none', 'value' => ''] : ['type' => $b->link_type, 'value' => $value];
+        };
+
+        return response()->json(['items' => $banners->map(fn ($b) => ['id' => $b->id, 'image' => MediaLink::imageUrl($b->image, self::BANNER_WIDTH), 'alt' => $b->alt, 'link' => $link($b)])]);
+    }
+
+    /** Menu chọn loại hàng. Danh mục chưa có sản phẩm nào khách thấy thì không gửi, để khách không mở ra trang trống. */
+    public function categories(): JsonResponse
+    {
+        Store::open();
+
+        return response()->json(['items' => DB::table('store_categories')->whereIn('id', Product::query()->retail()->select('store_products.category_id'))
+            ->orderBy('position')->orderBy('id')->get(['id', 'name'])]);
     }
 
     public function products(): JsonResponse
@@ -177,15 +195,15 @@ class StoreController
 
     private function onSale(): Builder
     {
-        return Product::query()->retail()
-            ->select('products.*', 'store_products.price as store_price', 'store_products.stock as store_stock')
+        return Product::query()->retail()->leftJoin('store_categories', 'store_categories.id', '=', 'store_products.category_id')
+            ->select('products.*', 'store_products.price as store_price', 'store_products.stock as store_stock', 'store_categories.name as store_category')
             ->withCurrentContents()->with(['media' => fn ($m) => $m->where('vip', false)->whereIn('kind', ['cover', 'image'])]);
     }
 
     private function card(Product $p): array
     {
         return ['id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? '', 'price' => (int) $p->store_price,
-            'in_stock' => $p->store_stock > 0, 'product_line' => (string) $p->product_line];
+            'in_stock' => $p->store_stock > 0, 'product_line' => (string) $p->store_category];
     }
 
     private function name(Product $p): string

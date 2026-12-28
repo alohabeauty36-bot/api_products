@@ -58,6 +58,7 @@ Khách quét mã QR trên thẻ thì mở Mini App ở trang Cửa hàng. Mọi 
 | `GET /store/products?page=` | `getProducts` | Không |
 | `GET /store/products/{id}` | `getProduct` | Không |
 | `GET /store/banners` | `getBanners` | Không |
+| `GET /store/categories` | `getCategories` | Không |
 | `POST /store/login` | `api.ts` tự gọi | Không |
 | `GET /store/points` | `getPoints` | Có |
 | `POST /store/orders` | `createOrder` | Có |
@@ -67,11 +68,13 @@ Khách quét mã QR trên thẻ thì mở Mini App ở trang Cửa hàng. Mọi 
 Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 
 - Danh sách trả 20 mục mỗi trang. Trang chủ tải lần lượt mọi trang sản phẩm để xếp kệ và tìm kiếm.
-- Banner: ảnh tỉ lệ 9:4, `link.type` là `product` (mã sản phẩm), `line` (tên loại hàng), `points` hoặc `none`. Lỗi hay trống thì ẩn cả dải.
+- Banner: ảnh tỉ lệ 9:4, `link.type` là `product` (mã sản phẩm), `line` (tên danh mục), `points` hoặc `none`. Lỗi hay trống thì ẩn cả dải.
 - `status` của `GET /store/orders` là các trạng thái cách nhau dấu phẩy. `counts` là số đơn theo từng trạng thái, không phụ thuộc `status`.
 - `image`, `images` đặt thẳng vào `<img>`. Ảnh lấy từ Google Drive có lúc không tải được, nên `image` trống hoặc lỗi thì hiện ảnh thay thế.
 - `description` là chữ thường có xuống dòng: hiện bằng `white-space: pre-line`, không dùng `dangerouslySetInnerHTML`.
-- `product_line` là `Trà`, `Cà phê`, `Ngũ cốc` hoặc `Khác`. Trường chữ không có dữ liệu là `""`, khi đó ẩn dòng đó.
+- Danh mục do cửa hàng tự đặt ở trang quản trị. `GET /store/categories` trả danh mục đang có sản phẩm, đúng thứ tự hiện trên menu. Tên không trùng nhau nên lọc sản phẩm bằng tên. Lỗi thì xếp menu theo sản phẩm đã tải.
+- `product_line` là tên danh mục của sản phẩm, `""` là chưa xếp: để vào mục Khác, đứng cuối.
+- Trường chữ không có dữ liệu là `""`, khi đó ẩn dòng đó.
 - `logo` là link ảnh đặt thẳng vào `<img>`, đổi ở trang quản trị. Trống hoặc không tải được thì dùng logo đi kèm trong app (`src/logo.png`).
 - `shipping_fee` là một mức cố định cho mọi đơn.
 - `quantity` từ 1 đến 99, mỗi đơn tối đa 50 sản phẩm khác nhau.
@@ -184,6 +187,8 @@ export const getProducts = (page = 1) => call<Page<ProductCard>>("GET", `/store/
 export const getProduct = (id: string) => call<ProductDetail>("GET", `/store/products/${id}`);
 /** Máy chủ chưa có API này thì trả lỗi, trang chủ tự ẩn banner. */
 export const getBanners = () => call<{ items: Banner[] }>("GET", "/store/banners");
+/** Menu trang chủ, đúng thứ tự cửa hàng đặt. Máy chủ bản cũ chưa có API này thì trả lỗi. */
+export const getCategories = () => call<{ items: Category[] }>("GET", "/store/categories");
 export const getPoints = () => callAsBuyer<Points>("GET", "/store/points");
 /** status: các trạng thái cách nhau dấu phẩy, trống là mọi đơn. */
 export const getOrders = (page = 1, status = "") =>
@@ -199,6 +204,8 @@ export const pay = (checkout: Checkout) => CheckoutSDK.createOrder(checkout);
 export type Page<T> = { page: number; total_pages: number; items: T[] };
 /** logo: link ảnh, trống là chưa đặt. Máy chủ bản cũ không có trường này. */
 export type Store = { name: string; logo?: string; phone: string; shipping_fee: number };
+export type Category = { id: number; name: string };
+/** product_line: tên danh mục, trống là chưa xếp. */
 export type ProductCard = { id: string; name: string; image: string; price: number; in_stock: boolean; product_line: string };
 export type ProductDetail = ProductCard & {
   description: string; images: string[];
@@ -264,7 +271,7 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Tài khoản.
 
 | Màn hình | Nội dung | API |
 |---|---|---|
-| Cửa hàng | Ô tìm kiếm, banner chạy, kệ theo loại hàng, dải điểm. Mỗi món có ảnh, tên, giá, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getBanners`, `getPoints` khi đã quan tâm |
+| Cửa hàng | Ô tìm kiếm, banner chạy, menu và kệ theo danh mục, dải điểm. Mỗi món có ảnh, tên, giá, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getPoints` khi đã quan tâm |
 | Chi tiết | Ảnh, tên, giá, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nhắn cửa hàng về món này | `getProduct` |
 | Giỏ hàng | Đổi số lượng, xóa, tạm tính, phí giao hàng, nút Đặt hàng | `getProduct`, `getStore` |
 | Đặt hàng | Tên, số điện thoại, địa chỉ, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |

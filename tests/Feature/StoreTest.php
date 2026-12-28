@@ -111,7 +111,7 @@ class StoreTest extends TestCase
         $all = $list();
         $this->assertSame(['total' => 5, 'selling' => 1, 'out' => 1, 'blocked' => 2, 'none' => 1], $all['counts']);
         $rows = array_column($all['items'], null, 'id');
-        $this->assertSame(['Trà hoa cúc 30 gói', '', ['price' => 150000, 'stock' => 10]], [$rows['tra-hoa-cuc']['name'], $rows['tra-hoa-cuc']['problem'], $rows['tra-hoa-cuc']['retail']]);
+        $this->assertSame(['Trà hoa cúc 30 gói', '', ['price' => 150000, 'stock' => 10, 'category_id' => null]], [$rows['tra-hoa-cuc']['name'], $rows['tra-hoa-cuc']['problem'], $rows['tra-hoa-cuc']['retail']]);
         $this->assertStringContainsString('đang ẩn', $rows['dang-an']['problem']);
         $this->assertStringContainsString('Chưa có tên', $rows['chua-viet']['problem']);
         $this->assertNull($rows['khong-ban']['retail']);
@@ -310,6 +310,74 @@ class StoreTest extends TestCase
         $this->getJson('/v1/admin/store/orders?buyer=111', $admin)->assertJsonCount(2, 'items')->assertJsonPath('counts.total', 2)->assertJsonPath('counts.done', 1);
     }
 
+    private function categoryId(string $name): int
+    {
+        return DB::table('store_categories')->where('name', $name)->value('id');
+    }
+
+    private function category(array $data, ?int $id = null)
+    {
+        return $this->json($id ? 'PUT' : 'POST', '/v1/admin/store/categories'.($id ? "/$id" : ''), $data + ['position' => 1], $this->adminHeaders());
+    }
+
+    public function test_danh_muc_them_sua_xoa_va_menu_mini_app(): void
+    {
+        $admin = $this->adminHeaders();
+        $this->assertApiError($this->getJson('/v1/store/categories'), 503, 'STORE_CLOSED');
+        $this->shop();
+        $this->onSale();
+        $this->onSale('banh-dau');
+        $this->getJson('/v1/store/categories')->assertOk()->assertExactJson(['items' => []]);     // chưa xếp sản phẩm nào
+
+        $cake = array_column($this->category(['name' => ' Bánh kẹo ', 'position' => 9])->assertOk()->assertJsonCount(5, 'items')->json('items'), 'id', 'name')['Bánh kẹo'];
+        $tea = $this->categoryId('Trà');
+        $put = fn (string $id, array $with) => $this->putJson("/v1/admin/products/$id/retail", $with + ['price' => 150000, 'stock' => 10], $admin);
+        $put('banh-dau', ['category_id' => $cake])->assertOk()->assertJsonPath('retail.category_id', $cake);
+        $put('tra-hoa-cuc', ['category_id' => $tea])->assertOk();
+        $put('tra-hoa-cuc', ['stock' => 5])->assertOk()->assertJsonPath('retail.category_id', $tea);      // không gửi thì giữ nguyên
+        $this->assertApiError($put('tra-hoa-cuc', ['category_id' => 999999]), 422, 'INVALID_INPUT');
+        $this->getJson('/v1/store/categories')->assertExactJson(['items' => [['id' => $tea, 'name' => 'Trà'], ['id' => $cake, 'name' => 'Bánh kẹo']]]);
+        $this->getJson('/v1/store/products/banh-dau')->assertJsonPath('product_line', 'Bánh kẹo');
+
+        // Đổi tên, đổi thứ tự: menu, sản phẩm và banner theo ngay
+        $this->banner(['link_type' => 'line', 'link_value' => (string) $cake])->assertOk();
+        $this->category(['name' => 'Bánh'], $cake)->assertOk();
+        $this->category(['name' => 'Trà', 'position' => 2], $tea)->assertOk();
+        $this->assertSame(['Bánh', 'Trà'], array_column($this->getJson('/v1/store/categories')->json('items'), 'name'));
+        $this->getJson('/v1/store/banners')->assertJsonPath('items.0.link', ['type' => 'line', 'value' => 'Bánh']);
+        $this->assertSame([1, 1], array_values(array_intersect_key($this->getJson('/v1/admin/store/categories', $admin)->json('items.0'), ['products' => 0, 'visible' => 0])));
+
+        // Sản phẩm ẩn thì danh mục rời menu nhưng vẫn còn ở trang quản trị
+        Product::query()->whereKey('tra-hoa-cuc')->update(['active' => false]);
+        $this->getJson('/v1/store/categories')->assertJsonCount(1, 'items');
+
+        // Xóa: sản phẩm vẫn bán, banner không mở gì
+        $this->deleteJson("/v1/admin/store/categories/$cake", [], $admin)->assertOk()->assertJsonCount(4, 'items');
+        $this->getJson('/v1/store/products')->assertJsonCount(1, 'items')->assertJsonPath('items.0.product_line', '');
+        $this->getJson('/v1/store/banners')->assertJsonPath('items.0.link', ['type' => 'none', 'value' => '']);
+        $this->assertApiError($this->category(['name' => 'Bánh'], $cake), 404, 'NOT_FOUND');
+    }
+
+    public function test_danh_muc_dien_sai_va_chi_quan_tri_sua_duoc(): void
+    {
+        foreach (['name' => [['name' => ''], ['name' => 'TRÀ'], ['name' => 'tất cả'], ['name' => str_repeat('a', 41)]], 'position' => [['name' => 'Bánh', 'position' => 0]]] as $input => $cases) {
+            foreach ($cases as $case) {
+                $res = $this->category($case);
+                $this->assertApiError($res, 422, 'INVALID_INPUT');
+                $this->assertSame([$input], array_keys($res->json('error.fields')), json_encode($case));
+            }
+        }
+        $this->assertSame(['Cá', 'Trà'], array_column(array_slice($this->category(['name' => 'Cá'])->assertOk()->json('items'), 0, 2), 'name'), 'Điền thứ tự 1 là đứng đầu');
+        $this->category(['name' => 'Cà'])->assertOk();        // khác dấu là khác danh mục
+        $id = $this->categoryId('Trà');
+        $this->category(['name' => 'trà'], $id)->assertOk();
+        $this->shop();
+        foreach ([['GET', ''], ['POST', ''], ['PUT', "/$id"], ['DELETE', "/$id"]] as [$method, $path]) {
+            $this->assertApiError($this->json($method, "/v1/admin/store/categories$path"), 401, 'TOKEN_INVALID');
+            $this->assertApiError($this->json($method, "/v1/admin/store/categories$path", [], $this->buyer()), 401, 'TOKEN_INVALID');
+        }
+    }
+
     private function banner(array $with = [], ?int $id = null)
     {
         return $this->json($id ? 'PUT' : 'POST', '/v1/admin/store/banners'.($id ? "/$id" : ''), array_merge(['image' => 'https://drive.google.com/file/d/1AbCdEfGhIjK/view?usp=sharing',
@@ -323,7 +391,7 @@ class StoreTest extends TestCase
         $this->getJson('/v1/store/banners')->assertOk()->assertExactJson(['items' => []]);
         $this->onSale();
         $this->banner(['alt' => 'Thứ ba', 'position' => 3, 'link_type' => 'product', 'link_value' => 'tra-hoa-cuc'])->assertOk();
-        $this->banner(['alt' => 'Thứ nhất', 'link_type' => 'line', 'link_value' => 'Trà', 'image' => 'https://anh.vn/b.jpg'])->assertOk();
+        $this->banner(['alt' => 'Thứ nhất', 'link_type' => 'line', 'link_value' => (string) $this->categoryId('Trà'), 'image' => 'https://anh.vn/b.jpg'])->assertOk();
         $this->banner(['alt' => 'Đang tắt', 'position' => 2, 'active' => false])->assertOk();
         $items = $this->banner(['alt' => 'Thứ hai', 'position' => 2, 'link_type' => 'points', 'link_value' => 'thừa'])->assertOk()->assertJsonCount(4, 'items')->json('items');
         $this->assertSame([true, false], [$items[0]['active'], $items[1]['active']]);
@@ -350,7 +418,7 @@ class StoreTest extends TestCase
         $this->product('khong-ban-le');
         foreach (['image' => [['image' => 'http://anh.vn/b.jpg'], ['image' => 'https://drive.google.com/drive/folders/1AbCdEfGhIjK'], ['image' => null]], 'alt' => [['alt' => '']],
             'link_type' => [['link_type' => 'web'], ['link_type' => null]], 'position' => [['position' => 0], ['position' => 'đầu']],
-            'link_value' => [['link_type' => 'line', 'link_value' => 'Bánh'], ['link_type' => 'line'], ['link_type' => 'product'], ['link_type' => 'product', 'link_value' => 'khong-ban-le']]] as $input => $cases) {
+            'link_value' => [['link_type' => 'line', 'link_value' => 'Bánh'], ['link_type' => 'line', 'link_value' => '999999'], ['link_type' => 'line'], ['link_type' => 'product'], ['link_type' => 'product', 'link_value' => 'khong-ban-le']]] as $input => $cases) {
             foreach ($cases as $case) {
                 $res = $this->banner($case);
                 $this->assertApiError($res, 422, 'INVALID_INPUT');
