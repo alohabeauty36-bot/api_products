@@ -9,6 +9,7 @@ use App\Models\Setting;
 use App\Services\DriveSync;
 use App\Services\GoogleAccount;
 use App\Services\MediaLink;
+use App\Services\Store;
 use App\Services\Vault;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,12 @@ class SettingController
 {
     public function show(): JsonResponse
     {
+        $me = request()->attributes->get('account');
+        $store = array_intersect_key(Store::config(), array_flip(['enabled', 'name', 'phone', 'point_spend', 'low_stock']));
+        if ($me->isStaff()) {       // nhân viên chỉ cần đủ để vẽ trang, không thấy cài đặt chung
+            return response()->json(['permissions' => $me->permissions, 'two_step' => $me->totp_secret !== null, 'store' => $store,
+                'setup_open' => false, 'needs_update' => false, 'product_lines' => config('shoppe.product_lines')]);
+        }
         $google = GoogleAccount::saved();
 
         return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['plans_json', 'api_rules', 'security_json', 'vault_check', 'pay_json', 'store_json', 'notices_json', 'google_sa']) + [
@@ -27,7 +34,10 @@ class SettingController
             'google_sa_email' => $google?->email,
             'google_sa_broken' => Setting::all()['google_sa'] !== '' && $google === null,
             'setup_open' => config('shoppe.setup_key') !== '',
-            'two_step' => request()->attributes->get('account')->totp_secret !== null,
+            'permissions' => null,
+            'staff_permissions' => array_map(fn ($p) => ['name' => $p['name'], 'about' => $p['about']], config('admin_access.permissions')),
+            'store' => $store,
+            'two_step' => $me->totp_secret !== null,
             'needs_update' => count(glob(database_path('migrations/*.php'))) > DB::table('migrations')->count(),
             'plans' => Plan::all(),
             'plans_editable' => Plan::EDITABLE,

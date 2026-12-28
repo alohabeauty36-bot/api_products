@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\ApiException;
+use App\Http\Middleware\TokenAuth;
 use App\Models\Account;
 use App\Models\AppSetting;
 use App\Models\Device;
@@ -34,6 +35,9 @@ class AuthController
         $request->attributes->set('device', new Device(['device_id' => $data['device_id']]));       // cho nhật ký, kể cả khi bị từ chối
         $account = $login->check($request);
         $account->assertUsable();
+        if ($account->isStaff()) {
+            TokenAuth::checkStaff($account, $request, Token::APP);
+        }
 
         [$token, $device] = DB::transaction(function () use ($account, $data) {
             // Khóa dòng tài khoản: hai máy đăng nhập cùng lúc không lách được giới hạn số máy

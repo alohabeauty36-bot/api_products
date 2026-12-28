@@ -20,9 +20,9 @@ class Product extends Model
 
     protected $guarded = [];
 
-    protected $attributes = ['active' => true, 'drive_folder_id' => '', 'drive_error' => ''];
+    protected $attributes = ['active' => true, 'retail_only' => false, 'drive_folder_id' => '', 'drive_error' => ''];
 
-    protected $casts = ['active' => 'boolean', 'price' => 'integer', 'stock' => 'integer',
+    protected $casts = ['active' => 'boolean', 'retail_only' => 'boolean', 'price' => 'integer', 'stock' => 'integer',
         'drive_synced_at' => 'datetime'];
 
     public function batch(): BelongsTo
@@ -40,17 +40,23 @@ class Product extends Model
         return $this->hasMany(ProductMedia::class)->orderBy('position')->orderBy('id');
     }
 
-    /** Sản phẩm gửi được cho app: đang bán và đợt đang dùng có tên, mô tả. */
+    /** Sản phẩm gửi được cho app Shopee: đang bán, có tên, mô tả, và không phải hàng chỉ bán lẻ. */
     public function scopeReady(Builder $q): void
+    {
+        $q->listed()->where('retail_only', false);
+    }
+
+    /** Đang bán và đợt đang dùng có tên, mô tả. */
+    public function scopeListed(Builder $q): void
     {
         $q->where('active', true)->whereHas('contents',
             fn (Builder $c) => $c->whereColumn('product_contents.batch_id', 'products.batch_id'));
     }
 
-    /** Sản phẩm người mua thấy trên Zalo Mini App: gửi được và đã có giá bán lẻ. */
+    /** Sản phẩm người mua thấy trên Zalo Mini App: có tên, mô tả và đã có giá bán lẻ. */
     public function scopeRetail(Builder $q): void
     {
-        $q->ready()->join('store_products', 'store_products.product_id', '=', 'products.id');
+        $q->listed()->join('store_products', 'store_products.product_id', '=', 'products.id');
     }
 
     /**

@@ -42,7 +42,7 @@ class AdminAccount
             $account = Account::query()->firstOrNew(['username' => $username]);
             $created = ! $account->exists;
             $account->fill(['plan' => 'admin', 'password_hash' => Hash::make($password), 'locked' => false,
-                'max_shops' => null, 'max_devices' => null, 'expires_at' => null,
+                'max_shops' => null, 'max_devices' => null, 'expires_at' => null, 'permissions' => null,
                 'full_name' => $account->full_name ?: 'Quản trị viên',
                 'totp_secret' => null, 'totp_pending' => null, 'recovery_codes' => null])->save();
             $account->tokens()->delete();

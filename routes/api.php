@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\SecurityController;
 use App\Http\Controllers\Admin\SessionController;
 use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Admin\StoreController as AdminStoreController;
+use App\Http\Controllers\Admin\StoreReportController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ErrorReportController;
 use App\Http\Controllers\LibraryController;
@@ -65,12 +66,15 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
 
         Route::apiResource('accounts', AccountController::class);
         Route::post('accounts/{account}/renew', [AccountController::class, 'renew']);
+        Route::delete('accounts/{account}/renewals/{renewal}', [AccountController::class, 'undoRenewal'])->whereNumber('renewal');
         Route::delete('accounts/{account}/devices/{device}', [AccountController::class, 'removeDevice']);
         Route::delete('accounts/{account}/shops/{shop}', [AccountController::class, 'removeShop'])->whereNumber('shop');
         Route::get('revenue', [PaymentController::class, 'revenue']);
         Route::get('payments', [PaymentController::class, 'index']);
         Route::post('payments/{payment}/apply', [PaymentController::class, 'apply'])->whereNumber('payment');
         Route::delete('payments/{payment}', [PaymentController::class, 'ignore'])->whereNumber('payment');
+        Route::post('payments/{payment}/restore', [PaymentController::class, 'restore'])->whereNumber('payment');
+        Route::post('payments/{payment}/order', [PaymentController::class, 'attach'])->whereNumber('payment');
         Route::get('pay-settings', [PaymentController::class, 'settings']);
         Route::put('pay-settings', [PaymentController::class, 'update']);
         Route::post('pay-settings/key', [PaymentController::class, 'newKey']);
@@ -88,6 +92,10 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::put('products/{product}/retail', [AdminStoreController::class, 'product']);
         Route::get('store/products', [AdminStoreController::class, 'products']);
         Route::get('store/orders', [AdminStoreController::class, 'orders']);
+        Route::get('store/orders/{order}', [AdminStoreController::class, 'order'])->whereNumber('order');
+        Route::get('store/waiting', [AdminStoreController::class, 'waiting']);
+        Route::get('store/report', [StoreReportController::class, 'show']);
+        Route::get('store/report/orders', [StoreReportController::class, 'orders']);
         Route::patch('store/orders/{order}', [AdminStoreController::class, 'updateOrder'])->whereNumber('order');
         Route::get('store/customers', [AdminStoreController::class, 'customers']);
         Route::get('store/rewards', [AdminStoreController::class, 'rewards']);
@@ -104,6 +112,7 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::delete('store/banners/{banner}', [AdminStoreController::class, 'deleteBanner'])->whereNumber('banner');
         Route::get('store/settings', [AdminStoreController::class, 'settings']);
         Route::put('store/settings', [AdminStoreController::class, 'update']);
+        Route::post('store/telegram', [AdminStoreController::class, 'telegram']);
         Route::post('store/test-token', [AdminStoreController::class, 'testToken']);
 
         Route::get('settings', [SettingController::class, 'show']);

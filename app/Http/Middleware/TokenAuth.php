@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Exceptions\ApiException;
+use App\Models\Account;
 use App\Models\Token;
 use App\Services\RequestSignature;
 use Closure;
@@ -24,7 +25,12 @@ class TokenAuth
             RequestSignature::check($request, (string) $token->device?->public_key);
         }
         $token->account->assertUsable();
-        $token->touchUsed();
+        if ($token->account->isStaff()) {
+            self::checkStaff($token->account, $request, $scope);
+        }
+        if (! $request->is('v1/admin/store/waiting')) {      // trang tự hỏi mỗi phút, không tính là đang có người dùng
+            $token->touchUsed();
+        }
 
         $device = $token->device;
         if ($device) {
@@ -35,5 +41,19 @@ class TokenAuth
         }
 
         return $next($request);
+    }
+
+    /** Nhân viên chỉ gọi được API trong quyền của mình. Đọc lại mỗi lượt nên đổi quyền có hiệu lực ngay. */
+    public static function checkStaff(Account $account, Request $request, string $scope): void
+    {
+        if ($scope === Token::APP) {
+            throw new ApiException(403, 'ACCOUNT_LOCKED', 'Tài khoản nhân viên chỉ dùng cho trang quản trị, không dùng cho phần mềm này. Đăng nhập bằng tài khoản khác.');
+        }
+        $access = config('admin_access');
+        $allow = array_merge($access['any'], ...array_map(fn ($p) => $access['permissions'][$p]['allow'] ?? [], $account->permissions));
+        $path = substr($request->route()->uri(), strlen('v1/admin/'));
+        if (! array_intersect(["{$request->method()} $path", "* $path"], $allow)) {
+            throw new ApiException(403, 'NO_PERMISSION', 'Tài khoản của bạn chưa được cấp quyền làm việc này. Nhờ chủ cửa hàng cấp thêm quyền trong mục Tài khoản.');
+        }
     }
 }

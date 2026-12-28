@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use App\Casts\Sealed;
+use App\Exceptions\ApiException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 /** Đơn của người mua lẻ trên Zalo Mini App. */
 class StoreOrder extends Model
@@ -17,11 +19,13 @@ class StoreOrder extends Model
 
     protected $guarded = ['id'];
 
-    protected $attributes = ['status' => 'new', 'payment' => 'unpaid', 'zalo_order_id' => '', 'points_used' => 0];
+    protected $attributes = ['status' => 'new', 'payment' => 'unpaid', 'zalo_order_id' => '', 'points_used' => 0,
+        'zone' => '', 'carrier' => '', 'tracking_code' => '', 'cancel_reason' => ''];
 
     protected $casts = ['items' => 'array', 'shipping_fee' => 'integer', 'total' => 'integer',
         'points' => 'integer', 'points_used' => 'integer', 'reward' => 'array',
-        'name' => Sealed::class, 'phone' => Sealed::class, 'address' => Sealed::class, 'note' => Sealed::class];
+        'name' => Sealed::class, 'phone' => Sealed::class, 'address' => Sealed::class, 'note' => Sealed::class,
+        'staff_note' => Sealed::class, 'paid_at' => 'datetime', 'done_at' => 'datetime'];
 
     /** Mã đơn, cũng là nội dung chuyển khoản. */
     public function code(): string
@@ -48,11 +52,52 @@ class StoreOrder extends Model
         return array_map(fn ($status) => (int) ($counts[$status] ?? 0), array_combine($keys = array_keys(self::STATUSES), $keys));
     }
 
+    /** Ghi lịch sử đơn. Không đưa tên, số điện thoại, địa chỉ khách vào text. */
+    public function log(string $by, string $text): void
+    {
+        DB::table('store_order_events')->insert(['order_id' => $this->id, 'by' => mb_substr($by, 0, 100), 'text' => mb_substr($text, 0, 300), 'created_at' => now()]);
+    }
+
+    /** Chuyển trạng thái, chỉ đi tới: hai người cùng mở một đơn thì người bấm sau không kéo lùi được. Gọi khi đã khóa dòng, chưa lưu. */
+    public function moveTo(string $status, string $by): void
+    {
+        $steps = array_flip(array_keys(self::STATUSES));
+        if ($this->status === 'canceled') {
+            throw ApiException::invalid('Đơn đã hủy và hàng đã trả về kho nên không mở lại được. Nhờ khách đặt đơn mới.');
+        }
+        if ($this->payment === 'refunded') {
+            throw ApiException::invalid('Đơn đã hoàn tiền nên không giao tiếp được. Bấm Hủy đơn để trả hàng về kho.');
+        }
+        if ($steps[$status] < $steps[$this->status]) {
+            throw ApiException::invalid('Đơn này vừa được người khác chuyển sang '.self::STATUSES[$this->status].'. Đóng cửa sổ rồi mở lại đơn để xem.');
+        }
+        $this->status = $status;
+        if ($status === 'done') {
+            $this->done_at = now();
+        }
+        $this->log($by, 'Chuyển sang '.self::STATUSES[$status]);
+    }
+
+    /** Hủy đơn, hoặc khách trả hàng sau khi giao. restock: hàng còn bán được thì trả về tồn kho. Gọi khi đã khóa dòng, chưa lưu. */
+    public function cancel(string $by, string $reason = '', bool $restock = true): void
+    {
+        $returned = $this->status === 'done';
+        $this->fill(['status' => 'canceled', 'cancel_reason' => $reason]);
+        if ($restock) {
+            foreach ($this->items as $i) {
+                DB::table('store_products')->where('product_id', $i['product_id'])->increment('stock', $i['quantity']);
+            }
+            DB::table('store_rewards')->where('id', $this->reward['id'] ?? 0)->increment('stock');
+        }
+        $this->log($by, ($returned ? 'Khách trả hàng' : 'Hủy đơn').($restock ? ', hàng về kho' : ', không nhập lại kho').($reason === '' ? '' : ". Lý do: $reason"));
+    }
+
     public function toApi(): array
     {
         return ['code' => $this->code(), 'created_at' => $this->created_at->toIso8601String(), 'status' => $this->status,
             'method' => $this->method, 'payment' => $this->payment, 'items' => $this->items, 'shipping_fee' => $this->shipping_fee,
             'total' => $this->total, 'receiver' => $this->only(['name', 'phone', 'address']), 'note' => $this->note,
-            'points' => $this->points, 'points_used' => $this->points_used, 'reward' => $this->reward];
+            'points' => $this->points, 'points_used' => $this->points_used, 'reward' => $this->reward,
+            'zone' => $this->zone, 'carrier' => $this->carrier, 'tracking_code' => $this->tracking_code, 'cancel_reason' => $this->cancel_reason];
     }
 }

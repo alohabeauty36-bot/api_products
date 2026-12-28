@@ -5,6 +5,9 @@ namespace App\Services;
 use App\Exceptions\ApiException;
 use App\Models\Setting;
 use App\Models\StoreOrder;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -18,10 +21,13 @@ class Store
 {
     public const DEFAULTS = ['enabled' => false, 'name' => '', 'logo' => '', 'phone' => '', 'shipping_fee' => 0, 'point_spend' => 0, 'bank_bin' => '', 'account_no' => '',
         'account_name' => '', 'app_id' => '', 'app_secret' => '', 'private_key' => '', 'sandbox' => false,
+        'free_ship_from' => 0, 'shipping_zones' => [],      // [{name, fee}]; nơi khác tính theo shipping_fee
+        'hold_hours' => 0,                                  // đơn chuyển khoản chưa trả tiền quá số giờ này thì tự hủy, 0 = không
+        'low_stock' => 5, 'auto_confirm' => false, 'telegram_token' => '', 'telegram_chat' => '',
         'test_login' => null];
 
     /** Lưu mã hóa, không gửi ra trang quản trị. */
-    public const SECRETS = ['app_secret', 'private_key'];
+    public const SECRETS = ['app_secret', 'private_key', 'telegram_token'];
 
     private const ZALO_PAY = 'https://payment-mini.zalo.me/api/transaction';
 
@@ -44,6 +50,45 @@ class Store
             $config[$key] = Vault::seal($config[$key]);
         }
         Setting::put(['store_json' => json_encode($config, JSON_UNESCAPED_UNICODE)]);
+    }
+
+    /** Phí giao của một đơn. goods: tiền hàng sau khi trừ voucher. Khu vực trống hoặc lạ thì tính mức chung. */
+    public static function shippingFee(array $config, int $goods, string $zone = ''): int
+    {
+        if ($config['free_ship_from'] > 0 && $goods >= $config['free_ship_from']) {
+            return 0;
+        }
+
+        return (int) (collect($config['shipping_zones'])->firstWhere('name', $zone)['fee'] ?? $config['shipping_fee']);
+    }
+
+    /** Đơn chuyển khoản mới đặt, quá giờ giữ hàng mà chưa có tiền. */
+    public static function overdue(int $hours): Builder
+    {
+        return StoreOrder::query()->where(['status' => 'new', 'method' => 'bank', 'payment' => 'unpaid'])->where('created_at', '<', now()->subHours($hours));
+    }
+
+    /**
+     * Tự hủy đơn quá giờ để trả hàng về kho. Hosting có thể không đặt Cron Job nên chạy ké các lượt gọi khác, 5 phút một lần.
+     */
+    public static function expireOrders(): void
+    {
+        $hours = self::config()['hold_hours'];
+        if (! $hours || ! Cache::add('store-expire', 1, 300)) {
+            return;
+        }
+        foreach (self::overdue($hours)->orderBy('id')->limit(20)->pluck('id') as $id) {
+            $order = DB::transaction(function () use ($id, $hours) {
+                $order = self::overdue($hours)->lockForUpdate()->find($id);
+                $order?->cancel('Tự động', "Quá $hours giờ chưa nhận được chuyển khoản");
+                $order?->save();
+
+                return $order;
+            }, 3);
+            if ($order && $order->zalo_order_id !== '') {
+                self::tellZalo($order, -1);
+            }
+        }
     }
 
     /** Người mua mở được cửa hàng: đã bật. Thiếu thông tin thì trang quản trị không cho bật. */
