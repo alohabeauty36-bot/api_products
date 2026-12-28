@@ -1,6 +1,6 @@
 <?php
 
-// 34 tỉnh thành, chia miền để chọn nhanh khi đặt phí giao ở trang quản trị. Mã là mã nhà nước, phải khớp src/dia-gioi.json bên repo zalo-app-mini.
+// 34 tỉnh thành, chia miền để chọn nhanh khi đặt phí giao ở trang quản trị. Mã là mã nhà nước, phải khớp src/features/address/dia-gioi.json bên repo zalo-app-mini.
 
 return [
     'Miền Bắc' => [['24', 'Bắc Ninh'], ['04', 'Cao Bằng'], ['11', 'Điện Biên'], ['01', 'Hà Nội'], ['31', 'Hải Phòng'], ['33', 'Hưng Yên'], ['12', 'Lai Châu'], ['20', 'Lạng Sơn'],
