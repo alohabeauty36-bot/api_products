@@ -189,6 +189,30 @@ class StoreAdminTest extends TestCase
         $this->getJson('/v1/store/orders/DH12', $this->me)->assertOk()->assertJson(['code' => 'DH12', 'payment' => 'paid']);
     }
 
+    public function test_ma_don_khong_trung(): void
+    {
+        $this->travelTo('2026-12-28 10:00:00');
+        $this->admin = $this->adminHeaders();
+        $first = $this->code($this->order());
+        // Hai khách đặt cùng lúc lấy trúng một mã: lần lưu đầu bị database chặn, máy chủ tạo lại với mã khác, kho chỉ trừ một lần
+        $clash = true;
+        StoreOrder::creating(function (StoreOrder $order) use (&$clash, $first) {
+            $order->code = $clash ? $first : $order->code;
+            $clash = false;
+        });
+        $second = $this->code($this->order());
+        $this->assertFalse($clash);
+        $this->assertNotSame($first, $second);
+        $this->assertSame([2, 6], [StoreOrder::query()->count(), $this->stock()]);
+        // Hết sạch mã 4 số trong ngày: vẫn đặt được, mã dài hơn
+        $row = (array) DB::table('store_orders')->first();
+        $codes = array_diff(array_map(fn ($i) => sprintf('DH261228%04d', $i), range(0, 9999)), [$first, $second]);
+        foreach (array_chunk($codes, 1000) as $some) {
+            DB::table('store_orders')->insert(array_map(fn ($c) => ['id' => null, 'code' => $c, 'ref' => $c, 'buyer' => 'khac'] + $row, $some));
+        }
+        $this->assertMatchesRegularExpression('/^DH261228\d{8}$/', $this->code($this->order()));
+    }
+
     public function test_chung_tai_khoan_ngan_hang_voi_phan_gia_han(): void
     {
         $pay = ['enabled' => true, 'prefix' => 'GH', 'bank_bin' => '970436', 'account_no' => '99887766', 'account_name' => 'A', 'prices' => ['standard' => ['1' => 320000]]];

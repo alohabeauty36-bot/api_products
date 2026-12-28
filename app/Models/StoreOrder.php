@@ -36,12 +36,15 @@ class StoreOrder extends Model
 
     /**
      * Mã đơn, cũng là nội dung chuyển khoản: DH, ngày đặt, 4 số ngẫu nhiên, ví dụ DH2612284731. Không lộ cửa hàng có bao nhiêu đơn.
+     * Không trùng: ở đây tránh mã đã có, cột code là duy nhất nên hai đơn cùng lúc lấy trúng một mã thì đơn sau được tạo lại với mã khác.
      * Sau DH chỉ dùng số vì SePay nhận mã theo tiền tố và hậu tố số. Đơn trước ngày có cột code giữ mã cũ, ví dụ DH12.
      */
     private static function newCode(): string
     {
+        $try = 0;
         do {
-            $code = 'DH'.now()->format('ymd').sprintf('%04d', random_int(0, 9999));
+            $digits = ++$try > 20 ? 8 : 4;      // ngày quá đông, 4 số gần hết thì dùng 8 số
+            $code = 'DH'.now()->format('ymd').str_pad((string) random_int(0, 10 ** $digits - 1), $digits, '0', STR_PAD_LEFT);
         } while (self::query()->where('code', $code)->exists());
 
         return $code;
@@ -57,7 +60,7 @@ class StoreOrder extends Model
     public function scopeSearch(Builder $query, string $text): void
     {
         $query->where(fn ($q) => $q->where('code', self::codeFrom($text))
-            ->when(preg_match('/^\d{4}$/', $text), fn ($q) => $q->orWhere('code', 'like', "DH______$text")));
+            ->when(preg_match('/^\d{4}$/', $text), fn ($q) => $q->orWhere('code', 'like', "DH______%$text")));
     }
 
     /** lock: đang đổi điểm, để hai đơn đặt cùng lúc không tiêu chung một số điểm. */
