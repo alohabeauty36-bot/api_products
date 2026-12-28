@@ -91,8 +91,7 @@ class PaymentController
     public function attach(Request $request, int $payment): Response
     {
         $data = $request->validate(['order' => 'required|string|max:20'], [], ['order' => 'mã đơn']);
-        $code = trim($data['order']);
-        StorePayment::attach($payment, StoreOrder::idFrom(ctype_digit($code) ? "DH$code" : $code), (string) $request->attributes->get('account')->username);
+        StorePayment::attach($payment, StoreOrder::codeFrom($data['order']), (string) $request->attributes->get('account')->username);
 
         return response()->noContent();
     }

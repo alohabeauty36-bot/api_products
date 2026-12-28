@@ -25,7 +25,8 @@ class PaymentWebhookController
             'content' => 'nullable|string', 'code' => 'nullable|string', 'referenceCode' => 'nullable|string',
             'transactionDate' => 'nullable|string', 'accountNumber' => 'nullable|string',
         ]);
-        $content = trim(($data['code'] ?? '').' '.($data['content'] ?? ''));
+        // Nội dung gốc đứng trước: SePay đặt độ dài hậu tố ngắn hơn mã đơn thì trường code có thể bị cắt cụt
+        $content = trim(($data['content'] ?? '').' '.($data['code'] ?? ''));
         $account = (string) ($data['accountNumber'] ?? '');
         $store = Store::config();
         $renewal = $account === '' || $account === $config['account_no'];
@@ -35,7 +36,7 @@ class PaymentWebhookController
             return response()->json(['success' => true, 'status' => 'skipped']);
         }
         // Hai phần chung một tài khoản ngân hàng thì phân biệt bằng mã đơn DH...
-        $service = $retail && (! $renewal || StorePayment::orderId($content)) ? StorePayment::class : Payment::class;
+        $service = $retail && (! $renewal || StorePayment::orderCode($content) !== '') ? StorePayment::class : Payment::class;
         $result = $service::receive((string) $data['id'], (int) $data['transferAmount'], $content,
             (string) ($data['referenceCode'] ?? ''), (string) ($data['transactionDate'] ?? ''));
 

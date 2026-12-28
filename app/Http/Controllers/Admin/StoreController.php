@@ -34,7 +34,7 @@ class StoreController
         $orders = StoreOrder::query()->when($request->query('buyer'), fn ($query, $buyer) => $query->where('buyer', $buyer));
         $debt = fn ($query) => $query->where(['status' => 'done', 'payment' => 'unpaid']);        // đã giao mà chưa thu tiền
         $page = $orders->clone()->when($status === 'debt', $debt)->when(isset(StoreOrder::STATUSES[$status]), fn ($query) => $query->where('status', $status))
-            ->when($q !== '', fn ($query) => $query->whereKey(StoreOrder::idFrom(ctype_digit($q) ? "DH$q" : $q)))
+            ->when($q !== '', fn ($query) => $query->search($q))
             ->orderByDesc('id')->paginate(self::PER_PAGE);
         $counts = StoreOrder::counts($orders);
 
@@ -48,7 +48,7 @@ class StoreController
     public function customers(Request $request): JsonResponse
     {
         $q = trim((string) $request->query('q'));
-        $page = StoreOrder::query()->when($q !== '', fn ($query) => $query->where('buyer', StoreOrder::query()->whereKey(StoreOrder::idFrom(ctype_digit($q) ? "DH$q" : $q))->value('buyer') ?? ''))
+        $page = StoreOrder::query()->when($q !== '', fn ($query) => $query->whereIn('buyer', StoreOrder::query()->search($q)->select('buyer')))
             ->selectRaw("buyer, max(id) as last_id, count(*) as orders, sum(case when payment = 'paid' then total else 0 end) as spent, ".StoreOrder::BALANCE.' as balance')
             ->groupBy('buyer')->orderByDesc('last_id')->toBase()->paginate(self::PER_PAGE);
         $last = StoreOrder::query()->findMany(collect($page->items())->pluck('last_id'))->keyBy('buyer');
@@ -270,7 +270,9 @@ class StoreController
         $level = Store::config()['low_stock'];
         $selling = fn () => Product::query()->retail()->where('store_products.stock', '>', 0);
 
-        return response()->json(['new' => StoreOrder::query()->where('status', 'new')->count(), 'latest' => (int) StoreOrder::query()->max('id'),
+        $latest = StoreOrder::query()->latest('id')->first(['id', 'code']);
+
+        return response()->json(['new' => StoreOrder::query()->where('status', 'new')->count(), 'latest' => $latest->id ?? 0, 'latest_code' => $latest->code ?? '',
             'low' => $selling()->where(fn ($query) => $query->where('store_products.stock', '<=', $level)->orWhereHas('variants', fn ($v) => $v->where('stock', '<=', $level)))->count(),
             'out' => Product::query()->retail()->where('store_products.stock', 0)->count()]);
     }

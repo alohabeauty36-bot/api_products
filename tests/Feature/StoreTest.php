@@ -49,6 +49,11 @@ class StoreTest extends TestCase
             'receiver' => ['name' => 'Chị Lan', 'phone' => '0912345678', 'address' => '1 Phố Huế, Hà Nội'], 'note' => ''], $with), $headers);
     }
 
+    private function id(string $code): int
+    {
+        return (int) DB::table('store_orders')->where('code', $code)->value('id');
+    }
+
     private function stock(): int
     {
         return (int) DB::table('store_products')->value('stock');
@@ -136,7 +141,7 @@ class StoreTest extends TestCase
         $this->order($me, ['ref' => 'don-combo-3', 'items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 2]]])->assertOk()->assertJsonPath('items.0.variant_id', $one)->assertJsonPath('items.0.price', 55000);
         $this->assertSame([5, 3, 2, 10], $left());
 
-        $this->patchJson('/v1/admin/store/orders/'.substr($o['code'], 2), ['status' => 'canceled'], $admin)->assertOk();
+        $this->patchJson('/v1/admin/store/orders/'.$this->id($o['code']), ['status' => 'canceled'], $admin)->assertOk();
         $this->assertSame([8, 4, 2, 14], $left());
 
         // Hết loại rẻ nhất thì hiện giá loại còn hàng; hết khuyến mãi thì về giá gốc
@@ -172,7 +177,7 @@ class StoreTest extends TestCase
 
         // Xóa loại khách đã mua rồi hủy đơn: không cộng nhầm kho, lịch sử nhắc tự cộng
         $this->combo([$edit($one, [])])->assertOk()->assertJsonPath('retail.stock', 10);
-        $events = $this->patchJson('/v1/admin/store/orders/'.substr($code, 2), ['status' => 'canceled'], $admin)->assertOk()->json('events');
+        $events = $this->patchJson('/v1/admin/store/orders/'.$this->id($code), ['status' => 'canceled'], $admin)->assertOk()->json('events');
         $this->assertStringContainsString('tự cộng: Trà hoa cúc 30 gói (2 Hộp) x 1', $events[0]['text']);
         $this->assertSame(10, $this->stock());
 
@@ -287,7 +292,7 @@ class StoreTest extends TestCase
         $this->onSale();
         $me = $this->buyer();
         $code = $this->order($me)->json('code');
-        $id = (int) substr($code, 2);
+        $id = $this->id($code);
         $this->extra = json_encode(['order' => $code]);
         $data = ['appId' => '123456789', 'orderId' => 'z-77', 'method' => 'BANK'];
         $this->postJson('/v1/store/zalo/notify', ['data' => $data, 'mac' => 'sai'])->assertOk()->assertJsonPath('returnCode', -1);
@@ -312,7 +317,7 @@ class StoreTest extends TestCase
     {
         $this->shop();
         $this->onSale();
-        $id = (int) substr($this->order($this->buyer(), ['method' => 'cod'])->assertJsonPath('bank', null)->json('code'), 2);
+        $id = $this->id($this->order($this->buyer(), ['method' => 'cod'])->assertJsonPath('bank', null)->json('code'));
         $admin = $this->adminHeaders();
         $this->assertStringContainsString('chưa báo được cho Zalo', $this->patchJson("/v1/admin/store/orders/$id", ['status' => 'canceled'], $admin)->json('warning'));
         $this->assertSame(10, $this->stock());
@@ -330,7 +335,7 @@ class StoreTest extends TestCase
         $admin = $this->adminHeaders();
         $me = $this->buyer();
         $balance = fn () => $this->getJson('/v1/store/points', $me)->assertOk()->json('points');
-        $set = fn (string $code, array $change) => $this->patchJson('/v1/admin/store/orders/'.substr($code, 2), $change, $admin)->assertOk();
+        $set = fn (string $code, array $change) => $this->patchJson('/v1/admin/store/orders/'.$this->id($code), $change, $admin)->assertOk();
         $this->assertApiError($this->getJson('/v1/store/points'), 401, 'TOKEN_INVALID');
         $this->assertApiError($this->postJson('/v1/admin/store/rewards', ['name' => 'Ly', 'points' => 0], $admin), 422, 'INVALID_INPUT');
         $this->postJson('/v1/admin/store/rewards', ['name' => 'Giảm 50.000đ', 'points' => 20, 'discount' => 50000], $admin)->assertOk();
@@ -388,7 +393,7 @@ class StoreTest extends TestCase
         $this->getJson('/v1/store')->assertJsonPath('first_order', ['discount' => 20000, 'min_goods' => 300000]);
         $me = $this->buyer();
         $still = fn () => $this->getJson('/v1/store/points', $me)->assertOk()->json('first_order');
-        $set = fn (string $code, array $change) => $this->patchJson('/v1/admin/store/orders/'.substr($code, 2), $change, $admin)->assertOk();
+        $set = fn (string $code, array $change) => $this->patchJson('/v1/admin/store/orders/'.$this->id($code), $change, $admin)->assertOk();
         $this->assertTrue($still());
 
         // Chưa đủ mức tối thiểu: không giảm, và không tạo đơn nếu khách đang thấy giá đã giảm
@@ -441,7 +446,7 @@ class StoreTest extends TestCase
         };
         $me = $this->buyer();
         $buy = fn (string $id, int $n) => $this->order($me, ['ref' => "don-cua-$id", 'items' => [['product_id' => $id, 'quantity' => $n]]])->assertOk()->json('code');
-        $set = fn (string $code, array $change) => $this->patchJson('/v1/admin/store/orders/'.substr($code, 2), $change, $admin)->assertOk();
+        $set = fn (string $code, array $change) => $this->patchJson('/v1/admin/store/orders/'.$this->id($code), $change, $admin)->assertOk();
         $a = $buy('banh-dau', 3);
         $b = $buy('tra-hoa-cuc', 5);
         $buy('keo-lac', 9);
@@ -464,13 +469,14 @@ class StoreTest extends TestCase
         $this->onSale();
         $admin = $this->adminHeaders();
         $code = $this->order($this->buyer('111'))->json('code');
-        $this->patchJson('/v1/admin/store/orders/'.substr($code, 2), ['status' => 'done', 'payment' => 'paid'], $admin)->assertOk();
+        $this->patchJson('/v1/admin/store/orders/'.$this->id($code), ['status' => 'done', 'payment' => 'paid'], $admin)->assertOk();
         $this->order($this->buyer('111'), ['ref' => 'don-so-002', 'receiver' => ['name' => 'Lan Anh', 'phone' => '0912345678', 'address' => 'HN']])->assertOk();
         $this->order($this->buyer('222'))->assertOk();
         $this->getJson('/v1/admin/store/customers', $admin)->assertOk()->assertJsonPath('total', 2)->assertJsonPath('items.0.buyer', '222')
             ->assertJson(['items' => [1 => ['name' => 'Lan Anh', 'orders' => 2, 'spent' => 320000, 'points' => 30]]]);
         $this->getJson("/v1/admin/store/customers?q=$code", $admin)->assertJsonCount(1, 'items')->assertJsonPath('items.0.buyer', '111');
         $this->getJson('/v1/admin/store/customers?q=DH999', $admin)->assertJsonCount(0, 'items');
+        $this->getJson('/v1/admin/store/customers?q=khong-phai-ma', $admin)->assertJsonCount(0, 'items');
         $this->getJson('/v1/admin/store/orders?buyer=111', $admin)->assertJsonCount(2, 'items')->assertJsonPath('counts.total', 2)->assertJsonPath('counts.done', 1);
     }
 
@@ -610,7 +616,7 @@ class StoreTest extends TestCase
         $code = $this->order($me)->json('code');
         $row = (array) DB::table('store_orders')->first();
         $copy = fn (string $status, int $n, string $buyer = '111') => array_map(fn ($i) => DB::table('store_orders')->insert(
-            ['id' => null, 'ref' => "$buyer-$status-$i", 'status' => $status, 'buyer' => $buyer] + $row), range(1, $n));
+            ['id' => null, 'code' => "$buyer-$status-$i", 'ref' => "$buyer-$status-$i", 'status' => $status, 'buyer' => $buyer] + $row), range(1, $n));
         $copy('confirmed', 2);
         $copy('done', 21);
         $copy('shipping', 3, '222');

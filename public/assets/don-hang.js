@@ -162,7 +162,7 @@ const watchOrders = {
         if (!w) return;
         this.count = w.new;
         this.paint();
-        if (this.latest !== null && w.latest > this.latest) toast(`Có đơn mới DH${w.latest}. Mở Bán lẻ, tab Đơn hàng để xác nhận.`);
+        if (this.latest !== null && w.latest > this.latest) toast(`Có đơn mới ${w.latest_code}. Mở Bán lẻ, tab Đơn hàng để xác nhận.`);
         this.latest = w.latest;
     },
     paint() {

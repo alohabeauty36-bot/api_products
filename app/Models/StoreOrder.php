@@ -27,15 +27,37 @@ class StoreOrder extends Model
         'name' => Sealed::class, 'phone' => Sealed::class, 'address' => Sealed::class, 'note' => Sealed::class,
         'staff_note' => Sealed::class, 'paid_at' => 'datetime', 'done_at' => 'datetime'];
 
-    /** Mã đơn, cũng là nội dung chuyển khoản. */
-    public function code(): string
+    protected static function booted(): void
     {
-        return "DH$this->id";
+        static::creating(function (self $order) {
+            $order->code ??= self::newCode();
+        });
     }
 
-    public static function idFrom(string $code): int
+    /**
+     * Mã đơn, cũng là nội dung chuyển khoản: DH, ngày đặt, 4 số ngẫu nhiên, ví dụ DH2612284731. Không lộ cửa hàng có bao nhiêu đơn.
+     * Sau DH chỉ dùng số vì SePay nhận mã theo tiền tố và hậu tố số. Đơn trước ngày có cột code giữ mã cũ, ví dụ DH12.
+     */
+    private static function newCode(): string
     {
-        return preg_match('/^DH(\d{1,18})$/i', $code, $m) ? (int) $m[1] : 0;
+        do {
+            $code = 'DH'.now()->format('ymd').sprintf('%04d', random_int(0, 9999));
+        } while (self::query()->where('code', $code)->exists());
+
+        return $code;
+    }
+
+    /** Mã đơn người dùng gõ, chấp nhận thiếu DH, có dấu cách, chữ thường. '' = không phải mã đơn. */
+    public static function codeFrom(string $text): string
+    {
+        return preg_match('/^(?:DH)?0*(\d{1,15})$/i', preg_replace('/\s+/', '', $text), $m) ? "DH$m[1]" : '';
+    }
+
+    /** Tìm theo mã đơn. Gõ đúng 4 số thì tìm cả đơn có 4 số cuối đó. */
+    public function scopeSearch(Builder $query, string $text): void
+    {
+        $query->where(fn ($q) => $q->where('code', self::codeFrom($text))
+            ->when(preg_match('/^\d{4}$/', $text), fn ($q) => $q->orWhere('code', 'like', "DH______$text")));
     }
 
     /** lock: đang đổi điểm, để hai đơn đặt cùng lúc không tiêu chung một số điểm. */
@@ -108,7 +130,7 @@ class StoreOrder extends Model
 
     public function toApi(): array
     {
-        return ['code' => $this->code(), 'created_at' => $this->created_at->toIso8601String(), 'status' => $this->status,
+        return ['code' => $this->code, 'created_at' => $this->created_at->toIso8601String(), 'status' => $this->status,
             'method' => $this->method, 'payment' => $this->payment, 'items' => $this->items, 'shipping_fee' => $this->shipping_fee,
             'total' => $this->total, 'receiver' => $this->only(['name', 'phone', 'address']), 'note' => $this->note,
             'points' => $this->points, 'points_used' => $this->points_used, 'reward' => $this->reward,
