@@ -43,7 +43,7 @@ class Renewal
                 throw ApiException::invalid('Ngày hết hạn đã được sửa sau lần gia hạn này nên không tự trả lại được. Sửa ngày ở tab Thông tin.');
             }
             $fresh->update(['expires_at' => $last->expires_before]);
-            DB::table('renewals')->where('id', $last->id)->update(['reverted_at' => now(), 'note' => mb_substr("$by đã hủy. $last->note", 0, 300)]);
+            DB::table('renewals')->where('id', $last->id)->update(['reverted_at' => now(), 'note' => mb_substr(implode('. ', array_filter(["$by đã hủy", $last->note])), 0, 300)]);
             if ($last->payment_id) {
                 DB::table('payments')->where('id', $last->payment_id)->update(['status' => 'unmatched', 'note' => 'Đã hủy lần gia hạn từ khoản này']);
             }

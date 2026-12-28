@@ -74,6 +74,9 @@ async function api(method, path, body) {
     try { return await send(method, path, body); } finally { document.body.classList.toggle('loading', --running > 0); }
 }
 
+/** Hỏi ngầm định kỳ: không hiện thanh tải, lỗi hay hết phiên thì thôi, để không làm mất chữ đang gõ. */
+const quiet = (path) => fetch(`v1/admin${path}`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } }).then((res) => (res.ok ? res.json() : null)).catch(() => null);
+
 async function send(method, path, body) {
     // Nhiều hosting chặn PUT, PATCH, DELETE nên luôn gửi POST kèm header cho biết thao tác thật
     const real = method === 'GET' ? 'GET' : 'POST';

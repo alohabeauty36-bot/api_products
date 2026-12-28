@@ -4,41 +4,43 @@
 const productFilter = { q: '', status: '' };
 
 function productState(p) {
-    return { hidden: tag('Đang ẩn'), missing: tag('Cần bổ sung', 'warn'), ready: tag('Đăng được', 'ok') }[p.state];
+    return { hidden: tag('Đang ẩn'), missing: tag('Cần bổ sung', 'warn'), ready: tag('Đăng được', 'ok'), retail: tag('Chỉ bán lẻ') }[p.state];
 }
 
 const showProducts = (main) => listPage(main, {
     title: 'Sản phẩm', path: '/products', filter: productFilter, search: 'Tìm tên, mã sản phẩm, SKU',
     actions: (reload) => button('Thêm sản phẩm', () => productDialog(null, reload), 'primary'),
-    states: [['', 'Tất cả', 'total'], ['ready', 'Đăng được', 'ready'], ['missing', 'Cần bổ sung', 'missing'], ['hidden', 'Đang ẩn', 'hidden']],
+    states: [['', 'Tất cả', 'total'], ['ready', 'Đăng được', 'ready'], ['missing', 'Cần bổ sung', 'missing'], ['retail', 'Chỉ bán lẻ', 'retail'], ['hidden', 'Đang ẩn', 'hidden']],
     heads: ['Sản phẩm', 'Đợt đang dùng', 'Bộ tên', 'Ảnh đại diện', 'Ảnh', 'Video', 'Đã đăng 30 ngày', 'Trạng thái'], empty: 'Kho chưa có sản phẩm nào. Bấm Thêm sản phẩm để tạo.',
     row: (p, reload) => ({ open: () => productDialog(p.id, reload), cells: [
         h('td', {}, link(p.name || p.id, () => productDialog(p.id, reload)), p.name && sub(p.id)), p.batch?.name || h('span', { className: 'muted' }, 'Chưa chọn'), num(p.contents_count),
-        ...['covers', 'images', 'videos'].map((k) => num(p.media_counts[k])), num(p.posted_30d), h('td', {}, productState(p), p.state === 'missing' && sub(p.problems[0]))] }),
+        ...['covers', 'images', 'videos'].map((k) => num(p.media_counts[k])), num(p.posted_30d), h('td', {}, productState(p), ['missing', 'retail'].includes(p.state) && sub(p.problems[0]))] }),
 });
 
-async function productDialog(id, reload, tab = '') {
-    const [p, { items: batches }, { items: categories }] = await Promise.all([id ? api('GET', `/products/${id}`) : { active: true, problems: [], brand: 'Trà Mộc Tâm' }, api('GET', '/batches'), api('GET', '/store/categories')]);
+/** retailOnly: tích sẵn Chỉ bán trên Mini App, khi thêm sản phẩm từ trang Bán lẻ. */
+async function productDialog(id, reload, tab = '', retailOnly = false) {
+    const [p, { items: batches }, { items: categories }] = await Promise.all([id ? api('GET', `/products/${id}`) : { active: true, retail_only: retailOnly, problems: [], brand: 'Trà Mộc Tâm' }, api('GET', '/batches'), api('GET', '/store/categories')]);
     const dlg = dialog(id ? (p.name || id) : 'Thêm sản phẩm', { tall: true, note: id ? `Mã ${id}` : 'Tạo xong mới thêm được tên, mô tả và ảnh.' });
     const refresh = async (newId = id, next = view.current) => { dlg.close(); await reload(); await productDialog(newId, reload, next); };
     const text = (label, name, opts) => field(label, name, p[name], opts);
     const grid = (...items) => h('div', { className: 'grid' }, items);
-    const basic = h('div', {}, id && p.problems.length > 0 && h('div', { className: 'notice' }, h('strong', {}, 'Còn thiếu để khách đăng được'), h('ul', {}, p.problems.map((t) => h('li', {}, t)))),
+    const basic = h('div', {}, id && p.problems.length > 0 && h('div', { className: 'notice' }, h('strong', {}, p.retail_only ? 'Còn thiếu để bán trên Mini App' : 'Còn thiếu để khách đăng được'), h('ul', {}, p.problems.map((t) => h('li', {}, t)))),
         grid(!id && field('Mã sản phẩm', 'id', '', { required: true, maxLength: 100, pattern: '[A-Za-z0-9._\\-]+', placeholder: 'tra-hoa-cuc', hint: 'Chữ không dấu, không đổi được về sau' }),
             field('Dòng sản phẩm', 'product_line', p.product_line, { options: [['', 'App tự đoán'], ...settings.product_lines.map((l) => [l, l])] }),
             text('Trọng lượng', 'weight', { required: true, placeholder: '100 g' }), text('Kích thước hộp (cm)', 'size', { placeholder: '10 x 15 x 5', hint: 'Rộng x dài x cao' }),
             text('Giá (đồng)', 'price', { type: 'number', min: 0 }), text('Kho hàng', 'stock', { type: 'number', min: 0 }), text('SKU', 'sku'),
             id && field('Đợt đang dùng', 'batch_id', p.batch_id, { options: [['', 'Chưa chọn'], ...batches.map((b) => [b.id, b.name])] })),
         field('Thư mục Google Drive', 'drive_folder', p.drive_folder_id && `https://drive.google.com/drive/folders/${p.drive_folder_id}`, { placeholder: 'https://drive.google.com/drive/folders/...', hint: 'Bên trong có 3 thư mục con: anh-dai-dien, anh-san-pham, video' }),
-        checkbox('Gửi sản phẩm này cho khách', 'active', p.active),
-        !id && h('div', {}, h('h3', {}, 'Bán trên Zalo Mini App'), h('p', { className: 'muted' }, 'Không bán lẻ thì bỏ trống. Sửa lại được ở tab Bán lẻ. Khách thấy sản phẩm sau khi có tên và mô tả.'), retailFields(p, categories)));
+        checkbox('Đang bán', 'active', p.active, 'Bỏ tích là ẩn khỏi cả App Shoppe và Mini App'),
+        checkbox('Chỉ bán trên Mini App', 'retail_only', p.retail_only, 'Không gửi cho khách dùng App Shoppe để đăng Shopee'),
+        !id && can('catalog') && h('div', {}, h('h3', {}, 'Bán trên Zalo Mini App'), h('p', { className: 'muted' }, 'Không bán lẻ thì bỏ trống. Sửa lại được ở tab Bán lẻ. Khách thấy sản phẩm sau khi có tên và mô tả.'), retailFields(p, categories)));
     const detail = h('div', {}, grid(text('Thương hiệu', 'brand', { maxLength: 80 }), text('Xuất xứ', 'origin', { maxLength: 80, placeholder: 'Việt Nam' }), text('Hạn sử dụng', 'shelf_life', { placeholder: '12 tháng' }),
         text('Quy cách', 'pack_spec', { placeholder: '30 gói x 3 gam' }), text('Tổ chức sản xuất', 'maker_name', { maxLength: 80 }), text('Địa chỉ sản xuất', 'maker_address', { maxLength: 80 })),
     text('Thành phần', 'ingredients', { type: 'textarea' }),
     text('Ngành hàng trên Shopee', 'category', { placeholder: 'Thực phẩm và đồ uống > Đồ uống > Trà', hint: 'Bỏ trống thì app tự nhớ sau lần đăng đầu' }));
     const info = form([basic, detail], id ? 'Lưu thông tin' : 'Tạo sản phẩm', async (data) => {
         for (const k of ['price', 'stock']) data[k] = data[k] === null ? null : Number(data[k]);
-        const retail = id ? null : await takeRetail(data, true);
+        const retail = id || !can('catalog') ? null : await takeRetail(data, true);
         const saved = await api(id ? 'PATCH' : 'POST', id ? `/products/${id}` : '/products', data);
         let next = id ? view.current : 'noi-dung';
         toast(id ? 'Đã lưu thông tin' : 'Đã tạo sản phẩm');
@@ -47,8 +49,8 @@ async function productDialog(id, reload, tab = '') {
             try { await api('PUT', `/products/${saved.id}/retail`, retail); } catch (err) { next = 'ban-le'; toast(`Đã tạo sản phẩm nhưng chưa lưu được giá bán lẻ. ${err.message}`, true); }
         }
         await refresh(saved.id, next);
-    }, id ? [button('Xóa sản phẩm', async () => {
-        if (!(await ask('Xóa sản phẩm này?', 'Mất cả tên, mô tả và danh sách ảnh, không lấy lại được. Muốn tạm ngừng thì bỏ tích Gửi sản phẩm này cho khách.', 'Xóa sản phẩm', true))) return;
+    }, id && !settings.permissions ? [button('Xóa sản phẩm', async () => {
+        if (!(await ask('Xóa sản phẩm này?', 'Mất cả tên, mô tả và danh sách ảnh, không lấy lại được. Muốn tạm ngừng thì bỏ tích Đang bán.', 'Xóa sản phẩm', true))) return;
         await api('DELETE', `/products/${id}`);
         dlg.close();
         toast('Đã xóa sản phẩm');
@@ -58,8 +60,8 @@ async function productDialog(id, reload, tab = '') {
     const view = dlg.tabs([{ key: 'co-ban', label: 'Cơ bản', panel: info, part: basic }, { key: 'chi-tiet', label: 'Thông tin chi tiết', panel: info, part: detail },
         id && { key: 'noi-dung', label: 'Tên và mô tả', count: p.contents_count, panel: contentSection(p, batches, refresh, () => dlg.close()) },
         id && { key: 'anh', label: 'Ảnh và video', count: p.media_counts.covers + p.media_counts.images + p.media_counts.videos, panel: mediaSection(p, refresh) },
-        id && { key: 'ban-le', label: 'Bán lẻ', panel: retailForm(p, categories, refresh) },
-        id && { key: 'luot-dang', label: 'Lượt đăng', panel: posts.box, load: posts.load }], tab);
+        id && can('catalog') && { key: 'ban-le', label: 'Bán lẻ', panel: retailForm(p, categories, refresh) },
+        id && !settings.permissions && { key: 'luot-dang', label: 'Lượt đăng', panel: posts.box, load: posts.load }], tab);
 }
 
 /** Tên và mô tả: chọn đợt, mỗi bộ là một tab. */
@@ -137,7 +139,7 @@ async function showBatches(main) {
             const r = await api('POST', `/batches/${encodeURIComponent(b.id)}/activate`);
             toast(`Đã chuyển ${r.products} sản phẩm`);
             await reload();
-        }), button('Xóa', async () => {
+        }), !settings.permissions && button('Xóa', async () => {
             if (!(await ask(`Xóa "${b.name}"?`, 'Mất luôn tên, mô tả đã viết cho đợt này.', 'Xóa đợt', true))) return;
             await api('DELETE', `/batches/${encodeURIComponent(b.id)}`);
             toast('Đã xóa đợt');

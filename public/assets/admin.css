@@ -47,6 +47,7 @@ aside nav h2 { margin: 18px 0 4px; padding: 0 12px; font-size: 12px; font-weight
 aside nav a, .out { display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 12px; margin-bottom: 2px; border: 0; border-radius: 8px; background: none; color: var(--side-ink); font: inherit; justify-content: flex-start; text-align: left; text-decoration: none; cursor: pointer; }
 aside nav a:hover, .out:hover { background: var(--side-hover); color: #fff; }
 aside nav a[aria-current] { background: #d94a1c; color: #fff; font-weight: 600; }
+aside nav a b { margin-left: auto; min-width: 22px; padding: 0 7px; border-radius: 99px; background: #fff; color: #b33a13; font-size: 12px; line-height: 22px; text-align: center; font-variant-numeric: tabular-nums; }
 aside :focus-visible { outline-color: #fff; outline-offset: -2px; }
 .page { min-width: 0; }
 .page main { max-width: 1200px; padding: 28px 32px 32px; }
@@ -303,3 +304,23 @@ dialog.ask p { color: var(--muted); }
 }
 
 .notice-item { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 6px; margin: 0 0 14px; }
+
+/* ---- doanh thu bán lẻ, phiếu giao */
+.range label { display: flex; align-items: center; gap: 8px; margin: 0; }
+.range input { width: 150px; margin: 0; }
+details { margin-bottom: 18px; }
+details .steps { margin-top: 10px; }
+.slip { display: none; }
+@media print {
+    @page { margin: 10mm; }
+    body { background: #fff; color: #000; font-size: 13px; }
+    body > *:not(.slip) { display: none !important; }
+    .slip { display: block; max-width: 150mm; }
+    .slip header { display: flex; justify-content: space-between; padding-bottom: 8px; border-bottom: 2px solid #000; }
+    .slip header strong { font-size: 18px; }
+    .slip h2 { margin: 12px 0 4px; }
+    .slip th, .slip td { padding: 5px 4px; border-bottom: 1px solid #999; }
+    .slip td:nth-child(n + 2), .slip th:nth-child(n + 2) { text-align: right; white-space: nowrap; }
+    .slip thead th { color: #000; }
+    .slip .collect { margin-top: 14px; padding: 10px; border: 2px solid #000; font-size: 17px; font-weight: 700; text-align: center; }
+}
