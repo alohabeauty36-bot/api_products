@@ -30,6 +30,26 @@ class Renewal
         });
     }
 
+    /** Chỉ hủy được lần gần nhất, khi ngày hết hạn chưa bị sửa tay sau đó: hủy lần ở giữa thì không biết trả về ngày nào. */
+    public static function undo(Account $account, int $renewalId, string $by): void
+    {
+        DB::transaction(function () use ($account, $renewalId, $by) {
+            $fresh = Account::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
+            $last = DB::table('renewals')->where('account_id', $account->id)->whereNull('reverted_at')->orderByDesc('id')->lockForUpdate()->first();
+            if ($last?->id !== $renewalId) {
+                throw ApiException::invalid('Chỉ hủy được lần gia hạn gần nhất. Đóng cửa sổ rồi mở lại để xem lịch sử mới.');
+            }
+            if ($fresh->expires_at?->format('Y-m-d H:i:s') !== $last->expires_after) {
+                throw ApiException::invalid('Ngày hết hạn đã được sửa sau lần gia hạn này nên không tự trả lại được. Sửa ngày ở tab Thông tin.');
+            }
+            $fresh->update(['expires_at' => $last->expires_before]);
+            DB::table('renewals')->where('id', $last->id)->update(['reverted_at' => now(), 'note' => mb_substr(implode('. ', array_filter(["$by đã hủy", $last->note])), 0, 300)]);
+            if ($last->payment_id) {
+                DB::table('payments')->where('id', $last->payment_id)->update(['status' => 'unmatched', 'note' => 'Đã hủy lần gia hạn từ khoản này']);
+            }
+        });
+    }
+
     public static function endOfDay(CarbonInterface $date): CarbonInterface
     {
         return $date->setTime(23, 59, 59);

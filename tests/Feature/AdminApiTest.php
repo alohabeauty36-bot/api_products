@@ -81,7 +81,7 @@ class AdminApiTest extends TestCase
         $this->product('thieu', images: 3);
         $this->product('an')->update(['active' => false]);
         $this->getJson('/v1/admin/products?status=missing')->assertJsonPath('total', 1)->assertJsonPath('items.0.id', 'thieu')
-            ->assertJsonPath('counts', ['total' => 3, 'ready' => 1, 'missing' => 1, 'hidden' => 1]);
+            ->assertJsonPath('counts', ['total' => 3, 'ready' => 1, 'missing' => 1, 'retail' => 0, 'hidden' => 1]);
     }
 
     public function test_khong_tu_khoa_minh(): void

@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\ApiException;
 use App\Models\Account;
+use App\Models\StoreOrder;
 use App\Services\Payment;
+use App\Services\StorePayment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -12,6 +14,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** Doanh thu, khoản chuyển khoản, cài đặt thanh toán. */
 class PaymentController
@@ -22,7 +25,7 @@ class PaymentController
     public function revenue(): JsonResponse
     {
         $from = now()->startOfMonth()->subMonths(11);
-        $rows = DB::table('renewals')->where('created_at', '>=', $from)->groupBy('month')
+        $rows = DB::table('renewals')->whereNull('reverted_at')->where('created_at', '>=', $from)->groupBy('month')
             ->selectRaw("date_format(created_at, '%Y-%m') as month, sum(amount) as amount, sum(case when source = 'bank' then amount else 0 end) as bank,
                 count(*) as n, count(distinct coalesce(account_id, 0)) as accounts")->get()->keyBy('month');
         $months = [];
@@ -36,7 +39,7 @@ class PaymentController
 
         return response()->json(['months' => array_reverse($months),
             'unmatched' => DB::table('payments')->where('status', 'unmatched')->count(),
-            'recent' => DB::table('renewals')->orderByDesc('id')->limit(30)->get()->map(fn ($r) => ['id' => $r->id, 'account_id' => $r->account_id,
+            'recent' => DB::table('renewals')->whereNull('reverted_at')->orderByDesc('id')->limit(30)->get()->map(fn ($r) => ['id' => $r->id, 'account_id' => $r->account_id,
                 'username' => $r->username, 'months' => $r->months, 'amount' => (int) $r->amount, 'source' => $r->source, 'note' => $r->note, 'by' => $r->by,
                 'at' => Carbon::parse($r->created_at)->toIso8601String()])]);
     }
@@ -45,14 +48,14 @@ class PaymentController
     {
         $status = (string) $request->query('status');
         $q = trim((string) $request->query('q'));
-        $page = DB::table('payments')->when(in_array($status, ['applied', 'unmatched', 'ignored'], true), fn ($query) => $query->where('status', $status))
+        $page = DB::table('payments')->when(in_array($status, ['applied', 'store', 'unmatched', 'ignored'], true), fn ($query) => $query->where('status', $status))
             ->when($q !== '', fn ($query) => $query->where('content', 'like', '%'.addcslashes($q, '%_\\').'%'))
             ->orderByDesc('id')->paginate(self::PER_PAGE);
         $names = Account::query()->whereIn('id', collect($page->items())->pluck('account_id')->filter())->pluck('username', 'id');
         $counts = DB::table('payments')->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
 
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(),
-            'counts' => ['total' => (int) $counts->sum(), 'applied' => (int) ($counts['applied'] ?? 0), 'unmatched' => (int) ($counts['unmatched'] ?? 0), 'ignored' => (int) ($counts['ignored'] ?? 0)],
+            'counts' => ['total' => (int) $counts->sum(), 'applied' => (int) ($counts['applied'] ?? 0), 'store' => (int) ($counts['store'] ?? 0), 'unmatched' => (int) ($counts['unmatched'] ?? 0), 'ignored' => (int) ($counts['ignored'] ?? 0)],
             'items' => collect($page->items())->map(fn ($p) => ['id' => $p->id, 'amount' => (int) $p->amount, 'content' => $p->content, 'bank_ref' => $p->bank_ref,
                 'account_id' => $p->account_id, 'username' => $names[$p->account_id] ?? '', 'status' => $p->status, 'note' => $p->note,
                 'paid_at' => Carbon::parse($p->paid_at)->toIso8601String()])->all()]);
@@ -72,6 +75,24 @@ class PaymentController
     public function ignore(int $payment): Response
     {
         DB::table('payments')->where('id', $payment)->where('status', 'unmatched')->update(['status' => 'ignored']);
+
+        return response()->noContent();
+    }
+
+    /** Bỏ qua nhầm: đưa về lại Cần xử lý. */
+    public function restore(int $payment): Response
+    {
+        DB::table('payments')->where('id', $payment)->where('status', 'ignored')->update(['status' => 'unmatched']);
+
+        return response()->noContent();
+    }
+
+    /** Khoản không khớp là tiền của một đơn bán lẻ. */
+    public function attach(Request $request, int $payment): Response
+    {
+        $data = $request->validate(['order' => 'required|string|max:20'], [], ['order' => 'mã đơn']);
+        $code = trim($data['order']);
+        StorePayment::attach($payment, StoreOrder::idFrom(ctype_digit($code) ? "DH$code" : $code), (string) $request->attributes->get('account')->username);
 
         return response()->noContent();
     }
@@ -96,6 +117,9 @@ class PaymentController
         }
         $data = $request->validate($rules, [], ['prefix' => 'tiền tố mã khách', 'account_no' => 'số tài khoản', 'account_name' => 'tên chủ tài khoản', 'bank_bin' => 'ngân hàng']);
         $data['prefix'] = strtoupper($data['prefix']);
+        if ($data['prefix'] === 'DH') {
+            throw ValidationException::withMessages(['prefix' => 'DH là mã đơn bán lẻ. Đặt tiền tố khác, ví dụ GH.']);
+        }
         $data['account_name'] = strtoupper(Str::ascii((string) ($data['account_name'] ?? '')));
         $data['bank_bin'] = (string) ($data['bank_bin'] ?? '');
         $data['account_no'] = (string) ($data['account_no'] ?? '');

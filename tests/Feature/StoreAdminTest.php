@@ -1,0 +1,288 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Account;
+use App\Models\Token;
+use App\Services\Store;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+/** Bán lẻ phía quản trị: xử lý đơn, tự xác nhận chuyển khoản, khuyến mãi, phí giao, báo cáo, quyền nhân viên. */
+class StoreAdminTest extends TestCase
+{
+    private array $admin;
+
+    private array $me;
+
+    private int $n = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->admin = $this->adminHeaders();
+        $this->shop();
+        $this->product();
+        $this->retail(['price' => 150000, 'stock' => 10])->assertOk();
+        Http::fake(['graph.zalo.me/*' => Http::response(['id' => '111']), 'api.telegram.org/*/getUpdates' => Http::response(['ok' => true, 'result' => [['message' => ['chat' => ['id' => -100123]]]]]),
+            'api.telegram.org/*' => Http::response(['ok' => true]), '*' => Http::response(['err' => 0])]);
+        $this->me = ['Authorization' => 'Bearer '.$this->postJson('/v1/store/login', ['access_token' => 'x'])->json('token')];
+    }
+
+    private function shop(array $with = []): TestResponse
+    {
+        return $this->putJson('/v1/admin/store/settings', array_merge(['enabled' => true, 'sandbox' => false, 'name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000,
+            'bank_bin' => '970436', 'account_no' => '99887766', 'account_name' => 'A', 'app_id' => '123456789', 'app_secret' => 's', 'private_key' => 'k'], $with), $this->admin);
+    }
+
+    private function retail(array $data): TestResponse
+    {
+        return $this->putJson('/v1/admin/products/tra-hoa-cuc/retail', $data, $this->admin);
+    }
+
+    private function place(array $with = []): TestResponse
+    {
+        return $this->postJson('/v1/store/orders', array_merge(['ref' => 'don-so-'.++$this->n, 'method' => 'bank', 'items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 2]],
+            'receiver' => ['name' => 'Chị Lan', 'phone' => '0912345678', 'address' => '1 Phố Huế']], $with), $this->me);
+    }
+
+    private function order(array $with = []): int
+    {
+        return (int) substr($this->place($with)->assertOk()->json('code'), 2);
+    }
+
+    private function change(int $id, array $data, ?array $as = null): TestResponse
+    {
+        return $this->patchJson("/v1/admin/store/orders/$id", $data, $as ?? $this->admin);
+    }
+
+    private function stock(): int
+    {
+        return (int) DB::table('store_products')->value('stock');
+    }
+
+    public function test_sua_gia_khong_de_mat_don_vua_tru_kho(): void
+    {
+        $this->order();
+        $this->retail(['price' => 160000, 'stock' => 10, 'stock_was' => 10])->assertJsonPath('retail.stock', 8)->assertJsonPath('retail.price', 160000);
+        $this->retail(['price' => 160000, 'stock' => 15, 'stock_was' => 10])->assertJsonPath('retail.stock', 13);
+        $this->retail(['price' => 160000, 'stock' => 0, 'stock_was' => 20])->assertJsonPath('retail.stock', 0);
+        $this->retail(['price' => 160000, 'stock' => 7])->assertJsonPath('retail.stock', 7);
+    }
+
+    public function test_don_khong_lui_va_khach_tra_hang(): void
+    {
+        $id = $this->order();
+        $this->change($id, ['status' => 'shipping'])->assertOk();
+        $this->assertApiError($this->change($id, ['status' => 'confirmed']), 422, 'INVALID_INPUT');
+        $this->change($id, ['status' => 'done', 'payment' => 'paid'])->assertOk();
+        $this->change($id, ['payment' => 'refunded'])->assertOk();
+        $this->assertSame(8, $this->stock());
+        $this->change($id, ['status' => 'canceled', 'reason' => 'Khách trả hàng'])->assertOk()->assertJsonPath('cancel_reason', 'Khách trả hàng');
+        $this->assertSame(10, $this->stock());
+
+        $broken = $this->order();
+        $this->change($broken, ['status' => 'done'])->assertOk();
+        $this->change($broken, ['status' => 'canceled', 'restock' => false])->assertOk();
+        $this->assertSame(8, $this->stock(), 'Hàng hỏng thì không về kho');
+
+        $refunded = $this->order();
+        $this->change($refunded, ['payment' => 'paid'])->assertOk();
+        $this->change($refunded, ['payment' => 'refunded'])->assertOk();
+        $this->assertApiError($this->change($refunded, ['status' => 'shipping']), 422, 'INVALID_INPUT');
+        $this->change($refunded, ['status' => 'canceled'])->assertOk();
+    }
+
+    public function test_don_chuyen_khoan_qua_gio_tu_huy_khi_bat(): void
+    {
+        $bank = $this->order();
+        $cod = $this->order(['method' => 'cod']);
+        $paid = $this->order();
+        $this->change($paid, ['payment' => 'paid'])->assertOk();
+        $this->travel(49)->hours();
+        $this->admin = $this->adminHeaders();
+        Store::expireOrders();
+        $this->assertSame(4, $this->stock(), 'Chưa bật thì không hủy');
+        $this->getJson('/v1/admin/store/orders', $this->admin)->assertJsonPath('overdue', 1)->assertJsonPath('hold_hours', 0);
+        $this->shop(['hold_hours' => 48])->assertOk();
+        Store::expireOrders();
+        $this->assertSame(['canceled', 'new', 'new'], DB::table('store_orders')->whereIn('id', [$bank, $cod, $paid])->orderBy('id')->pluck('status')->all());
+        $this->assertSame(6, $this->stock());
+        $this->getJson("/v1/admin/store/orders/$bank", $this->admin)->assertJsonPath('events.0.by', 'Tự động');
+    }
+
+    public function test_sua_don_van_don_ghi_chu_va_lich_su(): void
+    {
+        $id = $this->order();
+        $this->change($id, ['receiver' => ['name' => 'Lan', 'phone' => '0912345679', 'address' => '2 Phố Huế'], 'staff_note' => 'Khách quen'])->assertOk()
+            ->assertJsonPath('receiver.address', '2 Phố Huế')->assertJsonPath('staff_note', 'Khách quen');
+        $this->assertApiError($this->change($id, ['receiver' => ['name' => 'Lan', 'phone' => '12', 'address' => 'x']]), 422, 'INVALID_INPUT');
+        $this->change($id, ['status' => 'shipping', 'carrier' => 'GHTK', 'tracking_code' => 'S1.A2'])->assertOk();
+        $this->assertApiError($this->change($id, ['receiver' => ['name' => 'Lan', 'phone' => '0912345679', 'address' => '3 Phố Huế']]), 422, 'INVALID_INPUT');
+        $events = $this->getJson("/v1/admin/store/orders/$id", $this->admin)->assertOk()->json('events');
+        $this->assertSame(['Chuyển sang Đang giao', 'Sửa đơn vị giao, mã vận đơn', 'Sửa ghi chú nội bộ, tên người nhận, số điện thoại, địa chỉ', 'Đặt đơn'], array_column($events, 'text'));
+        $this->assertSame(['chu', 'chu', 'chu', 'Khách'], array_column($events, 'by'));
+        // Khách thấy vận đơn, không thấy ghi chú nội bộ và lịch sử
+        $this->getJson("/v1/store/orders/DH$id", $this->me)->assertJsonPath('tracking_code', 'S1.A2')->assertJsonMissingPath('staff_note')->assertJsonMissingPath('events');
+        $this->assertStringNotContainsString('Khách quen', (string) DB::table('store_orders')->where('id', $id)->value('staff_note'));
+    }
+
+    private function sepay(string $id, int $amount, string $content, string $account = '99887766'): TestResponse
+    {
+        return $this->postJson('/v1/pay/sepay', ['id' => $id, 'transferType' => 'in', 'transferAmount' => $amount, 'content' => $content, 'accountNumber' => $account],
+            ['Authorization' => 'Apikey '.\App\Services\Payment::config()['webhook_key']]);
+    }
+
+    public function test_sepay_tu_xac_nhan_don_ban_le(): void
+    {
+        $id = $this->order();
+        $key = $this->shop(['auto_confirm' => true])->assertOk()->json('webhook_key');
+        $this->assertNotSame('', $key);
+        $this->sepay('1', 300000, "MBVCB.123.DH$id.CT tu 001")->assertOk()->assertJsonPath('status', 'unmatched');
+        $this->sepay('2', 320000, "MBVCB.124.DH$id.CT tu 001")->assertJsonPath('status', 'store');
+        $this->sepay('2', 320000, "MBVCB.124.DH$id.CT tu 001")->assertJsonPath('status', 'duplicate');
+        $this->sepay('3', 320000, "DH$id")->assertJsonPath('status', 'unmatched');
+        $this->sepay('4', 320000, "DH$id", '555')->assertJsonPath('status', 'skipped');
+        $this->getJson("/v1/store/orders/DH$id", $this->me)->assertJson(['payment' => 'paid', 'status' => 'new', 'bank' => null]);
+
+        // Khách quên ghi mã: gắn tay vào đơn
+        $other = $this->order();
+        $this->sepay('5', 320000, 'Lan chuyen tien tra')->assertJsonPath('status', 'unmatched');
+        $payment = DB::table('payments')->where('provider_ref', '5')->value('id');
+        $this->assertApiError($this->postJson("/v1/admin/payments/$payment/order", ['order' => 'DH999'], $this->admin), 422, 'INVALID_INPUT');
+        $this->postJson("/v1/admin/payments/$payment/order", ['order' => "dh$other"], $this->admin)->assertNoContent();
+        $this->assertSame('paid', DB::table('store_orders')->where('id', $other)->value('payment'));
+        $this->assertApiError($this->postJson("/v1/admin/payments/$payment/apply", ['account_id' => $this->account()->id, 'months' => 1], $this->admin), 422, 'INVALID_INPUT');
+        $this->getJson('/v1/admin/revenue', $this->admin)->assertJsonPath('months.0.amount', 0);
+    }
+
+    public function test_chung_tai_khoan_ngan_hang_voi_phan_gia_han(): void
+    {
+        $pay = ['enabled' => true, 'prefix' => 'GH', 'bank_bin' => '970436', 'account_no' => '99887766', 'account_name' => 'A', 'prices' => ['standard' => ['1' => 320000]]];
+        $this->putJson('/v1/admin/pay-settings', $pay, $this->admin)->assertOk();
+        $this->assertApiError($this->putJson('/v1/admin/pay-settings', ['prefix' => 'dh'] + $pay, $this->admin), 422, 'INVALID_INPUT');
+        $this->shop(['auto_confirm' => true])->assertOk();
+        $a = $this->account();
+        $this->sepay('1', 320000, "GH$a->id")->assertJsonPath('status', 'applied');
+        $this->sepay('2', 320000, 'DH'.$this->order())->assertJsonPath('status', 'store');
+    }
+
+    public function test_huy_gia_han_nham_va_khoi_phuc_khoan_bo_qua(): void
+    {
+        $a = $this->account();
+        $before = $a->fresh()->expires_at;
+        $renew = fn () => $this->postJson("/v1/admin/accounts/$a->id/renew", ['months' => 1, 'amount' => 100000], $this->admin)->assertOk();
+        $renew();
+        $renew();
+        [$last, $first] = array_column($this->getJson("/v1/admin/accounts/$a->id", $this->admin)->json('renewals'), 'id');
+        $this->assertApiError($this->deleteJson("/v1/admin/accounts/$a->id/renewals/$first", [], $this->admin), 422, 'INVALID_INPUT');
+        $this->deleteJson("/v1/admin/accounts/$a->id/renewals/$last", [], $this->admin)->assertOk();
+        $this->getJson('/v1/admin/revenue', $this->admin)->assertJsonPath('months.0.amount', 100000)->assertJsonCount(1, 'recent');
+        $this->deleteJson("/v1/admin/accounts/$a->id/renewals/$first", [], $this->admin)->assertOk();
+        $this->assertTrue($before->equalTo($a->fresh()->expires_at));
+        $renew();
+        $last = DB::table('renewals')->max('id');
+        $a->fresh()->update(['expires_at' => now()->addYear()]);
+        $this->assertApiError($this->deleteJson("/v1/admin/accounts/$a->id/renewals/$last", [], $this->admin), 422, 'INVALID_INPUT');
+
+        $id = DB::table('payments')->insertGetId(['provider' => 'sepay', 'provider_ref' => '1', 'amount' => 1, 'status' => 'unmatched', 'paid_at' => now(), 'created_at' => now()]);
+        $this->deleteJson("/v1/admin/payments/$id", [], $this->admin)->assertNoContent();
+        $this->postJson("/v1/admin/payments/$id/restore", [], $this->admin)->assertNoContent();
+        $this->assertSame('unmatched', DB::table('payments')->value('status'));
+    }
+
+    public function test_khuyen_mai_va_phi_giao(): void
+    {
+        $this->assertApiError($this->retail(['price' => 150000, 'stock' => 10, 'sale_price' => 150000]), 422, 'INVALID_INPUT');
+        $this->retail(['price' => 150000, 'stock' => 10, 'sale_price' => 120000, 'sale_until' => now()->toDateString()])->assertJsonPath('retail.on_sale', true);
+        $this->getJson('/v1/store/products')->assertJsonPath('items.0.price', 120000)->assertJsonPath('items.0.old_price', 150000);
+        $zones = [['name' => 'Nội thành', 'fee' => 15000], ['name' => 'Miền Nam', 'fee' => 40000]];
+        $this->assertApiError($this->shop(['shipping_zones' => [$zones[0], ['name' => 'nội thành', 'fee' => 1]]]), 422, 'INVALID_INPUT');
+        $this->shop(['shipping_zones' => $zones, 'free_ship_from' => 300000])->assertOk();
+        $this->getJson('/v1/store')->assertJsonPath('shipping_zones', $zones)->assertJsonPath('free_ship_from', 300000);
+        $this->place(['zone' => 'Miền Nam'])->assertOk()->assertJson(['shipping_fee' => 40000, 'total' => 280000, 'zone' => 'Miền Nam']);
+        $this->place()->assertJson(['shipping_fee' => 20000, 'total' => 260000]);
+        $this->place(['zone' => 'Miền Nam', 'items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 3]]])->assertJson(['shipping_fee' => 0, 'total' => 360000]);
+        $this->assertApiError($this->place(['zone' => 'Sao Hỏa']), 422, 'INVALID_INPUT');
+        $this->travel(1)->days();
+        $this->getJson('/v1/store/products')->assertJsonPath('items.0.price', 150000)->assertJsonPath('items.0.old_price', null);
+    }
+
+    public function test_hang_chi_ban_le_khong_gui_cho_app_shopee(): void
+    {
+        $this->patchJson('/v1/admin/products/tra-hoa-cuc', ['retail_only' => true], $this->admin)->assertOk()->assertJsonPath('state', 'retail');
+        $this->account();
+        $app = ['Authorization' => 'Bearer '.$this->login()->assertOk()->json('token')];
+        $this->getJson('/v1/products', $app)->assertOk()->assertJsonCount(0, 'items');
+        $this->assertApiError($this->getJson('/v1/products/tra-hoa-cuc/media', $app), 404, 'NOT_FOUND');
+        $this->getJson('/v1/store/products')->assertJsonCount(1, 'items');
+        $this->order();
+        $this->getJson('/v1/admin/store/products', $this->admin)->assertJsonPath('items.0.state', 'selling')->assertJsonPath('items.0.retail_only', true);
+    }
+
+    public function test_telegram_va_so_viec_dang_cho(): void
+    {
+        $token = '123456:'.str_repeat('a', 35);
+        $this->shop(['telegram_token' => $token, 'low_stock' => 8])->assertOk()->assertJsonPath('has_telegram_token', true)->assertJsonMissingPath('telegram_token');
+        $this->postJson('/v1/admin/store/telegram', [], $this->admin)->assertOk()->assertJsonPath('telegram_chat', '-100123');
+        $id = $this->order();
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'sendMessage') && str_contains((string) $r['text'], "Đơn mới DH$id") && str_contains($r['text'], 'kho còn 8') && ! str_contains($r['text'], 'Lan'));
+        $this->getJson('/v1/admin/store/waiting', $this->admin)->assertExactJson(['new' => 1, 'latest' => $id, 'low' => 1, 'out' => 0]);
+        $this->getJson('/v1/admin/store/products?status=low', $this->admin)->assertJsonCount(1, 'items');
+    }
+
+    public function test_bao_cao_doanh_thu(): void
+    {
+        $a = $this->order();
+        $b = $this->order(['method' => 'cod']);
+        $c = $this->order();
+        $this->change($a, ['payment' => 'paid'])->assertOk();
+        $this->change($b, ['status' => 'done'])->assertOk();
+        $this->change($c, ['payment' => 'paid'])->assertOk();
+        $this->change($c, ['payment' => 'refunded'])->assertOk();
+        $day = now()->toDateString();
+        $this->getJson("/v1/admin/store/report?from=$day&to=$day", $this->admin)->assertOk()->assertJson(['totals' => ['orders' => 1, 'goods' => 300000, 'shipping' => 20000, 'total' => 320000, 'placed' => 3],
+            'debt' => ['orders' => 1, 'total' => 320000], 'products' => [['id' => 'tra-hoa-cuc', 'quantity' => 2, 'amount' => 300000]]])->assertJsonCount(1, 'periods');
+        $from = now()->subYear()->toDateString();
+        $this->getJson("/v1/admin/store/report?from=$from&to=$day", $this->admin)->assertJsonPath('monthly', true)->assertJsonCount(13, 'periods')->assertJsonPath('periods.0.total', 320000);
+        $this->getJson("/v1/admin/store/report/orders?from=$day&to=$day", $this->admin)->assertJsonCount(3, 'items');
+        $this->getJson('/v1/admin/store/orders?status=debt', $this->admin)->assertJsonCount(1, 'items')->assertJsonPath('counts.debt', 1);
+    }
+
+    public function test_nhan_vien_chi_lam_duoc_viec_trong_quyen(): void
+    {
+        $new = ['username' => 'nv1', 'password' => 'mat-khau-dai', 'plan' => 'admin'];
+        $this->assertApiError($this->postJson('/v1/admin/accounts', $new + ['permissions' => []], $this->admin), 422, 'INVALID_INPUT');
+        $id = $this->postJson('/v1/admin/accounts', $new + ['permissions' => ['orders']], $this->admin)->assertCreated()->assertJsonPath('permissions', ['orders'])->json('id');
+        $staff = ['Authorization' => 'Bearer '.$this->postJson('/v1/admin/login', ['username' => 'nv1', 'password' => 'mat-khau-dai'])->assertOk()->json('token')];
+        $order = $this->order();
+        $this->change($order, ['status' => 'confirmed'], $staff)->assertOk()->assertJsonPath('events.0.by', 'nv1');
+        $settings = $this->getJson('/v1/admin/settings', $staff)->assertOk()->assertJsonPath('permissions', ['orders'])->json();
+        $this->assertArrayNotHasKey('plans', $settings);
+        // Mọi API quản trị khác đều bị chặn, kể cả API thêm sau này
+        $allowed = array_merge(config('admin_access.any'), config('admin_access.permissions.orders.allow'));
+        $checked = 0;
+        foreach (app('router')->getRoutes() as $route) {
+            $method = $route->methods()[0];
+            $path = substr($route->uri(), strlen('v1/admin/'));
+            if (! str_starts_with($route->uri(), 'v1/admin/') || $path === 'login' || in_array("$method $path", $allowed, true)) {
+                continue;
+            }
+            $this->json($method, '/'.preg_replace('/\{\w+\}/', '1', $route->uri()), [], $staff)->assertStatus(403)->assertJsonPath('error.code', 'NO_PERMISSION');
+            $checked++;
+        }
+        $this->assertGreaterThan(60, $checked);
+        // Không dùng được cho app Windows, vì gói Quản trị không giới hạn
+        $this->assertApiError($this->login('nv1', 'may-9', 'mat-khau-dai'), 403, 'ACCOUNT_LOCKED');
+        // Đổi quyền có hiệu lực ngay; chủ không tự bớt quyền mình được
+        $this->patchJson("/v1/admin/accounts/$id", ['permissions' => ['catalog']], $this->admin)->assertOk();
+        $this->assertApiError($this->getJson('/v1/admin/store/orders', $staff), 403, 'NO_PERMISSION');
+        $this->getJson('/v1/admin/store/products', $staff)->assertOk();
+        $this->assertApiError($this->patchJson('/v1/admin/accounts/'.Account::query()->firstWhere('username', 'chu')->id, ['permissions' => ['orders']], $this->admin), 422, 'INVALID_INPUT');
+        $this->patchJson("/v1/admin/accounts/$id", ['plan' => 'standard'], $this->admin)->assertOk()->assertJsonPath('permissions', null);
+        $this->assertSame(0, Token::query()->where('scope', Token::ADMIN)->whereNull('last_used_at')->count());
+    }
+}

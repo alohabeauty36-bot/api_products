@@ -18,7 +18,8 @@ class Account extends Model
 
     protected $casts = ['max_shops' => 'integer', 'max_devices' => 'integer', 'locked' => 'boolean',
         'expires_at' => 'datetime', 'full_name' => Sealed::class, 'note' => Sealed::class,
-        'totp_secret' => Sealed::class, 'totp_pending' => Sealed::class, 'recovery_codes' => 'array'];
+        'totp_secret' => Sealed::class, 'totp_pending' => Sealed::class, 'recovery_codes' => 'array',
+        'permissions' => 'array'];
 
     public function devices(): HasMany
     {
@@ -48,6 +49,12 @@ class Account extends Model
     public function isAdmin(): bool
     {
         return $this->plan === 'admin';
+    }
+
+    /** Tài khoản nhân viên: vào trang quản trị nhưng chỉ làm được các việc trong permissions (config/admin_access.php). */
+    public function isStaff(): bool
+    {
+        return $this->isAdmin() && $this->permissions !== null;
     }
 
     public function expired(): bool

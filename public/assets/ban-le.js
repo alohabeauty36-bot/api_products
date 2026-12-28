@@ -1,61 +1,72 @@
 'use strict';
-// Bán lẻ trên Zalo Mini App: đơn hàng nhân viên xác nhận, sản phẩm đang bán, danh mục, khách hàng, quà đổi điểm, banner, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
+// Bán lẻ trên Zalo Mini App: danh sách đơn (cửa sổ đơn ở don-hang.js), sản phẩm đang bán, danh mục, khách hàng, quà đổi điểm, banner, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
 
 const storeFilter = { q: '', status: 'new' };
 const retailFilter = { q: '', status: '' };
 const RETAIL_STATES = { selling: ['Đang bán', 'ok'], out: ['Hết hàng', 'warn'], blocked: ['Khách chưa thấy', 'bad'], none: ['Không bán', ''] };
-const ORDER_STATES = { new: ['Chờ xác nhận', 'warn'], confirmed: ['Đã xác nhận', ''], shipping: ['Đang giao', ''], done: ['Đã giao', 'ok'], canceled: ['Đã hủy', 'bad'] };
-const ORDER_NEXT = { new: ['confirmed', 'Xác nhận đơn'], confirmed: ['shipping', 'Đã gửi hàng'], shipping: ['done', 'Đã giao xong'] };
-const METHODS = { cod: 'Trả khi nhận hàng', bank: 'Chuyển khoản' };
-const PAID = { unpaid: ['Chưa thu tiền', 'warn'], paid: ['Đã thu tiền', 'ok'], refunded: ['Đã hoàn tiền', ''] };
 const BANNER_LINKS = { none: 'Không mở gì', product: 'Một sản phẩm', line: 'Một danh mục', points: 'Màn hình Điểm' };
 const points = (n) => `${n.toLocaleString('vi-VN')} điểm`;
 
 /** Danh sách đơn: mọi đơn ở trang Bán lẻ, hoặc đơn của một khách khi filter có buyer. */
 const orderList = (filter) => listBox({ path: '/store/orders', filter, search: 'Tìm mã đơn, ví dụ DH12', nested: true,
-    states: [['new', 'Chờ xác nhận', 'new'], ['confirmed', 'Đã xác nhận', 'confirmed'], ['shipping', 'Đang giao', 'shipping'], ['done', 'Đã giao', 'done'], ['canceled', 'Đã hủy', 'canceled'], ['', 'Tất cả', 'total']],
+    states: [['new', 'Chờ xác nhận', 'new'], ['confirmed', 'Đã xác nhận', 'confirmed'], ['shipping', 'Đang giao', 'shipping'], ['done', 'Đã giao', 'done'], ['canceled', 'Đã hủy', 'canceled'], ['debt', 'Giao rồi, chưa thu tiền', 'debt'], ['', 'Tất cả', 'total']],
     heads: ['Đơn', 'Người nhận', 'Tổng tiền', 'Thanh toán', 'Trạng thái'], empty: 'Chưa có đơn nào.',
-    row: (o, again) => ({ open: () => orderDialog(o, again), cells: [h('td', {}, link(o.code, () => orderDialog(o, again)), sub(time(o.created_at))),
-        h('td', {}, o.receiver.name, sub(o.receiver.phone)), num(money(o.total)), h('td', {}, METHODS[o.method], ' ', tag(...PAID[o.payment])), tag(...ORDER_STATES[o.status])] }) });
+    row: (o, again) => ({ open: () => orderDialog(o.id, again), cells: [h('td', {}, link(o.code, () => orderDialog(o.id, again)), sub(time(o.created_at))),
+        h('td', {}, o.receiver.name, sub(o.receiver.phone)), num(money(o.total)), h('td', {}, METHODS[o.method], ' ', tag(...PAID[o.payment])), h('td', {}, tag(...ORDER_STATES[o.status]), sub(o.tracking_code))] }) });
 
+/** Mỗi tab cần một quyền; chủ thấy hết. Tab nào không có quyền thì không tải dữ liệu của tab đó. */
 async function showStore(main, tab) {
-    const [conf, orders, goods, buyers, rewards] = await Promise.all([api('GET', '/store/settings'), orderList(storeFilter), retailList(), buyerList(), api('GET', '/store/rewards')]);
-    const list = h('div', {}, orders.nodes);
-    const items = h('div', {}, !conf.enabled && h('div', { className: 'notice act' }, 'Cửa hàng chưa mở nên Mini App báo "Cửa hàng đang tạm nghỉ" và chưa hiện sản phẩm nào.', button('Mở Cài đặt cửa hàng', () => view.show('cai-dat'))),
+    const owner = !settings.permissions;
+    const none = { nodes: [], load: async () => {} };
+    const [conf, orders, goods, buyers, rewards] = await Promise.all([owner ? api('GET', '/store/settings') : settings.store, can('orders') ? orderList(storeFilter) : none, can('catalog') ? retailList() : none,
+        can('orders') ? buyerList() : none, can('catalog') ? api('GET', '/store/rewards') : { items: [] }]);
+    if (owner) settings.store = conf;
+    const late = h('div');
+    const checkLate = async () => {
+        const d = await quiet('/store/orders?status=new');
+        late.replaceChildren(...(d?.overdue && !d.hold_hours ? [h('div', { className: 'notice act' }, `${d.overdue} đơn chuyển khoản chờ tiền quá 2 ngày, hàng vẫn đang giữ cho các đơn này. Hủy bớt${owner ? ', hoặc đặt số giờ tự hủy.' : '.'}`,
+            owner && button('Đặt giờ tự hủy', () => view.show('cai-dat')))] : []));
+    };
+    const list = h('div', {}, late, orders.nodes);
+    const items = h('div', {}, !conf.enabled && h('div', { className: 'notice act' }, 'Cửa hàng chưa mở nên Mini App báo "Cửa hàng đang tạm nghỉ" và chưa hiện sản phẩm nào.', owner && button('Mở Cài đặt cửa hàng', () => view.show('cai-dat'))),
         h('div', { className: 'head' }, h('p', { className: 'muted' }, 'Bấm vào sản phẩm để đặt giá và tồn kho. Sản phẩm có giá, còn hàng thì hiện trên Mini App ngay.'),
-            button('Thêm sản phẩm', () => productDialog(null, goods.load), 'primary')), goods.nodes);
+            can('products') && button('Thêm sản phẩm', () => productDialog(null, goods.load, '', true), 'primary')), goods.nodes);
     const people = h('div', {}, buyers.nodes);
     const gifts = rewardList(rewards.items, conf.point_spend);
     const banners = h('div');
     const groups = h('div');
+    const report = h('div');
     // Tải lại mỗi lần mở tab: xếp sản phẩm, sửa danh mục ở tab này làm đổi số liệu ở tab kia
     const refresh = (key) => {
         if (key === 'san-pham') goods.load().catch((err) => toast(err.message, true));
-        const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners] }[key] ?? [];
+        if (key === 'don-hang') checkLate();
+        const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners], 'doanh-thu': [report, showReport] }[key] ?? [];
         show?.(box).catch((err) => box.replaceChildren(h('p', { className: 'notice error' }, err.message)));
     };
-    const setup = h('div', {}, storeSettingsForm(conf, () => open('store', 'cai-dat')), clean([conf.dev_machine && testTokenBox()]));
-    const view = tabs([{ key: 'don-hang', label: 'Đơn hàng', panel: list }, { key: 'san-pham', label: 'Sản phẩm', panel: items }, { key: 'danh-muc', label: 'Danh mục', panel: groups }, { key: 'khach-hang', label: 'Khách hàng', panel: people },
-        { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts },
-        { key: 'banner', label: 'Banner', panel: banners }, { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => { setTab('store', key); refresh(key); });
+    const setup = owner && h('div', {}, storeSettingsForm(conf, () => open('store', 'cai-dat')), clean([conf.dev_machine && testTokenBox()]));
+    const view = tabs([can('orders') && { key: 'don-hang', label: 'Đơn hàng', panel: list }, can('catalog') && { key: 'san-pham', label: 'Sản phẩm', panel: items }, can('catalog') && { key: 'danh-muc', label: 'Danh mục', panel: groups },
+        can('orders') && { key: 'khach-hang', label: 'Khách hàng', panel: people }, can('report') && { key: 'doanh-thu', label: 'Doanh thu', panel: report },
+        can('catalog') && { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, can('catalog') && { key: 'banner', label: 'Banner', panel: banners },
+        owner && { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => { setTab('store', key); refresh(key); });
     if (view.current !== 'san-pham') refresh(view.current);
-    main.replaceChildren(pageHead('Bán lẻ', 'Sản phẩm và đơn hàng trên Zalo Mini App. Danh sách đơn tự cập nhật 30 giây một lần.'), view.bar, list, items, groups, people, gifts, banners, setup);
+    const shown = [[list, 'orders'], [items, 'catalog'], [groups, 'catalog'], [people, 'orders'], [report, 'report'], [gifts, 'catalog'], [banners, 'catalog']].filter(([, need]) => can(need)).map(([panel]) => panel);
+    main.replaceChildren(pageHead('Bán lẻ', `Sản phẩm và đơn hàng trên Zalo Mini App.${can('orders') ? ' Danh sách đơn tự cập nhật 30 giây một lần.' : ''}`), view.bar, ...shown, ...clean([setup]));
     clearInterval(logTimer);
-    logTimer = setInterval(() => orders.load().catch(() => { /* mất mạng: lần sau thử lại */ }), 30000);
+    if (can('orders')) logTimer = setInterval(() => orders.load().catch(() => { /* mất mạng: lần sau thử lại */ }), 30000);
 }
 
 /** Mọi sản phẩm trong kho, đặt giá bán lẻ tại chỗ. Tên, mô tả, ảnh sửa ở cửa sổ sản phẩm của Kho hàng. */
 const retailList = () => listBox({ path: '/store/products', filter: retailFilter, search: 'Tìm tên, mã sản phẩm, SKU', nested: true,
-    states: [['', 'Tất cả', 'total'], ['selling', 'Đang bán', 'selling'], ['out', 'Hết hàng', 'out'], ['blocked', 'Khách chưa thấy', 'blocked'], ['none', 'Không bán', 'none']],
+    states: [['', 'Tất cả', 'total'], ['selling', 'Đang bán', 'selling'], ['low', 'Sắp hết', 'low'], ['out', 'Hết hàng', 'out'], ['blocked', 'Khách chưa thấy', 'blocked'], ['none', 'Không bán', 'none']],
     heads: ['Sản phẩm', 'Danh mục', 'Giá bán lẻ', 'Tồn kho', 'Trạng thái'], empty: 'Kho chưa có sản phẩm nào. Bấm Thêm sản phẩm để tạo.',
     row: (p, reload) => ({ open: () => retailDialog(p, reload), cells: [h('td', {}, link(p.name || p.id, () => retailDialog(p, reload)), p.name && sub(p.id)),
-        p.category || (p.retail && h('span', { className: 'muted' }, 'Chưa xếp')) || '', num(p.retail ? money(p.retail.price) : ''), num(p.retail?.stock ?? ''), h('td', {}, tag(...RETAIL_STATES[p.state]), p.state === 'blocked' && sub(p.problem))] }) });
+        p.category || (p.retail && h('span', { className: 'muted' }, 'Chưa xếp')) || '', num(p.retail ? money(p.retail.on_sale ? p.retail.sale_price : p.retail.price) : '', p.retail?.on_sale && sub(`giá gốc ${money(p.retail.price)}`)), num(p.retail?.stock ?? '', p.low && sub('Sắp hết')), h('td', {}, tag(...RETAIL_STATES[p.state]), p.state === 'blocked' && sub(p.problem))] }) });
 
 async function retailDialog(p, reload) {
     const { items: categories } = await api('GET', '/store/categories');
     const dlg = dialog(p.name || p.id, { note: `Mã ${p.id}` });
     dlg.body.append(...clean([p.problem && h('p', { className: 'notice' }, `Khách chưa thấy sản phẩm này. ${p.problem}`), retailForm(p, categories, async () => { dlg.close(); await reload(); },
-        [button('Sửa tên, mô tả, ảnh', async () => { dlg.close(); await productDialog(p.id, reload, 'noi-dung'); })])]));
+        can('products') ? [button('Sửa tên, mô tả, ảnh', async () => { dlg.close(); await productDialog(p.id, reload, 'noi-dung'); })] : [])]));
 }
 
 const buyerList = () => listBox({ path: '/store/customers', filter: { q: '' }, search: 'Tìm khách bằng mã đơn, ví dụ DH12', nested: true, states: [['', 'Tất cả', 'total']],
@@ -176,39 +187,6 @@ async function bannerDialog(b, draw) {
     dlg.body.append(box);
 }
 
-function orderDialog(o, reload) {
-    const dlg = dialog(`Đơn ${o.code}`, { note: `Đặt lúc ${time(o.created_at)}` });
-    const save = async (change) => {
-        const r = await api('PATCH', `/store/orders/${o.id}`, change);
-        dlg.close();
-        toast(r.warning || 'Đã lưu đơn', Boolean(r.warning));
-        await reload();
-        orderDialog(r, reload);
-    };
-    const next = ORDER_NEXT[o.status];
-    const alive = o.status !== 'canceled';
-    dlg.body.append(h('div', {}, h('p', {}, tag(...ORDER_STATES[o.status]), ' ', tag(...PAID[o.payment]), ` ${METHODS[o.method]}`),
-        !o.zalo_done && o.payment === 'unpaid' && alive && h('p', { className: 'notice' }, 'Zalo chưa báo khách xong bước thanh toán. Gọi khách hỏi lại trước khi xác nhận.'),
-        o.method === 'bank' && o.payment === 'unpaid' && alive && h('p', { className: 'notice' }, `Mở app ngân hàng, tìm khoản ${money(o.total)} có nội dung ${o.code}. Thấy tiền rồi mới bấm Đã nhận tiền.`),
-        h('h3', {}, 'Người nhận'), h('p', {}, `${o.receiver.name}, `, h('a', { href: `tel:${o.receiver.phone}` }, o.receiver.phone), sub(o.receiver.address), o.note && sub(`Ghi chú: ${o.note}`)),
-        table(['Sản phẩm', 'Giá', 'Số lượng', 'Thành tiền'], [...o.items.map((i) => [i.name, num(money(i.price)), num(i.quantity), num(money(i.price * i.quantity))]),
-            ...(o.reward ? [[`Đổi ${points(o.points_used)}: ${o.reward.name}`, '', '', num(o.reward.discount ? `-${money(o.reward.discount)}` : 'Quà tặng')]] : []),
-            ['Phí giao hàng', '', '', num(money(o.shipping_fee))], [h('b', {}, 'Tổng cộng'), '', '', num(h('b', {}, money(o.total)))]], ''),
-        o.points > 0 && alive && o.payment !== 'refunded' && h('p', { className: 'muted' }, `Khách được ${points(o.points)} khi đơn đã giao và đã thu tiền.`),
-        h('div', { className: 'foot' }, h('div', { className: 'bar' },
-            button('Lịch sử mua hàng', async () => buyerDialog((await api('GET', `/store/customers?q=${o.code}`)).items[0])),
-            alive && o.status !== 'done' && button('Hủy đơn', async () => {
-                if (await ask(`Hủy đơn ${o.code}?`, `Hàng được trả về tồn kho, điểm đã đổi trả lại khách và không mở lại đơn được.${o.payment === 'paid' ? ' Đơn đã thu tiền: hủy xong nhớ chuyển trả khách rồi bấm Đã hoàn tiền.' : ''}`, 'Hủy đơn', true)) await save({ status: 'canceled' });
-            }, 'danger'),
-            o.payment === 'paid' && button('Đã hoàn tiền', async () => {
-                if (await ask('Đã trả tiền cho khách?', `Chỉ bấm sau khi đã chuyển trả ${money(o.total)}. Trang này không tự chuyển tiền.`, 'Đã hoàn tiền', true)) await save({ payment: 'refunded' });
-            }),
-            o.payment === 'unpaid' && alive && button('Đã nhận tiền', async () => {
-                if (await ask(`Đã nhận đủ ${money(o.total)}?`, 'Khách sẽ thấy đơn đã thanh toán. Bấm nhầm thì không đổi lại thành chưa thu được.', 'Đã nhận tiền')) await save({ payment: 'paid' });
-            }),
-            next && button(next[1], () => save({ status: next[0] }), 'primary')))));
-}
-
 /** Logo đang dùng, đặt trên nền xanh như đầu trang chủ Mini App. */
 function logoImage(src) {
     const box = h('div', { className: 'logo-image' }, h('img', { src, alt: 'Logo cửa hàng', onerror: () => box.replaceWith(h('p', { className: 'notice error' }, 'Logo không tải được. Kiểm tra link và quyền chia sẻ trên Drive.')) }));
@@ -221,19 +199,43 @@ function storeSettingsForm(c, reload) {
         checkbox('Mở cửa hàng', 'enabled', c.enabled, 'Tắt thì người mua không xem và đặt hàng được, đơn cũ vẫn xem được.'),
         h('div', { className: 'grid' }, field('Tên cửa hàng', 'name', c.name, { maxLength: 100 }), field('Số điện thoại', 'phone', c.phone, { inputMode: 'tel', hint: 'Người mua bấm để gọi' }),
             field('Link logo', 'logo', c.logo, { maxLength: 500, hint: 'Hiện cạnh tên cửa hàng trên Mini App. Dùng ảnh vuông, nền trong suốt hoặc trắng. File trên Drive phải chia sẻ cho Bất kỳ ai có đường liên kết. Bỏ trống thì dùng logo có sẵn trong app' }),
-            field('Phí giao hàng (đồng)', 'shipping_fee', c.shipping_fee, { type: 'number', min: 0, step: 1000, hint: 'Một mức cho mọi đơn' }),
+            field('Phí giao hàng (đồng)', 'shipping_fee', c.shipping_fee, { type: 'number', min: 0, step: 1000, hint: 'Cho đơn không thuộc khu vực nào bên dưới' }),
+            field('Miễn phí giao từ (đồng)', 'free_ship_from', c.free_ship_from || '', { type: 'number', min: 0, step: 1000, hint: 'Tính trên tiền hàng sau khi trừ voucher. Bỏ trống là luôn tính phí' }),
             field('Số tiền được 1 điểm (đồng)', 'point_spend', c.point_spend, { type: 'number', min: 0, hint: 'Ví dụ 10000: mua 150.000đ được 15 điểm. 0 là không tích điểm. Chỉ áp dụng cho đơn mới' })),
         c.logo_preview && logoImage(c.logo_preview),
+        field('Phí giao theo khu vực', 'shipping_zones', c.shipping_zones.map((z) => `${z.name} = ${z.fee}`).join('\n'), { type: 'textarea', className: 'short', placeholder: 'Nội thành Hà Nội = 15000\nMiền Nam = 40000',
+            hint: 'Mỗi dòng một khu vực, tên và phí cách nhau dấu =. Khách chọn khu vực khi đặt hàng, có sẵn mục Nơi khác tính theo phí giao hàng ở trên. Bỏ trống là một mức cho mọi nơi' }),
+        h('h3', {}, 'Tồn kho'),
+        h('div', { className: 'grid' }, field('Báo sắp hết khi còn', 'low_stock', c.low_stock, { type: 'number', min: 0, hint: 'Hiện ở Tổng quan và tab Sản phẩm' }),
+            field('Tự hủy đơn chờ chuyển khoản sau (giờ)', 'hold_hours', c.hold_hours || '', { type: 'number', min: 0, max: 720, hint: 'Đơn chưa xác nhận, chưa có tiền thì hủy và trả hàng về kho. Ví dụ 48. Bỏ trống là không tự hủy' })),
         h('h3', {}, 'Tài khoản nhận chuyển khoản'),
-        h('p', { className: 'muted' }, 'Riêng cho bán lẻ, khác tài khoản thu tiền gia hạn ở mục Doanh thu. Nhân viên tự kiểm tra tiền về rồi bấm Đã nhận tiền trong đơn.'),
+        h('p', { className: 'muted' }, 'Riêng cho bán lẻ, khác tài khoản thu tiền gia hạn ở mục Doanh thu. Nhân viên kiểm tra tiền về rồi bấm Đã nhận tiền trong đơn, hoặc để SePay tự xác nhận.'),
         h('div', { className: 'grid' }, field('Ngân hàng', 'bank_bin', c.bank_bin, { options: [['', 'Chọn ngân hàng'], ...Object.entries(c.banks)] }),
             field('Số tài khoản', 'account_no', c.account_no, { inputMode: 'numeric', pattern: '[0-9]{4,20}' }), field('Tên chủ tài khoản', 'account_name', c.account_name, { maxLength: 60, hint: 'Viết không dấu như trên thẻ' })),
+        checkbox('Tự xác nhận khi tiền về, qua SePay', 'auto_confirm', c.auto_confirm, 'Tiền vào đúng số tiền và có mã đơn DH thì đơn tự chuyển thành Đã thu tiền. Khoản không khớp nằm ở Doanh thu, tab Chuyển khoản.'),
+        h('details', {}, h('summary', {}, 'Cách nối SePay'), h('ol', { className: 'steps' }, h('li', {}, 'Trên my.sepay.vn, thêm tài khoản ngân hàng ở trên.'),
+            h('li', {}, 'Mục Cấu trúc mã thanh toán: thêm tiền tố ', h('code', {}, 'DH'), ', hậu tố là số.'),
+            h('li', {}, 'Mục Webhooks, sự kiện Có tiền vào, chọn cả tài khoản này. Địa chỉ ', h('code', {}, c.webhook_url), ', xác thực API Key, khóa ', h('code', {}, c.webhook_key || 'hiện sau khi tích ô trên và lưu'), '. Đã nối cho phần gia hạn thì dùng chung webhook đó.'),
+            h('li', {}, 'Đặt một đơn nhỏ rồi chuyển khoản thử trước khi dùng thật.'))),
+        h('h3', {}, 'Báo đơn mới qua Telegram'),
+        h('p', { className: 'muted' }, 'Tin gồm mã đơn, sản phẩm và số tiền, không có tên và số điện thoại khách. Trong Telegram tìm @BotFather, gửi /newbot để lấy Bot token, rồi mở bot vừa tạo bấm Start. Muốn báo vào nhóm thì thêm bot vào nhóm.'),
+        h('div', { className: 'grid' }, secret('Bot token', 'telegram_token'), field('Chat ID', 'telegram_chat', c.telegram_chat, { hint: 'Bỏ trống rồi bấm Kiểm tra Telegram để tự tìm. Xóa ô này là thôi báo' })),
+        c.has_telegram_token && h('div', { className: 'bar gap' }, button('Kiểm tra Telegram', async () => {
+            const r = await api('POST', '/store/telegram');
+            box.elements.telegram_chat.value = r.telegram_chat;
+            toast('Đã gửi tin thử, mở Telegram để xem');
+        })),
         h('h3', {}, 'Nối Zalo'),
         h('ol', { className: 'steps' },
             h('li', {}, 'Trong trang quản lý Mini App, mở Checkout SDK, thêm hai cách thanh toán: COD và Chuyển khoản ngân hàng (điền đúng tài khoản ở trên).'),
             h('li', {}, 'Ô Notify URL của cả hai dán địa chỉ ', h('code', {}, c.notify_url), '.'), h('li', {}, 'Chép các khóa về đây.')),
         h('div', { className: 'grid' }, field('Mini App ID', 'app_id', c.app_id, { inputMode: 'numeric' }), secret('App Secret', 'app_secret', 'Của Zalo App, ở developers.zalo.me'), secret('Private Key', 'private_key', 'Ở cấu hình chung của Checkout SDK')),
         checkbox('Chạy thử thanh toán', 'sandbox', c.sandbox, 'Dùng COD_SANDBOX và BANK_SANDBOX, chỉ người phát triển Mini App thấy. Bán thật thì bỏ tích.')]), 'Lưu cài đặt cửa hàng', async (data) => {
+        data.shipping_zones = (data.shipping_zones ?? '').split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+            const [, name, fee] = line.match(/^(.+?)\s*[=:]\s*([\d.,\s]+)đ?$/) ?? [];
+            if (!name) throw Object.assign(new Error(`Dòng "${line}" chưa đúng. Viết tên khu vực, dấu = rồi tới phí, ví dụ Nội thành Hà Nội = 15000.`), { input: box.elements.shipping_zones });
+            return { name, fee: Number(fee.replace(/\D/g, '')) };
+        });
         await api('PUT', '/store/settings', data);
         delete box.dataset.dirty;
         toast('Đã lưu cài đặt cửa hàng');
@@ -260,7 +262,7 @@ function testTokenBox() {
 }
 
 /**
- * Ba ô bán lẻ: giá, tồn kho, danh mục. Dùng ở tab Bán lẻ, cửa sổ ở trang Bán lẻ và form thêm sản phẩm.
+ * Các ô bán lẻ: giá, khuyến mãi, tồn kho, danh mục. Dùng ở tab Bán lẻ, cửa sổ ở trang Bán lẻ và form thêm sản phẩm.
  * Tên ô có chữ retail_ để không lẫn với giá, kho gợi ý đăng Shopee trong cùng form.
  */
 function retailFields(p, categories) {
@@ -272,16 +274,21 @@ function retailFields(p, categories) {
     pick(current);
     return h('div', { className: 'grid' }, field('Giá bán lẻ (đồng)', 'retail_price', p.retail?.price, { type: 'number', min: 1000, hint: 'Bỏ trống là không bán lẻ' }),
         field('Tồn kho', 'retail_stock', p.retail?.stock, { type: 'number', min: 0, hint: 'Tự trừ khi có đơn, tự cộng khi hủy đơn' }),
+        field('Giá khuyến mãi (đồng)', 'retail_sale', p.retail?.on_sale ? p.retail.sale_price : '', { type: 'number', min: 1000, hint: 'Khách thấy giá này kèm giá gốc gạch ngang. Bỏ trống là không giảm' }),
+        field('Giảm đến hết ngày', 'retail_sale_until', p.retail?.on_sale ? p.retail.sale_until : '', { type: 'date', hint: 'Bỏ trống là giảm tới khi bạn xóa giá khuyến mãi' }),
         field('Danh mục trên Mini App', 'retail_category', current, { options: [['', 'Chưa xếp'], ...categories.map((c) => [c.id, c.name]), ['new', '+ Thêm danh mục mới']],
             onchange: (e) => pick(e.target.value), hint: 'Chưa xếp thì Mini App để ở mục Khác' }), name);
 }
 
-/** Lấy ba ô bán lẻ ra khỏi data của form, tạo danh mục mới nếu cần. Trả dữ liệu cho API retail. */
+/** Lấy các ô bán lẻ ra khỏi data của form, tạo danh mục mới nếu cần. Trả dữ liệu cho API retail. */
 async function takeRetail(data, creating = false) {
-    const { retail_price: price, retail_stock: stock, retail_category: category, retail_category_name: name } = data;
+    const { retail_price: price, retail_stock: stock, retail_category: category, retail_category_name: name, retail_sale: sale, retail_sale_until: until } = data;
     for (const key of Object.keys(data)) if (key.startsWith('retail_')) delete data[key];
     const stop = (text, input) => { throw Object.assign(new Error(text), { input: document.querySelector(`dialog[open] [name=${input}]`) }); };
     if (price && !stock) stop('Điền tồn kho để bán lẻ sản phẩm này. Hết hàng thì điền 0.', 'retail_stock');
+    if (sale && !price) stop('Điền giá bán lẻ trước rồi mới đặt được giá khuyến mãi.', 'retail_price');
+    if (sale && Number(sale) >= Number(price)) stop('Giá khuyến mãi phải thấp hơn giá bán lẻ.', 'retail_sale');
+    if (until && !sale) stop('Điền giá khuyến mãi, hoặc bỏ trống ngày.', 'retail_sale');
     if (!price && (category === 'new' || (creating && category))) stop('Điền giá bán lẻ thì sản phẩm mới vào được danh mục trên Mini App.', 'retail_price');
     let id = category && Number(category);
     if (category === 'new') {
@@ -291,13 +298,14 @@ async function takeRetail(data, creating = false) {
         id = find(items);       // có sẵn tên này, kể cả vừa tạo ở lần bấm lưu bị lỗi trước đó, thì dùng luôn
         id ??= find((await api('POST', '/store/categories', { name, position: items.reduce((top, c) => Math.max(top, c.position), 0) + 1 })).items);
     }
-    return { price: price && Number(price), stock: stock && Number(stock), category_id: id };
+    return { price: price && Number(price), stock: stock && Number(stock), category_id: id, sale_price: sale && Number(sale), sale_until: until };
 }
 
 /** Tab Bán lẻ trong cửa sổ sản phẩm của Kho hàng, và cửa sổ ở tab Sản phẩm của trang Bán lẻ. */
 const retailForm = (p, categories, refresh, extra = []) => form([h('p', { className: 'muted' }, 'Giá và tồn kho trên Zalo Mini App, tách khỏi giá gợi ý đăng Shopee. Mini App dùng tên và mô tả của bộ 1 trong đợt đang dùng.'),
     retailFields(p, categories)], 'Lưu giá bán lẻ', async (data) => {
     const retail = await takeRetail(data);
+    if (p.retail) retail.stock_was = p.retail.stock;     // đơn đặt trong lúc đang sửa vẫn được trừ đúng
     await api('PUT', `/products/${p.id}/retail`, retail);
     toast(retail.price ? 'Đã lưu giá bán lẻ' : 'Đã thôi bán lẻ sản phẩm này');
     await refresh();

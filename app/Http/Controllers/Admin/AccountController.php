@@ -76,7 +76,7 @@ class AccountController
                 'id' => $s->id, 'device' => $s->device?->shortCode() ?? '', 'allowed' => $account->max_shops === null || $i < $account->max_shops,
                 'posted' => (int) ($posted[$s->shop_key] ?? 0)]),
             'renewals' => DB::table('renewals')->where('account_id', $account->id)->orderByDesc('id')->limit(50)->get()
-                ->map(fn ($r) => ['months' => $r->months, 'amount' => (int) $r->amount, 'source' => $r->source, 'note' => $r->note, 'by' => $r->by,
+                ->map(fn ($r) => ['id' => $r->id, 'reverted' => $r->reverted_at !== null, 'months' => $r->months, 'amount' => (int) $r->amount, 'source' => $r->source, 'note' => $r->note, 'by' => $r->by,
                     'expires_after' => Carbon::parse($r->expires_after)->toIso8601String(), 'at' => Carbon::parse($r->created_at)->toIso8601String()]),
             'pay' => Payment::forAccount($account),
         ]);
@@ -101,8 +101,8 @@ class AccountController
         }
         $data = $this->validated($request, $account);
         if ($account->is($request->attributes->get('account'))
-            && (($data['locked'] ?? false) || ($data['plan'] ?? 'admin') !== 'admin')) {
-            throw ApiException::invalid('Không thể khóa hoặc đổi gói tài khoản bạn đang dùng.');
+            && (($data['locked'] ?? false) || ($data['plan'] ?? 'admin') !== 'admin' || isset($data['permissions']))) {
+            throw ApiException::invalid('Không thể khóa, đổi gói hoặc bớt quyền tài khoản bạn đang dùng.');
         }
         // Đổi gói mà không nói rõ số shop, số máy thì lấy mức của gói mới
         if (isset($data['plan']) && $data['plan'] !== $account->plan) {
@@ -129,6 +129,14 @@ class AccountController
             by: (string) $request->attributes->get('account')->username);
 
         return response()->json(self::toApi($account->loadCount(['devices', 'shops'])));
+    }
+
+    /** Hủy lần gia hạn gần nhất khi bấm nhầm: trả lại ngày hết hạn cũ, bỏ khỏi doanh thu, khoản chuyển khoản về lại Cần xử lý. */
+    public function undoRenewal(Request $request, Account $account, int $renewal): JsonResponse
+    {
+        Renewal::undo($account, $renewal, (string) $request->attributes->get('account')->username);
+
+        return response()->json(self::toApi($account->refresh()->loadCount(['devices', 'shops'])));
     }
 
     public function destroy(Request $request, Account $account): Response
@@ -173,12 +181,14 @@ class AccountController
             'expires_at' => 'nullable|date',
             'locked' => 'boolean',
             'note' => 'nullable|string|max:1000',
-        ]);
+            'permissions' => 'sometimes|nullable|list|min:1',
+            'permissions.*' => ['distinct', Rule::in(array_keys(config('admin_access.permissions')))],
+        ], ['permissions' => 'Tích ít nhất một quyền cho nhân viên, hoặc chọn Toàn quyền.']);
     }
 
     private function columns(array $data): array
     {
-        $out = collect($data)->only(['username', 'plan', 'max_shops', 'max_devices', 'locked'])->all();
+        $out = collect($data)->only(['username', 'plan', 'max_shops', 'max_devices', 'locked', 'permissions'])->all();
         foreach (['full_name', 'note'] as $key) {
             if (array_key_exists($key, $data)) {
                 $out[$key] = (string) $data[$key];
@@ -198,6 +208,8 @@ class AccountController
     {
         if ($account->isAdmin()) {
             $account->fill(['max_shops' => null, 'max_devices' => null, 'expires_at' => null]);
+        } else {
+            $account->permissions = null;
         }
 
         return $account;
@@ -214,7 +226,7 @@ class AccountController
     private static function toApi(Account $a): array
     {
         return $a->toApi() + ['max_devices' => $a->max_devices, 'devices_count' => $a->devices_count, 'shops_count' => $a->shops_count,
-            'locked' => $a->locked, 'expired' => $a->expired(), 'note' => $a->note,
+            'permissions' => $a->permissions, 'locked' => $a->locked, 'expired' => $a->expired(), 'note' => $a->note,
             'created_at' => $a->created_at->toIso8601String()];
     }
 }

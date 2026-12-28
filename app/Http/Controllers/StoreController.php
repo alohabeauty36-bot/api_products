@@ -7,11 +7,15 @@ use App\Models\Product;
 use App\Models\StoreOrder;
 use App\Services\MediaLink;
 use App\Services\Store;
+use App\Services\Telegram;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+use function Illuminate\Support\defer;
 
 /** Cửa hàng bán lẻ trên Zalo Mini App (docs/ZALO_MINI_APP.md). */
 class StoreController
@@ -24,6 +28,9 @@ class StoreController
     /** Số banner chạy ở trang chủ. */
     public const MAX_BANNERS = 10;
 
+    /** Giá đang bán: giá khuyến mãi nếu còn hạn. */
+    private const PRICE = 'case when store_products.sale_price is not null and (store_products.sale_until is null or store_products.sale_until > ?) then store_products.sale_price else store_products.price end';
+
     private const BANNER_WIDTH = 1200;
 
     public const LOGO_WIDTH = 400;
@@ -32,7 +39,7 @@ class StoreController
     {
         $config = Store::open();
 
-        return response()->json(['logo' => MediaLink::imageUrl($config['logo'], self::LOGO_WIDTH)] + array_intersect_key($config, array_flip(['name', 'phone', 'shipping_fee'])));
+        return response()->json(['logo' => MediaLink::imageUrl($config['logo'], self::LOGO_WIDTH)] + array_intersect_key($config, array_flip(['name', 'phone', 'shipping_fee', 'free_ship_from', 'shipping_zones'])));
     }
 
     /** Banner đang bật. Trỏ tới sản phẩm đã thôi bán lẻ hoặc danh mục đã xóa thì vẫn hiện ảnh nhưng không mở gì. */
@@ -134,7 +141,8 @@ class StoreController
             'receiver.address' => 'required|string|max:300',
             'note' => 'nullable|string|max:300',
             'reward_id' => 'nullable|integer',
-        ], ['receiver.phone.regex' => 'Số điện thoại cần đủ 10 chữ số, bắt đầu bằng 0.'],
+            'zone' => ['nullable', 'string', Rule::in(array_column(Store::config()['shipping_zones'], 'name'))],
+        ], ['zone' => 'Cửa hàng vừa đổi khu vực giao hàng. Đóng ứng dụng, mở lại rồi chọn khu vực mới.', 'receiver.phone.regex' => 'Số điện thoại cần đủ 10 chữ số, bắt đầu bằng 0.'],
             ['receiver.name' => 'tên người nhận', 'receiver.phone' => 'số điện thoại', 'receiver.address' => 'địa chỉ', 'note' => 'ghi chú']);
         $old = fn () => StoreOrder::query()->where(['buyer' => $buyer, 'ref' => $data['ref']])->first();
         if (! $order = $old()) {
@@ -145,7 +153,25 @@ class StoreController
             }
         }
 
+        if ($order->wasRecentlyCreated) {
+            defer(fn () => Telegram::send($this->announcement($order)))->always();
+        }
+        defer(Store::expireOrders(...))->always();
+
         return response()->json($this->order($order));
+    }
+
+    /** Tin báo đơn mới. Không gửi tên, số điện thoại, địa chỉ khách qua Telegram. */
+    private function announcement(StoreOrder $order): string
+    {
+        $low = Product::query()->retail()->whereIn('products.id', array_column($order->items, 'product_id'))->where('store_products.stock', '<=', Store::config()['low_stock'])
+            ->pluck('store_products.stock', 'products.id');
+        $lines = ["Đơn mới {$order->code()}: ".number_format($order->total, 0, ',', '.').'đ, '.($order->method === 'bank' ? 'chuyển khoản' : 'trả khi nhận hàng')];
+        foreach ($order->items as $i) {
+            $lines[] = "- {$i['name']} x {$i['quantity']}".(isset($low[$i['product_id']]) ? " (kho còn {$low[$i['product_id']]})" : '');
+        }
+
+        return implode("\n", [...$lines, 'Xử lý: '.url('quan-tri#store/don-hang')]);
     }
 
     private function create(string $buyer, array $data): StoreOrder
@@ -164,15 +190,21 @@ class StoreController
             }
             $items[] = ['product_id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? '', 'price' => (int) $p->store_price, 'quantity' => (int) $quantity];
         }
-        ['shipping_fee' => $fee, 'point_spend' => $spend] = Store::config();
+        $config = Store::config();
+        $spend = $config['point_spend'];
         $goods = array_sum(array_map(fn ($i) => $i['price'] * $i['quantity'], $items));
         $reward = isset($data['reward_id']) ? $this->redeem($buyer, (int) $data['reward_id'], $goods) : null;
         $goods -= $reward->discount ?? 0;
+        $zone = (string) ($data['zone'] ?? '');
+        $fee = Store::shippingFee($config, $goods, $zone);
 
-        return StoreOrder::query()->create(['buyer' => $buyer, 'ref' => $data['ref'], 'method' => $data['method'], 'items' => $items, 'shipping_fee' => $fee,
+        $order = StoreOrder::query()->create(['buyer' => $buyer, 'zone' => $zone, 'ref' => $data['ref'], 'method' => $data['method'], 'items' => $items, 'shipping_fee' => $fee,
             'total' => $fee + $goods, 'points' => $spend ? intdiv($goods, $spend) : 0, 'points_used' => $reward->points ?? 0,
             'reward' => $reward ? ['id' => $reward->id, 'name' => $reward->name, 'discount' => $reward->discount] : null,
             'note' => (string) ($data['note'] ?? '')] + $data['receiver']);
+        $order->log('Khách', 'Đặt đơn');
+
+        return $order;
     }
 
     /** Đổi điểm lấy một quà hoặc voucher cho đơn đang đặt. */
@@ -196,14 +228,15 @@ class StoreController
     private function onSale(): Builder
     {
         return Product::query()->retail()->leftJoin('store_categories', 'store_categories.id', '=', 'store_products.category_id')
-            ->select('products.*', 'store_products.price as store_price', 'store_products.stock as store_stock', 'store_categories.name as store_category')
+            ->select('products.*', 'store_products.price as full_price', 'store_products.stock as store_stock', 'store_categories.name as store_category')
+            ->selectRaw(self::PRICE.' as store_price', [now()])
             ->withCurrentContents()->with(['media' => fn ($m) => $m->where('vip', false)->whereIn('kind', ['cover', 'image'])]);
     }
 
     private function card(Product $p): array
     {
         return ['id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? '', 'price' => (int) $p->store_price,
-            'in_stock' => $p->store_stock > 0, 'product_line' => (string) $p->store_category];
+            'old_price' => $p->store_price < $p->full_price ? (int) $p->full_price : null, 'in_stock' => $p->store_stock > 0, 'product_line' => (string) $p->store_category];
     }
 
     private function name(Product $p): string

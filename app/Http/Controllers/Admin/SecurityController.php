@@ -127,7 +127,7 @@ class SecurityController
         SessionController::checkOtp($me, (string) $request->input('otp'));
         $me->update(['totp_secret' => null, 'totp_pending' => null, 'recovery_codes' => null]);
 
-        return $this->show($request);
+        return $me->isStaff() ? response()->json(['two_step' => false]) : $this->show($request);
     }
 
     // ---------------------------------------------------------------- tự kiểm tra

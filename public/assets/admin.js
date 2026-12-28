@@ -12,6 +12,10 @@ const PAGES = {
     store: ['Bán lẻ', 'money', (m, tab) => showStore(m, tab)],
     settings: ['Hệ thống', 'server', (m, tab) => showSettings(m, tab)], apis: ['Quản lý API', 'shield', (m, tab) => showApis(m, tab)], logs: ['Nhật ký', 'log', (m, tab) => showLogs(m, tab)],
 };
+/** Quyền cần có để mở trang; trang không có trong đây chỉ chủ (toàn quyền) mở được. */
+const PAGE_NEEDS = { home: [], products: ['products'], batches: ['products'], store: ['orders', 'catalog', 'report'] };
+const can = (permission) => !settings.permissions || settings.permissions.includes(permission);
+const canOpen = (page) => !settings.permissions || PAGE_NEEDS[page]?.length === 0 || Boolean(PAGE_NEEDS[page]?.some(can));
 const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'posts', 'revenue', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']], ['Zalo Mini App', ['store']]];
 
 // ------------------------------------------------------------------ đăng nhập
@@ -59,6 +63,7 @@ async function open(page, tab = '') {
     clearInterval(logTimer);
     app.classList.remove('menu-open');
     document.title = `${PAGES[page][0]} | App Shoppe`;
+    watchOrders.paint();
     document.querySelectorAll('aside nav a').forEach((a) => (a.dataset.page === page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
     const main = document.querySelector('main');
     try {
@@ -79,14 +84,14 @@ function setTab(page, tab) {
 }
 const parseRoute = () => {
     const [page, tab = ''] = decodeURIComponent(location.hash.slice(1)).split('/');
-    return PAGES[page] ? [page, tab] : ['home', ''];
+    return PAGES[page] && canOpen(page) ? [page, tab] : ['home', ''];
 };
 addEventListener('popstate', () => { if (token && location.hash !== `#${route}`) open(...parseRoute()); });
 
 async function start() {
     settings = await api('GET', '/settings');
     const item = (key) => h('a', { href: `#${key}`, onclick: (e) => { e.preventDefault(); open(key); } }, icon(PAGES[key][1]), PAGES[key][0]);
-    const nav = h('nav', {}, MENU.map(([title, keys]) => [title && h('h2', {}, title), keys.map((k) => { const a = item(k); a.dataset.page = k; return a; })]));
+    const nav = h('nav', {}, MENU.map(([title, keys]) => [title, keys.filter(canOpen)]).filter(([, keys]) => keys.length).map(([title, keys]) => [title && h('h2', {}, title), keys.map((k) => { const a = item(k); a.dataset.page = k; return a; })]));
     const out = h('button', { type: 'button', className: 'out', onclick: async () => {
         if (!(await leavePage())) return;
         try { await api('POST', '/logout'); } catch { /* phiên đã hết: vẫn thoát */ }
@@ -99,19 +104,36 @@ async function start() {
             'Trang cài đặt đang mở cho mọi người. Xóa trống dòng SETUP_KEY= trong file .env trên hosting để đóng lại.'),
         settings.needs_update && h('p', { className: 'notice error banner' }, 'Cơ sở dữ liệu chưa cập nhật theo bản mới, app của khách đang không nối được. Điền SETUP_KEY trong file .env, mở trang /cai-dat, bỏ trống tên và mật khẩu rồi bấm Cài đặt.'),
         h('main', {}))));
+    watchOrders.start();
     await open(...parseRoute());
 }
 
 // ------------------------------------------------------------------ tổng quan
+const storeFacts = (w, fact) => [w.new > 0 && fact(w.new, 'đơn bán lẻ chờ xác nhận', () => { Object.assign(storeFilter, { q: '', status: 'new' }); open('store', 'don-hang'); }, 'warn'),
+    w.low + w.out > 0 && can('catalog') && fact(w.low + w.out, `hàng bán lẻ sắp hết hoặc đã hết`, () => { Object.assign(retailFilter, { q: '', status: w.low ? 'low' : 'out' }); open('store', 'san-pham'); }, 'warn')];
+
+/** Tổng quan của nhân viên: việc đang chờ và xác minh 2 bước của chính họ. */
+async function showStaffHome(main) {
+    const w = await api('GET', '/store/waiting');
+    const fact = (n, text, run, cls = '') => h('button', { type: 'button', className: cls, onclick: run }, h('b', {}, n.toLocaleString('vi-VN')), text);
+    const facts = clean(storeFacts(w, fact)).filter((_, i, all) => can('orders') || all[i].textContent.includes('hàng bán lẻ'));
+    const redraw = () => open('home');
+    main.replaceChildren(pageHead('Tổng quan'), facts.length ? h('div', { className: 'facts' }, facts) : h('p', { className: 'notice ok' }, 'Không có việc nào đang chờ.'),
+        h('div', { className: 'card' }, h('div', { className: 'option' }, h('div', {}, h('strong', {}, 'Xác minh 2 bước'), h('p', { className: 'muted' }, settings.two_step ? 'Đang bật. Đăng nhập cần mật khẩu và mã trên điện thoại.' : 'Chưa bật. Bật để lộ mật khẩu cũng không ai vào được bằng tài khoản của bạn.')),
+            settings.two_step ? button('Tắt', () => otpDialog('Tắt xác minh 2 bước', 'Tắt', async (otp) => { await api('DELETE', '/security/two-step', { otp }); settings.two_step = false; await redraw(); }), 'danger')
+                : button('Bật xác minh 2 bước', async () => setupTwoStep(await api('POST', '/security/two-step'), redraw), 'primary'))));
+}
+
 async function showHome(main) {
-    const [soon, devices, missing, calls, server, posts] = await Promise.all([api('GET', '/accounts?status=soon'), api('GET', '/devices'), api('GET', '/products?status=missing'), api('GET', '/logs?days=1'), api('GET', '/server-errors'), api('GET', '/posts/summary?days=7')]);
+    if (settings.permissions) { await showStaffHome(main); return; }
+    const [w, soon, devices, missing, calls, server, posts] = await Promise.all([api('GET', '/store/waiting'), api('GET', '/accounts?status=soon'), api('GET', '/devices'), api('GET', '/products?status=missing'), api('GET', '/logs?days=1'), api('GET', '/server-errors'), api('GET', '/posts/summary?days=7')]);
     const go = (page, filter, status) => () => { Object.assign(filter, { q: '', status }); open(page); };
     const fact = (n, text, run, cls = '') => h('button', { type: 'button', className: cls, onclick: run }, h('b', {}, n.toLocaleString('vi-VN')), text);
     const a = soon.counts, d = devices.counts, p = missing.counts;
     const reload = () => open('home');
     const left = (iso) => Math.max(0, Math.ceil((new Date(iso) - Date.now()) / 864e5));
     main.replaceChildren(pageHead('Tổng quan'), ...(settings.two_step ? [] : [h('div', { className: 'notice act' }, h('span', {}, 'Trang này mới chỉ có mật khẩu bảo vệ. Bật xác minh 2 bước để lộ mật khẩu cũng không ai vào được.'), button('Bật ngay', () => open('apis', 'hai-buoc')))]),
-        h('div', { className: 'facts' },
+        h('div', { className: 'facts' }, storeFacts(w, fact),
             fact(a.active, 'khách đang dùng', go('accounts', accountFilter, '')),
             fact(a.expired, 'khách đã hết hạn', go('accounts', accountFilter, 'expired'), a.expired ? 'bad' : ''),
             fact(d.waiting + d.unsupported, 'máy chưa nhận cài đặt', go('devices', deviceFilter, d.unsupported > d.waiting ? 'unsupported' : 'waiting'), d.waiting + d.unsupported ? 'warn' : ''),
@@ -132,6 +154,7 @@ const accountFilter = { q: '', status: '' };
 
 function accountState(a) {
     if (a.locked) return tag('Đang khóa', 'bad');
+    if (a.permissions) return tag('Nhân viên');
     if (a.expired) return tag('Hết hạn', 'bad');
     if (a.expires_at && new Date(a.expires_at) - Date.now() < 7 * 864e5) return tag('Sắp hết hạn', 'warn');
     return tag('Đang dùng', 'ok');
@@ -154,6 +177,11 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
     const refresh = async () => { dlg.close(); await reload(); await accountDialog(id, reload, view.current); };
     const planOptions = Object.entries(settings.plans).map(([k, p]) => [k, p.name]);
     const defaultDay = new Date(Date.now() + 30 * 864e5).toLocaleDateString('sv-SE');
+    // Quyền trên trang quản trị, chỉ hiện với gói Quản trị
+    const perms = Object.entries(settings.staff_permissions).map(([key, p]) => checkbox(p.name, `perm_${key}`, a.permissions?.includes(key) ?? false, p.about));
+    const permBox = h('div', { hidden: !a.permissions }, perms);
+    const access = h('div', { hidden: a.plan !== 'admin' }, field('Quyền trên trang quản trị', 'access', a.permissions ? 'staff' : 'full', { options: [['full', 'Toàn quyền'], ['staff', 'Nhân viên, chỉ các việc được tích']], onchange: (e) => { permBox.hidden = e.target.value !== 'staff'; },
+        hint: 'Toàn quyền xem được mọi khách, đổi được tài khoản nhận tiền. Nhân viên không đăng nhập được vào app Windows' }), permBox);
     const info = form([h('div', { className: 'grid' },
         field('Tên đăng nhập', 'username', a.username, { required: true, maxLength: 100, autocomplete: 'off', autocapitalize: 'none', hint: 'Chữ không dấu, hoặc email' }),
         field(id ? 'Đặt mật khẩu mới' : 'Mật khẩu', 'password', '', { required: !id, minLength: 8, maxLength: 72, autocomplete: 'off', hint: id ? 'Bỏ trống để giữ mật khẩu cũ' : 'Từ 8 ký tự' }),
@@ -162,11 +190,16 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
             const p = settings.plans[e.target.value];
             info.elements.max_shops.value = p.max_shops ?? '';
             info.elements.max_devices.value = p.max_devices ?? '';
+            access.hidden = e.target.value !== 'admin';
+            if (!id) info.elements.expires_at.value = access.hidden ? defaultDay : '';     // tài khoản quản trị không hết hạn theo tháng
         } }),
         field('Số shop', 'max_shops', a.limits.max_shops, { type: 'number', min: 1, placeholder: 'Không giới hạn' }),
         field('Số máy', 'max_devices', a.max_devices, { type: 'number', min: 1, placeholder: 'Không giới hạn' }),
         field('Dùng đến hết ngày', 'expires_at', id ? isoDay(a.expires_at) : defaultDay, { type: 'date', hint: 'Bỏ trống là không có hạn' }),
-        field('Ghi chú', 'note', a.note, { maxLength: 1000, hint: 'Chỉ bạn thấy' }))], id ? 'Lưu thông tin' : 'Tạo tài khoản', async (data) => {
+        field('Ghi chú', 'note', a.note, { maxLength: 1000, hint: 'Chỉ bạn thấy' })), access], id ? 'Lưu thông tin' : 'Tạo tài khoản', async (data) => {
+        const picked = Object.keys(settings.staff_permissions).filter((key) => data[`perm_${key}`]);
+        if (data.plan === 'admin') data.permissions = data.access === 'staff' ? picked : null;
+        for (const key of Object.keys(data)) if (key === 'access' || key.startsWith('perm_')) delete data[key];
         for (const k of ['max_shops', 'max_devices']) data[k] = data[k] === null ? null : Number(data[k]);
         if (data.password === null) delete data.password;
         if (id && data.expires_at === (isoDay(a.expires_at) || null)) delete data.expires_at;

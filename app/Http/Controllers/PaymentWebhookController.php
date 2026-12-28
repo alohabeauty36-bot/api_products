@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\ApiException;
 use App\Services\Payment;
+use App\Services\Store;
+use App\Services\StorePayment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -23,12 +25,18 @@ class PaymentWebhookController
             'content' => 'nullable|string', 'code' => 'nullable|string', 'referenceCode' => 'nullable|string',
             'transactionDate' => 'nullable|string', 'accountNumber' => 'nullable|string',
         ]);
+        $content = trim(($data['code'] ?? '').' '.($data['content'] ?? ''));
+        $account = (string) ($data['accountNumber'] ?? '');
+        $store = Store::config();
+        $renewal = $account === '' || $account === $config['account_no'];
+        $retail = $store['auto_confirm'] && ($account === '' || $account === $store['account_no']);
         // Tiền ra, hoặc tiền vào tài khoản khác cùng nối SePay: báo nhận để SePay không gửi lại, không ghi
-        if ($data['transferType'] !== 'in' || (($data['accountNumber'] ?? '') !== '' && $data['accountNumber'] !== $config['account_no'])) {
+        if ($data['transferType'] !== 'in' || ! ($renewal || $retail)) {
             return response()->json(['success' => true, 'status' => 'skipped']);
         }
-        $content = trim(($data['code'] ?? '').' '.($data['content'] ?? ''));
-        $result = Payment::receive((string) $data['id'], (int) $data['transferAmount'], $content,
+        // Hai phần chung một tài khoản ngân hàng thì phân biệt bằng mã đơn DH...
+        $service = $retail && (! $renewal || StorePayment::orderId($content)) ? StorePayment::class : Payment::class;
+        $result = $service::receive((string) $data['id'], (int) $data['transferAmount'], $content,
             (string) ($data['referenceCode'] ?? ''), (string) ($data['transactionDate'] ?? ''));
 
         return response()->json(['success' => true] + $result);

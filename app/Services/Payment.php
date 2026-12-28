@@ -151,8 +151,8 @@ class Payment
     {
         DB::transaction(function () use ($paymentId, $account, $months, $by) {
             $payment = DB::table('payments')->lockForUpdate()->find($paymentId);
-            if (! $payment || $payment->status === 'applied') {
-                throw ApiException::invalid('Khoản này đã được gia hạn rồi. Tải lại trang để xem.');
+            if (! $payment || in_array($payment->status, ['applied', 'store'], true)) {
+                throw ApiException::invalid('Khoản này đã được xử lý rồi. Tải lại trang để xem.');
             }
             DB::table('payments')->where('id', $paymentId)->update(['status' => 'applied', 'account_id' => $account->id,
                 'note' => mb_substr("Bạn gia hạn tay $months tháng", 0, 300)]);

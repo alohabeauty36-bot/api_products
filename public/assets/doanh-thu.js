@@ -3,7 +3,7 @@
 
 const money = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`;
 const payFilter = { q: '', status: '' };
-const PAY_STATES = { applied: ['Đã gia hạn', 'ok'], unmatched: ['Cần xử lý', 'warn'], ignored: ['Đã bỏ qua', ''] };
+const PAY_STATES = { applied: ['Đã gia hạn', 'ok'], unmatched: ['Cần xử lý', 'warn'], store: ['Đơn bán lẻ', 'ok'], ignored: ['Đã bỏ qua', ''] };
 const SOURCES = { bank: 'Chuyển khoản', admin: 'Bạn gia hạn' };
 
 async function showRevenue(main, tab) {
@@ -26,17 +26,22 @@ async function showRevenue(main, tab) {
     const fillPayments = async () => {
         try {
             const box = await listBox({ path: '/payments', filter: payFilter, search: 'Tìm trong nội dung chuyển khoản', nested: true,
-                states: [['', 'Tất cả', 'total'], ['unmatched', 'Cần xử lý', 'unmatched'], ['applied', 'Đã gia hạn', 'applied'], ['ignored', 'Đã bỏ qua', 'ignored']],
+                states: [['', 'Tất cả', 'total'], ['unmatched', 'Cần xử lý', 'unmatched'], ['applied', 'Đã gia hạn', 'applied'], ['store', 'Đơn bán lẻ', 'store'], ['ignored', 'Đã bỏ qua', 'ignored']],
                 heads: ['Lúc', 'Số tiền', 'Nội dung', 'Khách', 'Kết quả', ''], empty: pay.ready ? 'Chưa có khoản nào SePay báo về.' : 'Chưa bật thanh toán. Mở tab Cài đặt thanh toán.',
                 row: (p, again) => [num(time(p.paid_at)), num(money(p.amount)), h('td', { className: 'wide' }, p.content, sub(p.bank_ref)),
                     p.account_id ? link(p.username || `#${p.account_id}`, () => accountDialog(p.account_id, reload, 'gia-han')) : '-',
                     h('td', {}, tag(...PAY_STATES[p.status]), sub(p.note)),
-                    h('td', { className: 'act' }, p.status === 'unmatched' && [button('Gia hạn', () => applyPayment(p, again), 'primary'), button('Bỏ qua', async () => {
+                    h('td', { className: 'act' }, p.status === 'ignored' && button('Khôi phục', async () => {
+                        await api('POST', `/payments/${p.id}/restore`);
+                        toast('Đã đưa về Cần xử lý');
+                        await again();
+                    }), p.status === 'unmatched' && [button('Gia hạn', () => applyPayment(p, again), 'primary'), button('Đơn bán lẻ', () => attachPayment(p, again)), button('Bỏ qua', async () => {
+                        if (!(await ask(`Bỏ qua khoản ${money(p.amount)}?`, 'Dùng khi không phải tiền gia hạn hay tiền đơn bán lẻ. Bấm nhầm thì khôi phục lại được ở tab Đã bỏ qua.', 'Bỏ qua'))) return;
                         await api('DELETE', `/payments/${p.id}`);
                         toast('Đã bỏ qua khoản này');
                         await again();
                     })])] });
-            payments.replaceChildren(h('p', { className: 'muted' }, 'Mọi khoản tiền vào tài khoản ngân hàng nối SePay. Khoản đúng mã khách và đúng giá thì tự gia hạn; còn lại nằm ở Cần xử lý.'), ...box.nodes);
+            payments.replaceChildren(h('p', { className: 'muted' }, 'Mọi khoản tiền vào tài khoản ngân hàng nối SePay. Khoản đúng mã khách và đúng giá thì tự gia hạn, đúng mã đơn DH thì ghi vào đơn bán lẻ; còn lại nằm ở Cần xử lý.'), ...box.nodes);
         } catch (err) { payments.replaceChildren(h('p', { className: 'notice error' }, err.message)); }
     };
 
@@ -44,6 +49,17 @@ async function showRevenue(main, tab) {
     const view = tabs([{ key: 'theo-thang', label: 'Theo tháng', panel: monthly }, { key: 'chuyen-khoan', label: 'Chuyển khoản', count: r.unmatched, panel: payments, load: fillPayments },
         { key: 'cai-dat', label: pay.ready ? 'Cài đặt thanh toán' : 'Cài đặt thanh toán (chưa bật)', panel: setup }], tab, (key) => setTab('revenue', key));
     main.replaceChildren(pageHead('Doanh thu', 'Tính từ các lần gia hạn: bạn bấm ở trang này, hoặc khách chuyển khoản và máy chủ tự gia hạn.'), view.bar, monthly, payments, setup);
+}
+
+/** Khoản chuyển khoản là tiền của một đơn bán lẻ, khách ghi thiếu hoặc sai nội dung. */
+function attachPayment(p, reload) {
+    const dlg = dialog(`Khoản ${money(p.amount)} là của đơn nào?`, { note: p.content });
+    dlg.body.append(form([h('p', { className: 'muted' }, 'Đơn được ghi là đã thu tiền dù số tiền lệch, nên kiểm tra số tiền trước.'), h('div', { className: 'narrow-form' }, field('Mã đơn bán lẻ', 'order', p.content.match(/DH\s*(\d+)/i)?.[1].replace(/^/, 'DH') ?? '', { required: true, maxLength: 20, placeholder: 'DH12' }))], 'Ghi vào đơn', async (data) => {
+        await api('POST', `/payments/${p.id}/order`, data);
+        dlg.close();
+        toast('Đã ghi nhận tiền cho đơn');
+        await reload();
+    }));
 }
 
 /** Khoản chuyển khoản không khớp: chọn khách và số tháng. */
@@ -117,7 +133,13 @@ function accountRenew(a, refresh) {
     const pay = a.pay && h('section', {}, h('h3', {}, 'Gửi khách để tự chuyển khoản'),
         h('p', { className: 'muted' }, `${a.pay.bank}, số tài khoản ${a.pay.account_no}, ${a.pay.account_name}. Nội dung: `, h('code', {}, a.pay.code), '. Khách quét mã là app ngân hàng điền sẵn số tiền và nội dung.'),
         h('div', { className: 'qr-row' }, a.pay.prices.map((p) => h('figure', {}, qrImage(p.qr, `Mã VietQR gia hạn ${p.months} tháng`), h('figcaption', {}, `${p.months} tháng, ${money(p.amount)}`)))));
-    const history = table(['Lúc', 'Thêm', 'Số tiền', 'Cách', 'Đến ngày'], (a.renewals ?? []).map((x) => [num(time(x.at)), num(`${x.months} tháng`), num(money(x.amount)),
-        h('td', {}, SOURCES[x.source], sub([x.note, x.by].filter(Boolean).join(', '))), num(day(x.expires_after))]), 'Chưa gia hạn lần nào.');
+    const latest = (a.renewals ?? []).find((x) => !x.reverted);
+    const history = table(['Lúc', 'Thêm', 'Số tiền', 'Cách', 'Đến ngày', ''], (a.renewals ?? []).map((x) => [num(time(x.at)), num(`${x.months} tháng`), num(money(x.amount)),
+        h('td', {}, SOURCES[x.source], sub([x.note, x.by].filter(Boolean).join(', '))), num(day(x.expires_after)), h('td', { className: 'act' }, x.reverted ? tag('Đã hủy', 'bad') : x === latest && button('Hủy lần này', async () => {
+            if (!(await ask('Hủy lần gia hạn này?', `Ngày hết hạn trở về như trước khi gia hạn, ${money(x.amount)} bị bỏ khỏi doanh thu. Dùng khi bấm nhầm.`, 'Hủy lần gia hạn', true))) return;
+            await api('DELETE', `/accounts/${a.id}/renewals/${x.id}`);
+            toast('Đã hủy lần gia hạn');
+            await refresh();
+        }, 'danger'))]), 'Chưa gia hạn lần nào.');
     return h('div', {}, renew, pay, h('h3', {}, 'Lịch sử gia hạn'), history);
 }

@@ -125,23 +125,39 @@ Cho khách tự gia hạn (cần tài khoản [SePay](https://my.sepay.vn), gói
 - Tiền về đúng mã khách và đúng một mức trong bảng giá thì tự cộng tháng ngay, app khách thấy trong vòng 30 phút hoặc khi bấm **Kiểm tra lại**.
 - Sai số tiền, thiếu mã, mã không có khách: nằm ở tab **Chuyển khoản**, lọc **Cần xử lý**. Bấm **Gia hạn**, gõ tên đăng nhập của khách và số tháng; hoặc **Bỏ qua** nếu không phải tiền gia hạn.
 - SePay gửi lại cùng một giao dịch thì không cộng hai lần. Khóa webhook sai thì bị từ chối, gọi sai nhiều lần thì IP bị tự chặn. Nghi lộ khóa thì bấm **Đổi khóa** và dán khóa mới vào SePay.
+- Bấm nhầm **Bỏ qua** thì **Khôi phục** ở tab Đã bỏ qua. Gia hạn nhầm thì bấm **Hủy lần này** ở lịch sử gia hạn của khách, chỉ hủy được lần gần nhất.
 - Xóa khách thì doanh thu cũ vẫn giữ.
 
 ### Bán lẻ trên Zalo Mini App
 
-Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store`, tiền không tính vào Doanh thu. Mã Mini App và cách tải lên Zalo nằm ở repo riêng [zalo-app-mini](https://github.com/alohabeauty36-bot/zalo-app-mini); hợp đồng API ở [docs/ZALO_MINI_APP.md](docs/ZALO_MINI_APP.md).
+Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store`, tiền không tính vào mục Doanh thu mà có tab Doanh thu riêng. Mã Mini App và cách tải lên Zalo nằm ở repo riêng [zalo-app-mini](https://github.com/alohabeauty36-bot/zalo-app-mini); hợp đồng API ở [docs/ZALO_MINI_APP.md](docs/ZALO_MINI_APP.md).
 
-1. **Bán lẻ → Sản phẩm**: bấm vào sản phẩm, điền giá và tồn kho. Để trống giá là không bán lẻ. Sản phẩm phải có tên, mô tả và đang tích **Gửi sản phẩm này cho khách**; thiếu thì danh sách ghi **Khách chưa thấy** kèm lý do. Tab **Bán lẻ** trong cửa sổ sản phẩm của Kho hàng sửa cùng một giá.
-   Sản phẩm dùng chung với kho của App Shoppe: thêm ở đây thì khách dùng App Shoppe cũng nhận được.
+1. **Bán lẻ → Sản phẩm**: bấm vào sản phẩm, điền giá và tồn kho. Để trống giá là không bán lẻ. Sản phẩm phải có tên, mô tả và đang tích **Đang bán**; thiếu thì danh sách ghi **Khách chưa thấy** kèm lý do. Tab **Bán lẻ** trong cửa sổ sản phẩm của Kho hàng sửa cùng một giá.
+   Sản phẩm thêm từ đây được tích sẵn **Chỉ bán trên Mini App** nên không gửi cho khách dùng App Shoppe. Bỏ tích thì hàng nằm ở cả hai nơi.
+   **Giá khuyến mãi** có thể kèm ngày kết thúc; hết ngày thì tự về giá gốc. Đang sửa giá mà có đơn mới, tồn kho vẫn trừ đúng.
 2. **Bán lẻ → Cài đặt cửa hàng**: điền tên, số điện thoại, phí giao hàng, tài khoản nhận tiền, rồi làm theo mục **Nối Zalo**. Tích **Mở cửa hàng** khi đã đủ. **Link logo** không bắt buộc: dán link ảnh trên Drive đã chia sẻ cho Bất kỳ ai có đường liên kết, logo hiện cạnh tên cửa hàng ở đầu trang chủ Mini App.
-3. Đơn mới nằm ở **Bán lẻ → Đơn hàng → Chờ xác nhận**. Nhân viên gọi khách, bấm **Xác nhận đơn**, **Đã gửi hàng**, **Đã giao xong**.
-4. Tiền không tự xác nhận. Chuyển khoản: thấy khoản tiền có nội dung `DH...` trong app ngân hàng rồi bấm **Đã nhận tiền**. Trả khi nhận hàng: bấm khi đã thu được tiền.
+3. Đơn mới nằm ở **Bán lẻ → Đơn hàng → Chờ xác nhận**. Nhân viên gọi khách, bấm **Xác nhận đơn**, **Gửi hàng** (kèm mã vận đơn), **Đã giao xong**. Đơn không lùi trạng thái được.
+4. Chưa nối SePay thì tiền không tự xác nhận. Chuyển khoản: thấy khoản tiền có nội dung `DH...` trong app ngân hàng rồi bấm **Đã nhận tiền**. Trả khi nhận hàng: bấm khi đã thu được tiền.
 5. **Bán lẻ → Banner**: ảnh chạy ở trang chủ Mini App, bật tối đa 10. Dùng ảnh ngang 1080 x 480; ảnh trên Google Drive phải chia sẻ cho **Bất kỳ ai có đường liên kết**. Bấm vào banner mở được một sản phẩm, một danh mục hoặc màn hình Điểm.
 6. **Bán lẻ → Danh mục**: thêm, sửa, xóa, xếp thứ tự thanh chọn loại hàng ở trang chủ Mini App. Xếp sản phẩm vào danh mục ở ô **Danh mục trên Mini App**, cạnh giá bán lẻ, có cả trong form **Thêm sản phẩm**; chọn **+ Thêm danh mục mới** để tạo ngay tại đó. Danh mục chưa có sản phẩm nào khách thấy thì Mini App chưa hiện; sản phẩm chưa xếp nằm ở mục Khác. Danh mục này tách khỏi **Dòng sản phẩm** của App Shoppe, đổi ở đây không ảnh hưởng việc đăng Shopee.
 
 **Thử trên máy khi chưa có Zalo.** Mở trang quản trị bằng địa chỉ trên máy (`http://127.0.0.1:8000/quan-tri`, `localhost` hoặc tên miền `.test`), vào **Bán lẻ → Cài đặt cửa hàng → Đăng nhập thử trên máy**, bấm **Tạo access token thử** rồi dán vào `chay-local.bat` của Mini App. Token đi qua cùng API đăng nhập như token thật; chỉ bước hỏi Zalo được bỏ. Mỗi token là một khách mới. Trên hosting không có nút này và token thử bị từ chối.
 
-Hủy đơn thì hàng tự trả về tồn kho. Hoàn tiền phải tự chuyển, trang quản trị chỉ ghi lại. Zalo không nhận được kết quả thì trang này báo để cập nhật tay ở trang quản lý Mini App.
+**Xử lý đơn.** Mở một đơn để in phiếu giao, sửa người nhận (trước khi gửi hàng), ghi mã vận đơn, ghi chú nội bộ, xem ai đã đổi gì lúc nào. Hủy đơn phải chọn lý do, khách thấy lý do này. Đơn đã giao mà khách trả thì bấm **Khách trả hàng**, chọn có cho hàng về kho hay không.
+
+**Phí giao.** Ở **Cài đặt cửa hàng**: mức chung, mức miễn phí theo tiền hàng, và phí từng khu vực, mỗi dòng một khu vực dạng `Nội thành Hà Nội = 15000`. Mini App bản cũ chưa hỏi khu vực nên đơn từ bản đó tính theo mức chung.
+
+**Đơn chuyển khoản không có tiền.** Đặt **Tự hủy đơn chờ chuyển khoản sau (giờ)** để đơn mới quá giờ tự hủy và trả hàng về kho. Mặc định tắt. Không cần Cron Job: máy chủ kiểm tra khi có người mở cửa hàng hay trang quản trị.
+
+**Tự xác nhận chuyển khoản qua SePay.** Tích **Tự xác nhận khi tiền về** ở **Cài đặt cửa hàng** rồi làm theo phần **Cách nối SePay** ngay bên dưới. Dùng chung webhook với phần gia hạn; trên SePay thêm tiền tố `DH` vào Cấu trúc mã thanh toán. Đúng mã đơn và đúng số tiền thì đơn chuyển thành Đã thu tiền. Không khớp thì khoản nằm ở **Doanh thu → Chuyển khoản → Cần xử lý**, bấm **Đơn bán lẻ** để ghi vào đúng đơn.
+
+**Báo đơn mới.** Số đơn chờ hiện ở menu, ở Tổng quan và trên tên thẻ trình duyệt. Muốn nhận trên điện thoại thì điền Bot token Telegram ở **Cài đặt cửa hàng**, bấm **Kiểm tra Telegram**. Tin không có tên, số điện thoại khách. Máy chủ không gọi được `api.telegram.org` thì không nhận được tin, đơn hàng vẫn chạy bình thường.
+
+**Doanh thu bán lẻ.** Tab **Doanh thu** của Bán lẻ: theo ngày hoặc tháng, hàng bán chạy, tiền chưa thu của đơn đã giao, tải file Excel. Tính theo ngày nhận tiền; đơn thu tiền trước khi có phần này lấy ngày sửa đơn lần cuối.
+
+**Nhân viên.** Tạo tài khoản gói **Quản trị**, chọn **Nhân viên, chỉ các việc được tích**: Đơn hàng, Hàng bán lẻ, Kho hàng, Doanh thu bán lẻ. Nhân viên không thấy khách App Shoppe, cài đặt, tài khoản nhận tiền, không xóa được sản phẩm và không đăng nhập được vào app Windows.
+
+Hủy đơn thì hàng tự trả về tồn kho, trừ khi bỏ tích. Hoàn tiền phải tự chuyển, trang quản trị chỉ ghi lại. Zalo không nhận được kết quả thì trang này báo để cập nhật tay ở trang quản lý Mini App.
 
 **Tích điểm.** Bật ở **Cài đặt cửa hàng → Số tiền được 1 điểm**; đổi mức chỉ áp dụng cho đơn mới. Khách được cộng điểm khi đơn đã giao và đã thu tiền, tính trên tiền hàng, không tính phí giao. Quà và voucher khách đổi được đặt ở tab **Quà đổi điểm**, mỗi đơn đổi một món. Đơn có quà thì trong đơn ghi tên quà để đóng gói kèm. Hủy đơn hoặc hoàn tiền thì điểm tự tính lại; quà chỉ tự trả về kho khi hủy đơn.
 
@@ -220,12 +236,18 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `DELETE /security/sessions/{id}`, `DELETE /security/app-sessions` | Cho một phiên quản trị thoát, đăng xuất mọi app |
 | `POST`, `PUT`, `DELETE /security/two-step` | Lấy khóa, bật, tắt xác minh 2 bước. Bật và tắt cần `otp` |
 | `GET /accounts?q=&status=&page=` | Danh sách, kèm `counts`; `status`: `soon`, `expired`, `locked` |
-| `POST /accounts` | Tạo: `username`, `password`, `plan`, `full_name`, `max_shops`, `max_devices`, `expires_at`, `note` |
+| `POST /accounts` | Tạo: `username`, `password`, `plan`, `full_name`, `max_shops`, `max_devices`, `expires_at`, `note`, `permissions` (quyền nhân viên, `null` là toàn quyền) |
 | `GET`, `PATCH`, `DELETE /accounts/{id}` | Xem (kèm máy, shop, lịch sử gia hạn, mã chuyển khoản), sửa, xóa. Khóa: `{"locked": true}` |
 | `POST /accounts/{id}/renew` | Gia hạn: `{"months": 3, "amount": 400000, "note": ""}`; thiếu `amount` thì lấy theo bảng giá |
+| `DELETE /accounts/{id}/renewals/{lần}` | Hủy lần gia hạn gần nhất |
 | `GET /revenue` | Doanh thu 12 tháng, các lần gia hạn gần đây, số khoản chuyển khoản cần xử lý |
-| `GET /payments?q=&status=&page=` | Khoản SePay báo về; `status`: `applied`, `unmatched`, `ignored` |
+| `GET /payments?q=&status=&page=` | Khoản SePay báo về; `status`: `applied`, `store`, `unmatched`, `ignored` |
 | `POST /payments/{id}/apply`, `DELETE /payments/{id}` | Gia hạn từ khoản không khớp: `{"account_id", "months"}`; bỏ qua khoản đó |
+| `POST /payments/{id}/restore`, `POST /payments/{id}/order` | Khôi phục khoản đã bỏ qua; ghi vào đơn bán lẻ: `{"order": "DH12"}` |
+| `GET /store/orders?q=&status=&page=`, `GET`, `PATCH /store/orders/{id}` | Đơn bán lẻ; `status` có thêm `debt` là đã giao, chưa thu tiền |
+| `GET /store/waiting` | Số đơn chờ, hàng sắp hết |
+| `GET /store/report?from=&to=`, `GET /store/report/orders?from=&to=` | Doanh thu bán lẻ, danh sách đơn để xuất Excel |
+| `POST /store/telegram` | Tìm Chat ID, gửi tin thử |
 | `GET`, `PUT /pay-settings`, `POST /pay-settings/key` | Cài đặt thanh toán, bảng giá; đổi khóa webhook |
 | `DELETE /accounts/{id}/devices/{máy}` | Xóa máy cũ |
 | `DELETE /accounts/{id}/shops/{shop}` | Xóa shop khách không dùng nữa, để đăng được shop khác |
@@ -233,7 +255,7 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `GET /posts/summary?days=` | Sản phẩm đăng nhiều, khách đăng nhiều, khách còn hạn không đăng gì |
 | `GET`, `POST /batches`, `PATCH`, `DELETE /batches/{id}` | Đợt nội dung |
 | `POST /batches/{id}/activate` | Chuyển mọi sản phẩm đã viết nội dung sang đợt này |
-| `GET`, `POST /products`, `GET`, `PATCH`, `DELETE /products/{id}` | Sản phẩm; lọc danh sách bằng `status`: `ready`, `missing`, `hidden` |
+| `GET`, `POST /products`, `GET`, `PATCH`, `DELETE /products/{id}` | Sản phẩm; lọc danh sách bằng `status`: `ready`, `retail`, `missing`, `hidden` |
 | `PUT /products/{id}/contents/{đợt}` | Thay các bộ tên, mô tả: `{"contents": [{"name", "description"}]}` |
 | `PUT /products/{id}/media` | Thay link dán tay: `{"covers": [], "images": [], "videos": []}` |
 | `POST /products/{id}/drive` | Đọc lại thư mục Google Drive |
@@ -249,7 +271,7 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 
 Hosting chặn `PUT`, `PATCH`, `DELETE` thì gửi `POST` kèm header `X-HTTP-Method-Override`.
 
-Mức gốc của từng gói nằm trong `config/shoppe.php`, phần sửa ở trang quản trị đè lên. Danh sách cài đặt app nằm trong `config/app_settings.php`, danh sách API trong `config/api_catalog.php`.
+Mức gốc của từng gói nằm trong `config/shoppe.php`, phần sửa ở trang quản trị đè lên. Danh sách cài đặt app nằm trong `config/app_settings.php`, danh sách API trong `config/api_catalog.php`, quyền nhân viên trong `config/admin_access.php`.
 
 ## Dành cho người sửa code
 

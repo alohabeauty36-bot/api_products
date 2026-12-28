@@ -65,7 +65,7 @@ class StoreTest extends TestCase
         $this->getJson('/v1/admin/settings', $this->adminHeaders())->assertOk()->assertJsonMissingPath('store_json');
         $this->shop(['app_secret' => null, 'private_key' => null]);
         $this->assertSame('khoa-rieng', Store::config()['private_key'], 'Bỏ trống ô khóa là giữ khóa cũ');
-        $this->getJson('/v1/store')->assertExactJson(['logo' => '', 'name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000]);
+        $this->getJson('/v1/store')->assertExactJson(['logo' => '', 'name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000, 'free_ship_from' => 0, 'shipping_zones' => []]);
     }
 
     public function test_doi_logo_cua_hang(): void
@@ -109,9 +109,9 @@ class StoreTest extends TestCase
         $this->product('khong-ban');
         $list = fn (string $query = '') => $this->getJson("/v1/admin/store/products$query", $this->adminHeaders())->assertOk()->json();
         $all = $list();
-        $this->assertSame(['total' => 5, 'selling' => 1, 'out' => 1, 'blocked' => 2, 'none' => 1], $all['counts']);
+        $this->assertSame(['total' => 5, 'low' => 0, 'selling' => 1, 'out' => 1, 'blocked' => 2, 'none' => 1], $all['counts']);
         $rows = array_column($all['items'], null, 'id');
-        $this->assertSame(['Trà hoa cúc 30 gói', '', ['price' => 150000, 'stock' => 10, 'category_id' => null]], [$rows['tra-hoa-cuc']['name'], $rows['tra-hoa-cuc']['problem'], $rows['tra-hoa-cuc']['retail']]);
+        $this->assertSame(['Trà hoa cúc 30 gói', '', ['price' => 150000, 'stock' => 10, 'category_id' => null, 'sale_price' => null, 'sale_until' => null, 'on_sale' => false]], [$rows['tra-hoa-cuc']['name'], $rows['tra-hoa-cuc']['problem'], $rows['tra-hoa-cuc']['retail']]);
         $this->assertStringContainsString('đang ẩn', $rows['dang-an']['problem']);
         $this->assertStringContainsString('Chưa có tên', $rows['chua-viet']['problem']);
         $this->assertNull($rows['khong-ban']['retail']);

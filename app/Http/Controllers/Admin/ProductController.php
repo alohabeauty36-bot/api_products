@@ -39,7 +39,7 @@ class ProductController
 
         return response()->json(['page' => $page, 'total_pages' => $pages, 'total' => $found->count(),
             'counts' => ['total' => $all->count()]
-                + array_merge(['ready' => 0, 'missing' => 0, 'hidden' => 0], $all->countBy('state')->all()),
+                + array_merge(['ready' => 0, 'missing' => 0, 'retail' => 0, 'hidden' => 0], $all->countBy('state')->all()),
             'items' => $found->forPage($page, self::PER_PAGE)->values()]);
     }
 
@@ -134,6 +134,7 @@ class ProductController
                 'unique:products'] : 'exclude',
             'batch_id' => 'nullable|string|exists:batches,id',
             'active' => 'boolean',
+            'retail_only' => 'boolean',
             'weight' => [...$need, 'string', 'max:50',
                 'regex:/^\s*(?=[\d.,]*[1-9])\d+([.,]\d+)*\s*(kg|g|gr|gram|gam)?\s*$/iu'],
             'size' => ['nullable', 'string', 'max:100',
@@ -173,14 +174,16 @@ class ProductController
     private function row(Product $p): array
     {
         $contents = $p->currentContents();
-        $problems = $p->problems();
+        // Hàng chỉ bán lẻ không đăng Shopee nên không cần đủ ảnh
+        $problems = $p->retail_only ? ($contents->isEmpty() ? ['Chưa có tên, mô tả trong đợt đang dùng'] : []) : $p->problems();
 
         return ['id' => $p->id, 'name' => $contents->first()?->name ?? '', 'active' => $p->active,
             'batch' => $p->batch?->only(['id', 'name']), 'contents_count' => $contents->count(),
             'media_counts' => ['covers' => $p->covers_count, 'images' => $p->images_count, 'videos' => $p->videos_count],
             'vip_counts' => ['covers' => $p->vip_covers_count, 'images' => $p->vip_images_count, 'videos' => $p->vip_videos_count],
             'drive_folder_id' => $p->drive_folder_id, 'drive_synced_at' => $p->drive_synced_at?->toIso8601String(),
-            'problems' => $problems, 'state' => ! $p->active ? 'hidden' : ($problems ? 'missing' : 'ready')];
+            'problems' => $problems, 'retail_only' => $p->retail_only,
+            'state' => ! $p->active ? 'hidden' : ($p->retail_only ? 'retail' : ($problems ? 'missing' : 'ready'))];
     }
 
     private function detail(string $id): array
@@ -195,6 +198,6 @@ class ProductController
             'contents' => (object) $p->contents->groupBy('batch_id')
                 ->map(fn ($rows) => $rows->map->only(['name', 'description']))->all(),
             'media' => $media,
-            'retail' => DB::table('store_products')->where('product_id', $id)->first(['price', 'stock', 'category_id'])];
+            'retail' => ($sale = DB::table('store_products')->where('product_id', $id)->first()) ? StoreController::retail($sale) : null];
     }
 }
