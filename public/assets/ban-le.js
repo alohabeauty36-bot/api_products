@@ -8,7 +8,7 @@ const BANNER_LINKS = { none: 'Không mở gì', product: 'Một sản phẩm', l
 const points = (n) => `${n.toLocaleString('vi-VN')} điểm`;
 
 /** Danh sách đơn: mọi đơn ở trang Bán lẻ, hoặc đơn của một khách khi filter có buyer. */
-const orderList = (filter) => listBox({ path: '/store/orders', filter, search: 'Tìm mã đơn, ví dụ DH12', nested: true,
+const orderList = (filter) => listBox({ path: '/store/orders', filter, search: 'Tìm mã đơn hoặc 4 số cuối', nested: true,
     states: [['new', 'Chờ xác nhận', 'new'], ['confirmed', 'Đã xác nhận', 'confirmed'], ['shipping', 'Đang giao', 'shipping'], ['done', 'Đã giao', 'done'], ['canceled', 'Đã hủy', 'canceled'], ['debt', 'Giao rồi, chưa thu tiền', 'debt'], ['', 'Tất cả', 'total']],
     heads: ['Đơn', 'Người nhận', 'Tổng tiền', 'Thanh toán', 'Trạng thái'], empty: 'Chưa có đơn nào.',
     row: (o, again) => ({ open: () => orderDialog(o.id, again), cells: [h('td', {}, link(o.code, () => orderDialog(o.id, again)), sub(time(o.created_at))),
@@ -82,7 +82,7 @@ async function retailDialog(p, reload) {
         can('products') ? [button('Sửa tên, mô tả, ảnh', async () => { dlg.close(); await productDialog(p.id, reload, 'noi-dung'); })] : [])]));
 }
 
-const buyerList = () => listBox({ path: '/store/customers', filter: { q: '' }, search: 'Tìm khách bằng mã đơn, ví dụ DH12', nested: true, states: [['', 'Tất cả', 'total']],
+const buyerList = () => listBox({ path: '/store/customers', filter: { q: '' }, search: 'Tìm khách bằng mã đơn hoặc 4 số cuối', nested: true, states: [['', 'Tất cả', 'total']],
     heads: ['Khách', 'Số đơn', 'Đã mua', 'Điểm còn lại', 'Mua gần nhất'], empty: 'Chưa có khách nào mua hàng.',
     row: (c) => ({ open: () => buyerDialog(c), cells: [h('td', {}, link(c.name, () => buyerDialog(c)), sub(c.phone)), num(c.orders), num(money(c.spent)), num(points(c.points)), time(c.last_at)] }) });
 
@@ -288,7 +288,7 @@ function storeSettingsForm(c, reload) {
             field('Số tài khoản', 'account_no', c.account_no, { inputMode: 'numeric', pattern: '[0-9]{4,20}' }), field('Tên chủ tài khoản', 'account_name', c.account_name, { maxLength: 60, hint: 'Viết không dấu như trên thẻ' })),
         checkbox('Tự xác nhận khi tiền về, qua SePay', 'auto_confirm', c.auto_confirm, 'Tiền vào đúng số tiền và có mã đơn DH thì đơn tự chuyển thành Đã thu tiền. Khoản không khớp nằm ở Doanh thu, tab Chuyển khoản.'),
         h('details', {}, h('summary', {}, 'Cách nối SePay'), h('ol', { className: 'steps' }, h('li', {}, 'Trên my.sepay.vn, thêm tài khoản ngân hàng ở trên.'),
-            h('li', {}, 'Mục Cấu trúc mã thanh toán: thêm tiền tố ', h('code', {}, 'DH'), ', hậu tố là số.'),
+            h('li', {}, 'Mục Cấu trúc mã thanh toán: thêm tiền tố ', h('code', {}, 'DH'), ', hậu tố là số, độ dài từ 1 đến 15 ký tự.'),
             h('li', {}, 'Mục Webhooks, sự kiện Có tiền vào, chọn cả tài khoản này. Địa chỉ ', h('code', {}, c.webhook_url), ', xác thực API Key, khóa ', h('code', {}, c.webhook_key || 'hiện sau khi tích ô trên và lưu'), '. Đã nối cho phần gia hạn thì dùng chung webhook đó.'),
             h('li', {}, 'Đặt một đơn nhỏ rồi chuyển khoản thử trước khi dùng thật.'))),
         h('h3', {}, 'Báo đơn mới qua Telegram'),

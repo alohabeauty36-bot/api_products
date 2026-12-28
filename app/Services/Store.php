@@ -184,7 +184,7 @@ class Store
     {
         $config = self::config();
         $json = fn (array $v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);      // giống JSON.stringify, khác là sai mac
-        $out = ['amount' => $order->total, 'desc' => 'Đơn hàng '.$order->code(), 'extradata' => $json(['order' => $order->code()]),
+        $out = ['amount' => $order->total, 'desc' => 'Đơn hàng '.$order->code, 'extradata' => $json(['order' => $order->code]),
             'item' => array_map(fn ($i) => ['id' => $i['product_id'].(isset($i['variant_id']) ? "-{$i['variant_id']}" : ''), 'quantity' => $i['quantity'], 'amount' => $i['price'] * $i['quantity']], $order->items),
             'method' => $json(['id' => strtoupper($order->method).($config['sandbox'] ? '_SANDBOX' : ''), 'isCustom' => false])];
 
@@ -197,7 +197,7 @@ class Store
         $config = self::config();
 
         return ['bank' => Payment::BANKS[$config['bank_bin']], 'account_no' => $config['account_no'], 'account_name' => $config['account_name'],
-            'content' => $order->code(), 'qr' => Payment::vietQr($config, $order->total, $order->code())];
+            'content' => $order->code, 'qr' => Payment::vietQr($config, $order->total, $order->code)];
     }
 
     /** Zalo báo khách đã chọn COD hoặc chuyển khoản. Gói tin không có mã đơn của mình nên phải hỏi lại Zalo. */
@@ -214,7 +214,7 @@ class Store
             $res = Http::timeout(15)->get(self::ZALO_PAY.'/get-status', $ask + ['mac' => self::sign(self::line($ask)."&privateKey={$config['private_key']}", $config['private_key'])]);
             $info = $res->json('data') ?? $res->json();
             $extra = json_decode(rawurldecode((string) ($info['extradata'] ?? '')), true);
-            $saved = StoreOrder::query()->whereKey(StoreOrder::idFrom((string) ($extra['order'] ?? '')))->where('total', (int) ($info['amount'] ?? 0))
+            $saved = StoreOrder::query()->where('code', (string) ($extra['order'] ?? ''))->where('total', (int) ($info['amount'] ?? 0))
                 ->update(['zalo_order_id' => $data['orderId']]);
             if (! $saved) {
                 throw new RuntimeException("Zalo báo giao dịch {$data['orderId']} nhưng không khớp đơn nào.");

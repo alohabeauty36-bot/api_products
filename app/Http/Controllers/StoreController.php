@@ -143,7 +143,7 @@ class StoreController
 
     public function showOrder(Request $request, string $code): JsonResponse
     {
-        $order = StoreOrder::query()->where('buyer', Store::buyer($request->bearerToken()))->find(StoreOrder::idFrom($code))
+        $order = StoreOrder::query()->where('buyer', Store::buyer($request->bearerToken()))->firstWhere('code', $code)
             ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản Zalo của bạn.');
 
         return response()->json($this->order($order));
@@ -183,11 +183,12 @@ class StoreController
         ], ['zone' => 'Cửa hàng vừa đổi khu vực giao hàng. Đóng ứng dụng, mở lại rồi chọn khu vực mới.', 'receiver.phone.regex' => 'Số điện thoại cần đủ 10 chữ số, bắt đầu bằng 0.'],
             ['receiver.name' => 'tên người nhận', 'receiver.phone' => 'số điện thoại', 'receiver.address' => 'địa chỉ', 'note' => 'ghi chú']);
         $old = fn () => StoreOrder::query()->where(['buyer' => $buyer, 'ref' => $data['ref']])->first();
+        $create = fn () => DB::transaction(fn () => $this->create($buyer, $data), 3);
         if (! $order = $old()) {
             try {
-                $order = DB::transaction(fn () => $this->create($buyer, $data), 3);
+                $order = $create();
             } catch (UniqueConstraintViolationException) {
-                $order = $old();        // khách bấm hai lần gần như cùng lúc
+                $order = $old() ?? $create();       // khách bấm hai lần gần như cùng lúc, hoặc hai đơn trùng mã
             }
         }
 
@@ -205,7 +206,7 @@ class StoreController
         $low = Store::config()['low_stock'];
         $products = DB::table('store_products')->whereIn('product_id', array_column($order->items, 'product_id'))->pluck('stock', 'product_id');
         $variants = DB::table('store_variants')->whereIn('id', array_column($order->items, 'variant_id'))->pluck('stock', 'id');
-        $lines = ["Đơn mới {$order->code()}: ".number_format($order->total, 0, ',', '.').'đ, '.($order->method === 'bank' ? 'chuyển khoản' : 'trả khi nhận hàng')];
+        $lines = ["Đơn mới {$order->code}: ".number_format($order->total, 0, ',', '.').'đ, '.($order->method === 'bank' ? 'chuyển khoản' : 'trả khi nhận hàng')];
         foreach ($order->items as $i) {
             $left = isset($i['variant_id']) ? $variants[$i['variant_id']] ?? null : $products[$i['product_id']] ?? null;
             $lines[] = "- {$i['name']} x {$i['quantity']}".($left !== null && $left <= $low ? " (kho còn $left)" : '');

@@ -154,7 +154,9 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Đơn chuyển khoản không có tiền.** Đặt **Tự hủy đơn chờ chuyển khoản sau (giờ)** để đơn mới quá giờ tự hủy và trả hàng về kho. Mặc định tắt. Không cần Cron Job: máy chủ kiểm tra khi có người mở cửa hàng hay trang quản trị.
 
-**Tự xác nhận chuyển khoản qua SePay.** Tích **Tự xác nhận khi tiền về** ở **Cài đặt cửa hàng** rồi làm theo phần **Cách nối SePay** ngay bên dưới. Dùng chung webhook với phần gia hạn; trên SePay thêm tiền tố `DH` vào Cấu trúc mã thanh toán. Đúng mã đơn và đúng số tiền thì đơn chuyển thành Đã thu tiền. Không khớp thì khoản nằm ở **Doanh thu → Chuyển khoản → Cần xử lý**, bấm **Đơn bán lẻ** để ghi vào đúng đơn.
+**Mã đơn.** Dạng `DH2612284731`: `DH`, ngày đặt 28/12/26, rồi 4 số ngẫu nhiên, nên nhìn mã không đoán được cửa hàng có bao nhiêu đơn. Ô tìm đơn nhận cả mã đầy đủ hoặc 4 số cuối. Đơn đặt trước khi có dạng này giữ mã cũ như `DH12`.
+
+**Tự xác nhận chuyển khoản qua SePay.** Tích **Tự xác nhận khi tiền về** ở **Cài đặt cửa hàng** rồi làm theo phần **Cách nối SePay** ngay bên dưới. Dùng chung webhook với phần gia hạn; trên SePay thêm tiền tố `DH`, hậu tố là số dài từ 1 đến 15 ký tự vào Cấu trúc mã thanh toán. Đúng mã đơn và đúng số tiền thì đơn chuyển thành Đã thu tiền. Không khớp thì khoản nằm ở **Doanh thu → Chuyển khoản → Cần xử lý**, bấm **Đơn bán lẻ** để ghi vào đúng đơn.
 
 **Báo đơn mới.** Số đơn chờ hiện ở menu, ở Tổng quan và trên tên thẻ trình duyệt. Muốn nhận trên điện thoại thì điền Bot token Telegram ở **Cài đặt cửa hàng**, bấm **Kiểm tra Telegram**. Tin không có tên, số điện thoại khách. Máy chủ không gọi được `api.telegram.org` thì không nhận được tin, đơn hàng vẫn chạy bình thường.
 
@@ -248,7 +250,7 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `GET /revenue` | Doanh thu 12 tháng, các lần gia hạn gần đây, số khoản chuyển khoản cần xử lý |
 | `GET /payments?q=&status=&page=` | Khoản SePay báo về; `status`: `applied`, `store`, `unmatched`, `ignored` |
 | `POST /payments/{id}/apply`, `DELETE /payments/{id}` | Gia hạn từ khoản không khớp: `{"account_id", "months"}`; bỏ qua khoản đó |
-| `POST /payments/{id}/restore`, `POST /payments/{id}/order` | Khôi phục khoản đã bỏ qua; ghi vào đơn bán lẻ: `{"order": "DH12"}` |
+| `POST /payments/{id}/restore`, `POST /payments/{id}/order` | Khôi phục khoản đã bỏ qua; ghi vào đơn bán lẻ: `{"order": "DH2612284731"}` |
 | `GET /store/orders?q=&status=&page=`, `GET`, `PATCH /store/orders/{id}` | Đơn bán lẻ; `status` có thêm `debt` là đã giao, chưa thu tiền |
 | `GET /store/waiting` | Số đơn chờ, hàng sắp hết |
 | `GET /store/report?from=&to=`, `GET /store/report/orders?from=&to=` | Doanh thu bán lẻ, danh sách đơn để xuất Excel |

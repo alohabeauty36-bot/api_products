@@ -54,7 +54,7 @@ async function showRevenue(main, tab) {
 /** Khoản chuyển khoản là tiền của một đơn bán lẻ, khách ghi thiếu hoặc sai nội dung. */
 function attachPayment(p, reload) {
     const dlg = dialog(`Khoản ${money(p.amount)} là của đơn nào?`, { note: p.content });
-    dlg.body.append(form([h('p', { className: 'muted' }, 'Đơn được ghi là đã thu tiền dù số tiền lệch, nên kiểm tra số tiền trước.'), h('div', { className: 'narrow-form' }, field('Mã đơn bán lẻ', 'order', p.content.match(/DH\s*(\d+)/i)?.[1].replace(/^/, 'DH') ?? '', { required: true, maxLength: 20, placeholder: 'DH12' }))], 'Ghi vào đơn', async (data) => {
+    dlg.body.append(form([h('p', { className: 'muted' }, 'Đơn được ghi là đã thu tiền dù số tiền lệch, nên kiểm tra số tiền trước.'), h('div', { className: 'narrow-form' }, field('Mã đơn bán lẻ', 'order', p.content.match(/DH\s*(\d+)/i)?.[1].replace(/^/, 'DH') ?? '', { required: true, maxLength: 20, placeholder: 'DH2612284731' }))], 'Ghi vào đơn', async (data) => {
         await api('POST', `/payments/${p.id}/order`, data);
         dlg.close();
         toast('Đã ghi nhận tiền cho đơn');

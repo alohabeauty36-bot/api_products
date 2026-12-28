@@ -52,7 +52,12 @@ class StoreAdminTest extends TestCase
 
     private function order(array $with = []): int
     {
-        return (int) substr($this->place($with)->assertOk()->json('code'), 2);
+        return (int) StoreOrder::query()->where('code', $this->place($with)->assertOk()->json('code'))->value('id');
+    }
+
+    private function code(int $id): string
+    {
+        return DB::table('store_orders')->where('id', $id)->value('code');
     }
 
     private function change(int $id, array $data, ?array $as = null): TestResponse
@@ -127,7 +132,7 @@ class StoreAdminTest extends TestCase
         $this->assertSame(['Chuyển sang Đang giao', 'Sửa đơn vị giao, mã vận đơn', 'Sửa ghi chú nội bộ, tên người nhận, số điện thoại, địa chỉ', 'Đặt đơn'], array_column($events, 'text'));
         $this->assertSame(['chu', 'chu', 'chu', 'Khách'], array_column($events, 'by'));
         // Khách thấy vận đơn, không thấy ghi chú nội bộ và lịch sử
-        $this->getJson("/v1/store/orders/DH$id", $this->me)->assertJsonPath('tracking_code', 'S1.A2')->assertJsonMissingPath('staff_note')->assertJsonMissingPath('events');
+        $this->getJson("/v1/store/orders/{$this->code($id)}", $this->me)->assertJsonPath('tracking_code', 'S1.A2')->assertJsonMissingPath('staff_note')->assertJsonMissingPath('events');
         $this->assertStringNotContainsString('Khách quen', (string) DB::table('store_orders')->where('id', $id)->value('staff_note'));
     }
 
@@ -142,22 +147,70 @@ class StoreAdminTest extends TestCase
         $id = $this->order();
         $key = $this->shop(['auto_confirm' => true])->assertOk()->json('webhook_key');
         $this->assertNotSame('', $key);
-        $this->sepay('1', 300000, "MBVCB.123.DH$id.CT tu 001")->assertOk()->assertJsonPath('status', 'unmatched');
-        $this->sepay('2', 320000, "MBVCB.124.DH$id.CT tu 001")->assertJsonPath('status', 'store');
-        $this->sepay('2', 320000, "MBVCB.124.DH$id.CT tu 001")->assertJsonPath('status', 'duplicate');
-        $this->sepay('3', 320000, "DH$id")->assertJsonPath('status', 'unmatched');
-        $this->sepay('4', 320000, "DH$id", '555')->assertJsonPath('status', 'skipped');
-        $this->getJson("/v1/store/orders/DH$id", $this->me)->assertJson(['payment' => 'paid', 'status' => 'new', 'bank' => null]);
+        $this->sepay('1', 300000, "MBVCB.123.{$this->code($id)}.CT tu 001")->assertOk()->assertJsonPath('status', 'unmatched');
+        $this->sepay('2', 320000, "MBVCB.124.{$this->code($id)}.CT tu 001")->assertJsonPath('status', 'store');
+        $this->sepay('2', 320000, "MBVCB.124.{$this->code($id)}.CT tu 001")->assertJsonPath('status', 'duplicate');
+        $this->sepay('3', 320000, $this->code($id))->assertJsonPath('status', 'unmatched');
+        $this->sepay('4', 320000, $this->code($id), '555')->assertJsonPath('status', 'skipped');
+        $this->getJson("/v1/store/orders/{$this->code($id)}", $this->me)->assertJson(['payment' => 'paid', 'status' => 'new', 'bank' => null]);
 
         // Khách quên ghi mã: gắn tay vào đơn
         $other = $this->order();
         $this->sepay('5', 320000, 'Lan chuyen tien tra')->assertJsonPath('status', 'unmatched');
         $payment = DB::table('payments')->where('provider_ref', '5')->value('id');
         $this->assertApiError($this->postJson("/v1/admin/payments/$payment/order", ['order' => 'DH999'], $this->admin), 422, 'INVALID_INPUT');
-        $this->postJson("/v1/admin/payments/$payment/order", ['order' => "dh$other"], $this->admin)->assertNoContent();
+        $this->postJson("/v1/admin/payments/$payment/order", ['order' => strtolower($this->code($other))], $this->admin)->assertNoContent();
         $this->assertSame('paid', DB::table('store_orders')->where('id', $other)->value('payment'));
         $this->assertApiError($this->postJson("/v1/admin/payments/$payment/apply", ['account_id' => $this->account()->id, 'months' => 1], $this->admin), 422, 'INVALID_INPUT');
         $this->getJson('/v1/admin/revenue', $this->admin)->assertJsonPath('months.0.amount', 0);
+    }
+
+    public function test_ma_don_theo_ngay_va_don_cu_giu_ma(): void
+    {
+        $this->travelTo('2026-12-28 10:00:00');
+        $this->admin = $this->adminHeaders();
+        $new = $this->order();
+        $code = $this->code($new);
+        $this->assertMatchesRegularExpression('/^DH261228\d{4}$/', $code);
+        $old = $this->order();
+        DB::table('store_orders')->where('id', $old)->update(['code' => 'DH12']);       // đơn đặt trước khi có mã mới
+        $find = fn (string $q) => array_column($this->getJson('/v1/admin/store/orders?q='.urlencode($q), $this->admin)->assertOk()->json('items'), 'id');
+        foreach ([$code, strtolower($code), substr($code, 2), substr($code, -4), 'DH 261228 '.substr($code, -4)] as $q) {
+            $this->assertSame([$new], $find($q), $q);
+        }
+        $this->assertSame([[$old], [$old], [], []], [$find('DH12'), $find('12'), $find('DH'), $find('Lan')]);
+        $this->shop(['auto_confirm' => true])->assertOk();
+        $this->sepay('1', 320000, 'MBVCB.1.DH12.CT tu 001')->assertJsonPath('status', 'store');
+        $this->sepay('2', 320000, strtolower($code).' chuyen tien')->assertJsonPath('status', 'store');
+        // SePay đặt hậu tố tối đa 8 số nên trường code cụt: vẫn đọc mã đủ trong nội dung
+        $cut = $this->code($this->order());
+        $this->postJson('/v1/pay/sepay', ['id' => '3', 'transferType' => 'in', 'transferAmount' => 320000, 'content' => "MBVCB.3.$cut.CT tu 001", 'code' => substr($cut, 0, 10), 'accountNumber' => '99887766'],
+            ['Authorization' => 'Apikey '.\App\Services\Payment::config()['webhook_key']])->assertJsonPath('status', 'store');
+        $this->getJson('/v1/store/orders/DH12', $this->me)->assertOk()->assertJson(['code' => 'DH12', 'payment' => 'paid']);
+    }
+
+    public function test_ma_don_khong_trung(): void
+    {
+        $this->travelTo('2026-12-28 10:00:00');
+        $this->admin = $this->adminHeaders();
+        $first = $this->code($this->order());
+        // Hai khách đặt cùng lúc lấy trúng một mã: lần lưu đầu bị database chặn, máy chủ tạo lại với mã khác, kho chỉ trừ một lần
+        $clash = true;
+        StoreOrder::creating(function (StoreOrder $order) use (&$clash, $first) {
+            $order->code = $clash ? $first : $order->code;
+            $clash = false;
+        });
+        $second = $this->code($this->order());
+        $this->assertFalse($clash);
+        $this->assertNotSame($first, $second);
+        $this->assertSame([2, 6], [StoreOrder::query()->count(), $this->stock()]);
+        // Hết sạch mã 4 số trong ngày: vẫn đặt được, mã dài hơn
+        $row = (array) DB::table('store_orders')->first();
+        $codes = array_diff(array_map(fn ($i) => sprintf('DH261228%04d', $i), range(0, 9999)), [$first, $second]);
+        foreach (array_chunk($codes, 1000) as $some) {
+            DB::table('store_orders')->insert(array_map(fn ($c) => ['id' => null, 'code' => $c, 'ref' => $c, 'buyer' => 'khac'] + $row, $some));
+        }
+        $this->assertMatchesRegularExpression('/^DH261228\d{8}$/', $this->code($this->order()));
     }
 
     public function test_chung_tai_khoan_ngan_hang_voi_phan_gia_han(): void
@@ -168,7 +221,7 @@ class StoreAdminTest extends TestCase
         $this->shop(['auto_confirm' => true])->assertOk();
         $a = $this->account();
         $this->sepay('1', 320000, "GH$a->id")->assertJsonPath('status', 'applied');
-        $this->sepay('2', 320000, 'DH'.$this->order())->assertJsonPath('status', 'store');
+        $this->sepay('2', 320000, $this->code($this->order()))->assertJsonPath('status', 'store');
     }
 
     public function test_huy_gia_han_nham_va_khoi_phuc_khoan_bo_qua(): void
@@ -239,8 +292,8 @@ class StoreAdminTest extends TestCase
         $this->shop(['telegram_token' => $token, 'low_stock' => 8])->assertOk()->assertJsonPath('has_telegram_token', true)->assertJsonMissingPath('telegram_token');
         $this->postJson('/v1/admin/store/telegram', [], $this->admin)->assertOk()->assertJsonPath('telegram_chat', '-100123');
         $id = $this->order();
-        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'sendMessage') && str_contains((string) $r['text'], "Đơn mới DH$id") && str_contains($r['text'], 'kho còn 8') && ! str_contains($r['text'], 'Lan'));
-        $this->getJson('/v1/admin/store/waiting', $this->admin)->assertExactJson(['new' => 1, 'latest' => $id, 'low' => 1, 'out' => 0]);
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'sendMessage') && str_contains((string) $r['text'], "Đơn mới {$this->code($id)}") && str_contains($r['text'], 'kho còn 8') && ! str_contains($r['text'], 'Lan'));
+        $this->getJson('/v1/admin/store/waiting', $this->admin)->assertExactJson(['new' => 1, 'latest' => $id, 'latest_code' => $this->code($id), 'low' => 1, 'out' => 0]);
         $this->getJson('/v1/admin/store/products?status=low', $this->admin)->assertJsonCount(1, 'items');
     }
 
