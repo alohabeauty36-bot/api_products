@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Product;
 use App\Services\Store;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -65,7 +66,7 @@ class StoreTest extends TestCase
         $this->getJson('/v1/admin/settings', $this->adminHeaders())->assertOk()->assertJsonMissingPath('store_json');
         $this->shop(['app_secret' => null, 'private_key' => null]);
         $this->assertSame('khoa-rieng', Store::config()['private_key'], 'Bỏ trống ô khóa là giữ khóa cũ');
-        $this->getJson('/v1/store')->assertExactJson(['logo' => '', 'name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000, 'free_ship_from' => 0, 'shipping_zones' => []]);
+        $this->getJson('/v1/store')->assertExactJson(['logo' => '', 'name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000, 'free_ship_from' => 0, 'shipping_zones' => [], 'first_order' => null]);
     }
 
     public function test_doi_logo_cua_hang(): void
@@ -251,7 +252,7 @@ class StoreTest extends TestCase
         $this->postJson('/v1/admin/store/rewards', ['name' => 'Giảm 50.000đ', 'points' => 20, 'discount' => 50000], $admin)->assertOk();
         $items = $this->postJson('/v1/admin/store/rewards', ['name' => 'Ly sứ', 'points' => 5, 'stock' => 1], $admin)->assertOk()->assertJsonCount(2, 'items')->json('items');
         [$cup, $voucher] = array_column($items, 'id');
-        $this->getJson('/v1/store/points', $me)->assertExactJson(['points' => 0, 'point_spend' => 10000, 'rewards' => [
+        $this->getJson('/v1/store/points', $me)->assertExactJson(['points' => 0, 'point_spend' => 10000, 'first_order' => false, 'rewards' => [
             ['id' => $cup, 'name' => 'Ly sứ', 'points' => 5, 'discount' => 0, 'in_stock' => true], ['id' => $voucher, 'name' => 'Giảm 50.000đ', 'points' => 20, 'discount' => 50000, 'in_stock' => true]]]);
 
         // Đơn 300.000đ tiền hàng được 30 điểm, chỉ khi đã giao và đã thu tiền
@@ -292,6 +293,85 @@ class StoreTest extends TestCase
         $this->order($me, ['ref' => 'don-so-006', 'reward_id' => $cup])->assertOk();
         $set($first, ['payment' => 'refunded']);
         $this->assertSame(-5, $balance());
+    }
+
+    public function test_uu_dai_don_dau_tien(): void
+    {
+        $admin = $this->adminHeaders();
+        $this->assertApiError($this->putJson('/v1/admin/store/settings', ['enabled' => false, 'sandbox' => false, 'first_discount' => 20000, 'first_min' => 20000], $admin), 422, 'INVALID_INPUT');
+        $this->shop(['first_discount' => 20000, 'first_min' => 300000, 'free_ship_from' => 290000]);
+        $this->onSale();
+        $this->getJson('/v1/store')->assertJsonPath('first_order', ['discount' => 20000, 'min_goods' => 300000]);
+        $me = $this->buyer();
+        $still = fn () => $this->getJson('/v1/store/points', $me)->assertOk()->json('first_order');
+        $set = fn (string $code, array $change) => $this->patchJson('/v1/admin/store/orders/'.substr($code, 2), $change, $admin)->assertOk();
+        $this->assertTrue($still());
+
+        // Chưa đủ mức tối thiểu: không giảm, và không tạo đơn nếu khách đang thấy giá đã giảm
+        $one = ['items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 1]]];
+        $res = $this->order($me, $one + ['first_discount' => 20000]);
+        $this->assertApiError($res, 409, 'FIRST_ORDER_CHANGED');
+        $res->assertJsonPath('error.first_discount', 0);
+        $this->assertSame(10, $this->stock());
+
+        // Cửa hàng hạ mức giảm sau khi khách mở app
+        $this->order($me, ['first_discount' => 30000])->assertStatus(409)->assertJsonPath('error.first_discount', 20000);
+
+        // Phí giao tính trên tiền hàng sau khi giảm: 280.000đ chưa đủ miễn phí
+        $code = $this->order($me, ['first_discount' => 20000])->assertOk()->assertJson(['total' => 300000, 'points_used' => 0,
+            'reward' => ['id' => 0, 'name' => 'Ưu đãi đơn đầu tiên', 'discount' => 20000], 'checkout' => ['amount' => 300000]])->json('code');
+        $this->order($me, ['first_discount' => 20000])->assertOk()->assertJsonPath('code', $code);      // gửi lại vẫn là đơn cũ
+        $this->assertFalse($still());
+        $this->order($me, ['ref' => 'don-so-002'])->assertOk()->assertJson(['total' => 300000, 'reward' => null]);
+        $this->assertApiError($this->order($me, ['ref' => 'don-so-003', 'first_discount' => 20000]), 409, 'FIRST_ORDER_CHANGED');
+
+        // Hủy trước khi giao thì còn ưu đãi, trả hàng sau khi giao thì không
+        $set($code, ['status' => 'canceled']);
+        $this->assertFalse($still());
+        $second = $this->getJson('/v1/store/orders', $me)->json('items.0.code');
+        $set($second, ['status' => 'canceled']);
+        $this->assertTrue($still());
+        $third = $this->order($me, ['ref' => 'don-so-004'])->assertJsonPath('reward.discount', 20000)->json('code');     // Mini App bản cũ không gửi first_discount
+        $set($third, ['status' => 'done']);
+        $set($third, ['status' => 'canceled']);
+        $this->assertFalse($still());
+        $this->assertSame(10, $this->stock());
+
+        $this->shop(['first_discount' => null]);
+        $this->getJson('/v1/store')->assertJsonPath('first_order', null);
+        $this->order($this->buyer('222'))->assertOk()->assertJsonPath('reward', null);
+    }
+
+    public function test_ban_chay_va_ngay_het_giam_gia(): void
+    {
+        $this->assertApiError($this->getJson('/v1/store/best-sellers'), 503, 'STORE_CLOSED');
+        $this->shop();
+        $admin = $this->adminHeaders();
+        foreach (['tra-hoa-cuc', 'banh-dau', 'keo-lac'] as $id) {
+            $this->onSale($id);
+        }
+        $best = function () {
+            Cache::flush();
+
+            return array_column($this->getJson('/v1/store/best-sellers')->assertOk()->json('items'), 'id');
+        };
+        $me = $this->buyer();
+        $buy = fn (string $id, int $n) => $this->order($me, ['ref' => "don-cua-$id", 'items' => [['product_id' => $id, 'quantity' => $n]]])->assertOk()->json('code');
+        $set = fn (string $code, array $change) => $this->patchJson('/v1/admin/store/orders/'.substr($code, 2), $change, $admin)->assertOk();
+        $a = $buy('banh-dau', 3);
+        $b = $buy('tra-hoa-cuc', 5);
+        $buy('keo-lac', 9);
+        $this->assertSame([], $best(), 'Đơn chưa xác nhận thì chưa tính');
+        $set($a, ['status' => 'confirmed']);
+        $set($b, ['status' => 'confirmed']);
+        $this->assertSame(['tra-hoa-cuc', 'banh-dau'], $best());
+        DB::table('store_products')->where('product_id', 'tra-hoa-cuc')->update(['stock' => 0]);
+        $this->assertSame(['banh-dau'], $best(), 'Hết hàng thì không giới thiệu');
+
+        $this->getJson('/v1/store/products/banh-dau')->assertJsonPath('sale_until', null);
+        $day = now()->addDays(2)->toDateString();
+        $this->putJson('/v1/admin/products/banh-dau/retail', ['price' => 150000, 'stock' => 7, 'sale_price' => 120000, 'sale_until' => $day], $admin)->assertOk();
+        $this->getJson('/v1/store/products/banh-dau')->assertJsonPath('sale_until', $day.'T23:59:59+07:00');
     }
 
     public function test_lich_su_mua_cua_tung_khach(): void

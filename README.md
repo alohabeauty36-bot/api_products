@@ -147,6 +147,10 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Phí giao.** Ở **Cài đặt cửa hàng**: mức chung, mức miễn phí theo tiền hàng, và phí từng khu vực, mỗi dòng một khu vực dạng `Nội thành Hà Nội = 15000`. Mini App bản cũ chưa hỏi khu vực nên đơn từ bản đó tính theo mức chung.
 
+**Ưu đãi đơn đầu tiên.** Ở **Cài đặt cửa hàng → Ưu đãi đơn đầu tiên**: điền số tiền giảm và đơn tối thiểu, bỏ trống số tiền giảm là tắt. Máy chủ tự trừ vào đơn đầu tiên của mỗi tài khoản Zalo, trong đơn ghi là "Ưu đãi đơn đầu tiên". Đơn hủy trước khi giao thì khách vẫn còn ưu đãi; khách trả hàng thì không. Một người dùng nhiều tài khoản Zalo thì mỗi tài khoản được một lần, nên nhân viên để ý khi gọi xác nhận.
+
+**Kệ ở trang chủ Mini App.** **Đang giảm giá** gồm các món có giá khuyến mãi, món có ngày kết thúc thì ghi còn mấy ngày. **Bán chạy** tự tính từ đơn đã xác nhận trong 90 ngày gần đây, cập nhật 10 phút một lần, có từ 3 món trở lên mới hiện. Món hết hàng không nằm ở hai kệ này.
+
 **Đơn chuyển khoản không có tiền.** Đặt **Tự hủy đơn chờ chuyển khoản sau (giờ)** để đơn mới quá giờ tự hủy và trả hàng về kho. Mặc định tắt. Không cần Cron Job: máy chủ kiểm tra khi có người mở cửa hàng hay trang quản trị.
 
 **Tự xác nhận chuyển khoản qua SePay.** Tích **Tự xác nhận khi tiền về** ở **Cài đặt cửa hàng** rồi làm theo phần **Cách nối SePay** ngay bên dưới. Dùng chung webhook với phần gia hạn; trên SePay thêm tiền tố `DH` vào Cấu trúc mã thanh toán. Đúng mã đơn và đúng số tiền thì đơn chuyển thành Đã thu tiền. Không khớp thì khoản nằm ở **Doanh thu → Chuyển khoản → Cần xử lý**, bấm **Đơn bán lẻ** để ghi vào đúng đơn.

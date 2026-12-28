@@ -50,6 +50,7 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     Route::get('products/{id}', [StoreController::class, 'product']);
     Route::get('banners', [StoreController::class, 'banners']);
     Route::get('categories', [StoreController::class, 'categories']);
+    Route::get('best-sellers', [StoreController::class, 'bestSellers']);
     Route::post('login', [StoreController::class, 'login']);
     Route::get('points', [StoreController::class, 'points']);
     Route::get('orders', [StoreController::class, 'orders']);
