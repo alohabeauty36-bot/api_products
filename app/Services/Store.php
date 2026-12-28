@@ -21,7 +21,7 @@ class Store
 {
     public const DEFAULTS = ['enabled' => false, 'name' => '', 'logo' => '', 'phone' => '', 'shipping_fee' => 0, 'point_spend' => 0, 'bank_bin' => '', 'account_no' => '',
         'account_name' => '', 'app_id' => '', 'app_secret' => '', 'private_key' => '', 'sandbox' => false,
-        'free_ship_from' => 0, 'shipping_zones' => [],      // [{name, fee}]; nơi khác tính theo shipping_fee
+        'free_ship_from' => 0, 'shipping_zones' => [],      // [{name, fee, provinces: [mã tỉnh]}]; nơi khác tính theo shipping_fee
         'first_discount' => 0, 'first_min' => 0,            // giảm cho đơn đầu tiên khi tiền hàng đạt first_min, 0 = không có
         'hold_hours' => 0,                                  // đơn chuyển khoản chưa trả tiền quá số giờ này thì tự hủy, 0 = không
         'low_stock' => 5, 'auto_confirm' => false, 'telegram_token' => '', 'telegram_chat' => '',
@@ -61,6 +61,17 @@ class Store
         }
 
         return (int) (collect($config['shipping_zones'])->firstWhere('name', $zone)['fee'] ?? $config['shipping_fee']);
+    }
+
+    /** Khu vực giao của một tỉnh thành, trống là nơi khác. null: cửa hàng chưa xếp tỉnh thành cho các khu vực, khách còn phải tự chọn. */
+    public static function zoneOf(array $config, string $province): ?string
+    {
+        $zones = collect($config['shipping_zones']);
+        if ($zones->contains(fn ($z) => empty($z['provinces']))) {
+            return null;
+        }
+
+        return $zones->first(fn ($z) => in_array($province, $z['provinces'], true))['name'] ?? '';
     }
 
     /** Ưu đãi đơn đầu tiên để Mini App quảng cáo, null là cửa hàng không bật. */

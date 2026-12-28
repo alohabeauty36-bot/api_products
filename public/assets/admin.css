@@ -317,6 +317,14 @@ dialog.ask p { color: var(--muted); }
 .range input { width: 150px; margin: 0; }
 details { margin-bottom: 18px; }
 details .steps { margin-top: 10px; }
+.zone { margin-bottom: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; }
+.zone details { margin-bottom: 10px; }
+.provinces fieldset { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 14px; margin: 12px 0 0; padding: 0; border: 0; }
+.provinces legend { padding: 0 0 6px; font-weight: 600; }
+.zone .link { color: var(--brand); font-weight: 400; }
+.provinces legend .link { margin-left: 8px; }
+.provinces label.check { margin: 0; padding: 5px 0; }
+.provinces label:has(:disabled) { opacity: .45; cursor: default; }
 .slip { display: none; }
 @media print {
     @page { margin: 10mm; }

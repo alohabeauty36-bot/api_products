@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Account;
+use App\Models\StoreOrder;
 use App\Models\Token;
 use App\Services\Store;
 use Illuminate\Http\Client\Request;
@@ -197,16 +198,25 @@ class StoreAdminTest extends TestCase
     public function test_khuyen_mai_va_phi_giao(): void
     {
         $this->assertApiError($this->retail(['price' => 150000, 'stock' => 10, 'sale_price' => 150000]), 422, 'INVALID_INPUT');
-        $this->retail(['price' => 150000, 'stock' => 10, 'sale_price' => 120000, 'sale_until' => now()->toDateString()])->assertJsonPath('retail.on_sale', true);
+        $this->retail(['price' => 150000, 'stock' => 20, 'sale_price' => 120000, 'sale_until' => now()->toDateString()])->assertJsonPath('retail.on_sale', true);
         $this->getJson('/v1/store/products')->assertJsonPath('items.0.price', 120000)->assertJsonPath('items.0.old_price', 150000);
-        $zones = [['name' => 'Nội thành', 'fee' => 15000], ['name' => 'Miền Nam', 'fee' => 40000]];
-        $this->assertApiError($this->shop(['shipping_zones' => [$zones[0], ['name' => 'nội thành', 'fee' => 1]]]), 422, 'INVALID_INPUT');
+        $zones = [['name' => 'Hà Nội', 'fee' => 15000, 'provinces' => ['01']], ['name' => 'Miền Nam', 'fee' => 40000, 'provinces' => ['79', '75']]];
+        foreach ([['name' => 'hà nội'], ['provinces' => []], ['provinces' => ['01']], ['provinces' => ['99']]] as $wrong) {
+            $this->assertApiError($this->shop(['shipping_zones' => [$zones[0], $wrong + $zones[1]]]), 422, 'INVALID_INPUT');
+        }
         $this->shop(['shipping_zones' => $zones, 'free_ship_from' => 300000])->assertOk();
         $this->getJson('/v1/store')->assertJsonPath('shipping_zones', $zones)->assertJsonPath('free_ship_from', 300000);
+        $this->place(['province' => '79'])->assertOk()->assertJson(['shipping_fee' => 40000, 'total' => 280000, 'zone' => 'Miền Nam']);
+        $this->place(['province' => '48', 'zone' => 'Miền Nam'])->assertJson(['shipping_fee' => 20000, 'zone' => '']);
+        StoreOrder::query()->update(['status' => 'done']);      // mỗi khách chỉ được có vài đơn chờ xác nhận
+        // Mini App bản cũ gửi khu vực khách tự chọn
         $this->place(['zone' => 'Miền Nam'])->assertOk()->assertJson(['shipping_fee' => 40000, 'total' => 280000, 'zone' => 'Miền Nam']);
         $this->place()->assertJson(['shipping_fee' => 20000, 'total' => 260000]);
         $this->place(['zone' => 'Miền Nam', 'items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 3]]])->assertJson(['shipping_fee' => 0, 'total' => 360000]);
         $this->assertApiError($this->place(['zone' => 'Sao Hỏa']), 422, 'INVALID_INPUT');
+        // Khu vực đặt từ trước, chưa xếp tỉnh thành: vẫn theo khu vực khách chọn
+        Store::save(['shipping_zones' => [['name' => 'Nội thành', 'fee' => 10000]]]);
+        $this->place(['province' => '01', 'zone' => 'Nội thành'])->assertJson(['shipping_fee' => 10000, 'zone' => 'Nội thành']);
         $this->travel(1)->days();
         $this->getJson('/v1/store/products')->assertJsonPath('items.0.price', 150000)->assertJsonPath('items.0.old_price', null);
     }
