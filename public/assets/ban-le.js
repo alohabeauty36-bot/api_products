@@ -60,7 +60,20 @@ const retailList = () => listBox({ path: '/store/products', filter: retailFilter
     states: [['', 'Tất cả', 'total'], ['selling', 'Đang bán', 'selling'], ['low', 'Sắp hết', 'low'], ['out', 'Hết hàng', 'out'], ['blocked', 'Khách chưa thấy', 'blocked'], ['none', 'Không bán', 'none']],
     heads: ['Sản phẩm', 'Danh mục', 'Giá bán lẻ', 'Tồn kho', 'Trạng thái'], empty: 'Kho chưa có sản phẩm nào. Bấm Thêm sản phẩm để tạo.',
     row: (p, reload) => ({ open: () => retailDialog(p, reload), cells: [h('td', {}, link(p.name || p.id, () => retailDialog(p, reload)), p.name && sub(p.id)),
-        p.category || (p.retail && h('span', { className: 'muted' }, 'Chưa xếp')) || '', num(p.retail ? money(p.retail.on_sale ? p.retail.sale_price : p.retail.price) : '', p.retail?.on_sale && sub(`giá gốc ${money(p.retail.price)}`)), num(p.retail?.stock ?? '', p.low && sub('Sắp hết')), h('td', {}, tag(...RETAIL_STATES[p.state]), p.state === 'blocked' && sub(p.problem))] }) });
+        p.category || (p.retail && h('span', { className: 'muted' }, 'Chưa xếp')) || '', retailPrice(p.retail), num(p.retail?.stock ?? '', p.low && sub(lowText(p.retail))), h('td', {}, tag(...RETAIL_STATES[p.state]), p.state === 'blocked' && sub(p.problem))] }) });
+
+/** Ô giá trong danh sách. Bán theo phân loại thì ghi khoảng giá và số loại. */
+function retailPrice(r) {
+    if (!r?.variants.length) return num(r ? money(r.on_sale ? r.sale_price : r.price) : '', r?.on_sale && sub(`giá gốc ${money(r.price)}`));
+    const prices = r.variants.map((v) => (r.on_sale && v.sale_price) || v.price);
+    const [low, high] = [Math.min(...prices), Math.max(...prices)];
+    return num(low === high ? money(low) : `${money(low)} - ${money(high)}`, sub(`${r.variants.length} phân loại`));
+}
+/** Bán theo phân loại thì nói rõ loại nào sắp hết. */
+function lowText(r) {
+    const low = r.variants.filter((v) => v.stock <= settings.store.low_stock);
+    return low.length ? low.map((v) => (v.stock ? `${v.name} còn ${v.stock}` : `${v.name} đã hết`)).join(', ') : 'Sắp hết';
+}
 
 async function retailDialog(p, reload) {
     const { items: categories } = await api('GET', '/store/categories');
@@ -266,7 +279,7 @@ function testTokenBox() {
 }
 
 /**
- * Các ô bán lẻ: giá, khuyến mãi, tồn kho, danh mục. Dùng ở tab Bán lẻ, cửa sổ ở trang Bán lẻ và form thêm sản phẩm.
+ * Các ô bán lẻ: giá, khuyến mãi, tồn kho, phân loại (combo), danh mục. Dùng ở tab Bán lẻ, cửa sổ ở trang Bán lẻ và form thêm sản phẩm.
  * Tên ô có chữ retail_ để không lẫn với giá, kho gợi ý đăng Shopee trong cùng form.
  */
 function retailFields(p, categories) {
@@ -276,24 +289,89 @@ function retailFields(p, categories) {
     // Chưa bán lẻ thì chọn sẵn danh mục trùng tên dòng sản phẩm
     const current = (p.retail ? p.retail.category_id : categories.find((c) => c.name === p.product_line)?.id) ?? '';
     pick(current);
-    return h('div', { className: 'grid' }, field('Giá bán lẻ (đồng)', 'retail_price', p.retail?.price, { type: 'number', min: 1000, hint: 'Bỏ trống là không bán lẻ' }),
+    const single = [field('Giá bán lẻ (đồng)', 'retail_price', p.retail?.price, { type: 'number', min: 1000, hint: 'Bỏ trống là không bán lẻ' }),
         field('Tồn kho', 'retail_stock', p.retail?.stock, { type: 'number', min: 0, hint: 'Tự trừ khi có đơn, tự cộng khi hủy đơn' }),
-        field('Giá khuyến mãi (đồng)', 'retail_sale', p.retail?.on_sale ? p.retail.sale_price : '', { type: 'number', min: 1000, hint: 'Khách thấy giá này kèm giá gốc gạch ngang. Bỏ trống là không giảm' }),
+        field('Giá khuyến mãi (đồng)', 'retail_sale', p.retail?.on_sale ? p.retail.sale_price : '', { type: 'number', min: 1000, hint: 'Khách thấy giá này kèm giá gốc gạch ngang. Bỏ trống là không giảm' })];
+    const kinds = variantFields(p.retail);
+    const split = checkbox('Bán theo phân loại, combo', 'retail_split', Boolean(p.retail?.variants.length), 'Ví dụ 1 hộp, 2 hộp, 3 hộp. Khách chọn loại khi mua, mỗi loại một giá và tồn kho riêng');
+    const box = split.querySelector('input');
+    const choose = () => {
+        for (const el of [kinds, ...single]) el.hidden = (el === kinds) !== box.checked;
+        for (const el of [...single.map((f) => f.querySelector('input')), kinds]) el.disabled = el.closest('[hidden]') !== null;
+        if (box.checked) kinds.start(single.map((f) => f.querySelector('input').value));
+    };
+    box.addEventListener('change', choose);
+    choose();
+    return h('div', {}, split, kinds, h('div', { className: 'grid' }, single,
         field('Giảm đến hết ngày', 'retail_sale_until', p.retail?.on_sale ? p.retail.sale_until : '', { type: 'date', hint: 'Bỏ trống là giảm tới khi bạn xóa giá khuyến mãi' }),
         field('Danh mục trên Mini App', 'retail_category', current, { options: [['', 'Chưa xếp'], ...categories.map((c) => [c.id, c.name]), ['new', '+ Thêm danh mục mới']],
-            onchange: (e) => pick(e.target.value), hint: 'Chưa xếp thì Mini App để ở mục Khác' }), name);
+            onchange: (e) => pick(e.target.value), hint: 'Chưa xếp thì Mini App để ở mục Khác' }), name));
+}
+
+const MAX_VARIANTS = 20;
+
+/** Danh sách phân loại, mỗi loại một dòng. start(giá, kho, khuyến mãi): mở lần đầu thì điền dòng đầu bằng số đang bán. */
+function variantFields(r) {
+    const rows = h('div');
+    const box = h('fieldset', { className: 'variants' });
+    const changed = () => { box.closest('form').dataset.dirty = '1'; draw(); };
+    const small = (text, label, run) => h('button', { type: 'button', ariaLabel: label, onclick: () => { run(); changed(); } }, text);
+    const add = (v = {}) => {
+        const cell = (label, key, value, opts) => { const f = field(label, '', value, opts); f.querySelector('input').dataset.key = key; return f; };
+        const number = { type: 'number', min: 1000 };
+        const row = h('div', { className: 'variant' }, cell('Tên loại', 'name', v.name, { required: true, maxLength: 40, placeholder: `${rows.children.length + 1} Hộp` }),
+            cell('Giá bán (đồng)', 'price', v.price, { ...number, required: true }), cell('Giá khuyến mãi', 'sale_price', r?.on_sale ? v.sale_price : '', number),
+            cell('Tồn kho', 'stock', v.stock, { type: 'number', min: 0, required: true }),
+            h('div', { className: 'bar' }, small('Lên', 'Đưa loại này lên trên', () => row.previousElementSibling?.before(row)), small('Xóa', 'Xóa loại này', () => row.remove())));
+        if (v.id) Object.assign(row.dataset, { id: v.id, was: v.stock });
+        rows.append(row);
+        return row;
+    };
+    const more = h('button', { type: 'button', onclick: () => { const row = add(); changed(); row.querySelector('input').focus(); } }, 'Thêm phân loại');
+    const draw = () => {
+        [...rows.children].forEach((row, i, all) => { const [up, remove] = row.querySelectorAll('button'); up.disabled = i === 0; remove.disabled = all.length === 1; });
+        more.hidden = rows.children.length >= MAX_VARIANTS;
+    };
+    r?.variants.forEach(add);
+    box.append(field('Tên nhóm phân loại', 'retail_variant_name', r?.variant_name || 'Combo', { maxLength: 30, hint: 'Khách thấy tên này phía trên các lựa chọn' }), rows, more);
+    box.start = ([price, stock, sale]) => {
+        if (!rows.children.length) { const row = add({ price, stock }); row.querySelector('[data-key=sale_price]').value = sale; }
+        draw();
+    };
+    return box;
+}
+
+/** Đọc các dòng phân loại đang mở. stop: báo lỗi và đưa con trỏ về ô sai. */
+function takeVariants(stop) {
+    const names = new Set();
+    return [...document.querySelectorAll('dialog[open] .variant')].map((row) => {
+        const input = (key) => row.querySelector(`[data-key=${key}]`);
+        const number = (key) => (input(key).value === '' ? null : Number(input(key).value));
+        const name = input('name').value.trim();
+        if (!name) stop('Điền tên loại, ví dụ 2 Hộp.', input('name'));
+        if (names.has(name.toLowerCase())) stop(`Có hai loại cùng tên ${name}. Đặt tên khác nhau.`, input('name'));
+        names.add(name.toLowerCase());
+        const [price, sale_price] = [number('price'), number('sale_price')];
+        if (sale_price && sale_price >= price) stop(`Giá khuyến mãi của ${name} phải thấp hơn giá bán.`, input('sale_price'));
+        return { id: row.dataset.id ? Number(row.dataset.id) : null, name, price, sale_price, stock: number('stock'), stock_was: row.dataset.id ? Number(row.dataset.was) : null };
+    });
 }
 
 /** Lấy các ô bán lẻ ra khỏi data của form, tạo danh mục mới nếu cần. Trả dữ liệu cho API retail. */
 async function takeRetail(data, creating = false) {
-    const { retail_price: price, retail_stock: stock, retail_category: category, retail_category_name: name, retail_sale: sale, retail_sale_until: until } = data;
+    const { retail_price: price, retail_stock: stock, retail_category: category, retail_category_name: name, retail_sale: sale, retail_sale_until: until, retail_split: split, retail_variant_name: group } = data;
     for (const key of Object.keys(data)) if (key.startsWith('retail_')) delete data[key];
-    const stop = (text, input) => { throw Object.assign(new Error(text), { input: document.querySelector(`dialog[open] [name=${input}]`) }); };
-    if (price && !stock) stop('Điền tồn kho để bán lẻ sản phẩm này. Hết hàng thì điền 0.', 'retail_stock');
-    if (sale && !price) stop('Điền giá bán lẻ trước rồi mới đặt được giá khuyến mãi.', 'retail_price');
-    if (sale && Number(sale) >= Number(price)) stop('Giá khuyến mãi phải thấp hơn giá bán lẻ.', 'retail_sale');
-    if (until && !sale) stop('Điền giá khuyến mãi, hoặc bỏ trống ngày.', 'retail_sale');
-    if (!price && (category === 'new' || (creating && category))) stop('Điền giá bán lẻ thì sản phẩm mới vào được danh mục trên Mini App.', 'retail_price');
+    const stop = (text, input) => { throw Object.assign(new Error(text), { input: typeof input === 'string' ? document.querySelector(`dialog[open] [name=${input}]`) : input }); };
+    const variants = split ? takeVariants(stop) : [];
+    if (split) {
+        if (until && !variants.some((v) => v.sale_price)) stop('Điền giá khuyến mãi cho ít nhất một loại, hoặc bỏ trống ngày.', 'retail_sale_until');
+    } else {
+        if (price && !stock) stop('Điền tồn kho để bán lẻ sản phẩm này. Hết hàng thì điền 0.', 'retail_stock');
+        if (sale && !price) stop('Điền giá bán lẻ trước rồi mới đặt được giá khuyến mãi.', 'retail_price');
+        if (sale && Number(sale) >= Number(price)) stop('Giá khuyến mãi phải thấp hơn giá bán lẻ.', 'retail_sale');
+        if (until && !sale) stop('Điền giá khuyến mãi, hoặc bỏ trống ngày.', 'retail_sale');
+        if (!price && (category === 'new' || (creating && category))) stop('Điền giá bán lẻ thì sản phẩm mới vào được danh mục trên Mini App.', 'retail_price');
+    }
     let id = category && Number(category);
     if (category === 'new') {
         const wanted = name.trim().toLowerCase();
@@ -302,15 +380,17 @@ async function takeRetail(data, creating = false) {
         id = find(items);       // có sẵn tên này, kể cả vừa tạo ở lần bấm lưu bị lỗi trước đó, thì dùng luôn
         id ??= find((await api('POST', '/store/categories', { name, position: items.reduce((top, c) => Math.max(top, c.position), 0) + 1 })).items);
     }
-    return { price: price && Number(price), stock: stock && Number(stock), category_id: id, sale_price: sale && Number(sale), sale_until: until };
+    if (split) return { variant_name: group, variants, category_id: id, sale_until: until };
+    return { price: price && Number(price), stock: stock && Number(stock), category_id: id, sale_price: sale && Number(sale), sale_until: until, variants };
 }
 
 /** Tab Bán lẻ trong cửa sổ sản phẩm của Kho hàng, và cửa sổ ở tab Sản phẩm của trang Bán lẻ. */
 const retailForm = (p, categories, refresh, extra = []) => form([h('p', { className: 'muted' }, 'Giá và tồn kho trên Zalo Mini App, tách khỏi giá gợi ý đăng Shopee. Mini App dùng tên và mô tả của bộ 1 trong đợt đang dùng.'),
     retailFields(p, categories)], 'Lưu giá bán lẻ', async (data) => {
     const retail = await takeRetail(data);
-    if (p.retail) retail.stock_was = p.retail.stock;     // đơn đặt trong lúc đang sửa vẫn được trừ đúng
+    const selling = retail.price || retail.variants.length;
+    if (p.retail && !p.retail.variants.length) retail.stock_was = p.retail.stock;     // đơn đặt trong lúc đang sửa vẫn được trừ đúng
     await api('PUT', `/products/${p.id}/retail`, retail);
-    toast(retail.price ? 'Đã lưu giá bán lẻ' : 'Đã thôi bán lẻ sản phẩm này');
+    toast(selling ? 'Đã lưu giá bán lẻ' : 'Đã thôi bán lẻ sản phẩm này');
     await refresh();
 }, extra);

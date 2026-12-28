@@ -40,6 +40,12 @@ class Product extends Model
         return $this->hasMany(ProductMedia::class)->orderBy('position')->orderBy('id');
     }
 
+    /** Phân loại hàng khi bán lẻ, trống là bán một loại. */
+    public function variants(): HasMany
+    {
+        return $this->hasMany(StoreVariant::class)->orderBy('position');
+    }
+
     /** Sản phẩm gửi được cho app Shopee: đang bán, có tên, mô tả, và không phải hàng chỉ bán lẻ. */
     public function scopeReady(Builder $q): void
     {

@@ -100,6 +100,90 @@ class StoreTest extends TestCase
         $this->assertSame('https://drive.google.com/thumbnail?id=1AbCdEfGhIjK&sz=w800', \App\Services\MediaLink::imageUrl('https://drive.google.com/file/d/1AbCdEfGhIjK/view'));
     }
 
+    /** Combo như trên Shopee: 1 hộp 55.000đ, 2 hộp 99.000đ, 3 hộp 145.000đ. */
+    private function combo(array $variants = [], array $with = [])
+    {
+        return $this->putJson('/v1/admin/products/tra-hoa-cuc/retail', $with + ['variant_name' => 'Combo', 'sale_until' => now()->addDays(2)->toDateString(), 'variants' => $variants ?: [
+            ['name' => '1 Hộp', 'price' => 89000, 'sale_price' => 55000, 'stock' => 10], ['name' => '2 Hộp', 'price' => 178000, 'sale_price' => 99000, 'stock' => 4],
+            ['name' => '3 Hộp', 'price' => 267000, 'sale_price' => null, 'stock' => 2]]], $this->adminHeaders());
+    }
+
+    public function test_combo_xem_gia_dat_hang_va_huy_don(): void
+    {
+        $this->shop(['low_stock' => 1]);
+        $this->onSale();
+        $admin = $this->adminHeaders();
+        $retail = $this->combo()->assertOk()->assertJsonPath('retail.stock', 16)->assertJsonPath('retail.on_sale', true)->json('retail');
+        [$one, $two, $three] = array_column($retail['variants'], 'id');
+        $this->getJson('/v1/store/products')->assertJson(['items' => [['id' => 'tra-hoa-cuc', 'price' => 55000, 'old_price' => 89000, 'in_stock' => true, 'variant_name' => 'Combo']]]);
+        $p = $this->getJson('/v1/store/products/tra-hoa-cuc')->assertOk()->json();
+        $this->assertSame([[$one, '1 Hộp', 55000, 89000], [$two, '2 Hộp', 99000, 178000], [$three, '3 Hộp', 267000, null]],
+            array_map(fn ($v) => [$v['id'], $v['name'], $v['price'], $v['old_price']], $p['variants']));
+
+        $me = $this->buyer();
+        $buy = fn (string $ref, array $items) => $this->order($me, ['ref' => $ref, 'method' => 'cod', 'items' => array_map(fn ($i) => ['product_id' => 'tra-hoa-cuc', 'variant_id' => $i[0], 'quantity' => $i[1]], $items)]);
+        $left = fn () => [...array_map(intval(...), DB::table('store_variants')->orderBy('position')->pluck('stock')->all()), $this->stock()];
+        $o = $buy('don-combo-1', [[$two, 1], [$one, 3]])->assertOk()->assertJsonPath('total', 3 * 55000 + 99000 + 20000)->json();
+        $this->assertSame([['Trà hoa cúc 30 gói (1 Hộp)', $one, 3], ['Trà hoa cúc 30 gói (2 Hộp)', $two, 1]], array_map(fn ($i) => [$i['name'], $i['variant_id'], $i['quantity']], $o['items']));
+        $this->assertSame(["tra-hoa-cuc-$one", "tra-hoa-cuc-$two"], array_column($o['checkout']['item'], 'id'));
+        $this->assertSame([7, 3, 2, 12], $left());
+
+        // Tổng kho còn nhiều nhưng loại khách chọn không đủ; loại đã xóa; trừ kho hỏng thì không trừ dở
+        $this->assertApiError($buy('don-combo-2', [[$one, 1], [$three, 3]]), 409, 'OUT_OF_STOCK');
+        $this->assertStringContainsString('chọn loại khác', $buy('don-combo-2', [[999999, 1]])->assertStatus(409)->json('error.message'));
+        $this->assertSame([7, 3, 2, 12], $left());
+        // Mini App bản cũ không biết phân loại: bán loại có giá đang hiện
+        $this->order($me, ['ref' => 'don-combo-3', 'items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 2]]])->assertOk()->assertJsonPath('items.0.variant_id', $one)->assertJsonPath('items.0.price', 55000);
+        $this->assertSame([5, 3, 2, 10], $left());
+
+        $this->patchJson('/v1/admin/store/orders/'.substr($o['code'], 2), ['status' => 'canceled'], $admin)->assertOk();
+        $this->assertSame([8, 4, 2, 14], $left());
+
+        // Hết loại rẻ nhất thì hiện giá loại còn hàng; hết khuyến mãi thì về giá gốc
+        DB::table('store_variants')->where('id', $one)->update(['stock' => 0]);
+        $this->getJson('/v1/store/products/tra-hoa-cuc')->assertJson(['price' => 99000, 'in_stock' => true, 'variants' => [['in_stock' => false], ['in_stock' => true]]]);
+        $this->getJson('/v1/admin/store/products?status=low', $admin)->assertJsonPath('total', 1);
+        $this->getJson('/v1/admin/store/waiting', $admin)->assertJson(['low' => 1, 'out' => 0]);
+        $this->travel(3)->days();
+        $this->getJson('/v1/store/products/tra-hoa-cuc')->assertJson(['price' => 178000, 'old_price' => null, 'sale_until' => null]);
+    }
+
+    public function test_combo_sua_xoa_loai_va_doi_ve_mot_gia(): void
+    {
+        $this->shop();
+        $this->onSale();
+        $admin = $this->adminHeaders();
+        [$one, $two] = $this->combo()->json('retail.variants');
+        $me = $this->buyer();
+        $code = $this->order($me, ['items' => [['product_id' => 'tra-hoa-cuc', 'variant_id' => $two['id'], 'quantity' => 1]]])->assertOk()->json('code');
+
+        // Có đơn trong lúc đang sửa: tồn kho chỉ cộng phần chênh. Đổi thứ tự, đổi tên giữ id
+        $edit = fn (array $v, array $with) => $with + $v + ['stock_was' => $v['stock']];
+        $saved = $this->combo([$edit($two, ['name' => 'Hai hộp', 'stock' => 10]), $edit($one, [])])->assertOk()->json('retail');
+        $this->assertSame([[$two['id'], 'Hai hộp', 9], [$one['id'], '1 Hộp', 10]], array_map(fn ($v) => [$v['id'], $v['name'], $v['stock']], $saved['variants']));
+        $this->assertSame(19, $saved['stock']);
+
+        foreach ([[['name' => 'A', 'price' => 5000, 'stock' => 1], ['name' => 'a', 'price' => 6000, 'stock' => 1]], [['name' => 'A', 'price' => 5000, 'sale_price' => 5000, 'stock' => 1]],
+            [['name' => 'A', 'price' => 5000]], [['id' => 999999, 'name' => 'A', 'price' => 5000, 'stock' => 1]]] as $bad) {
+            $this->assertApiError($this->combo($bad), 422, 'INVALID_INPUT');
+        }
+        // Trang quản trị mở từ trước bản này không xóa nhầm các loại
+        $this->assertApiError($this->putJson('/v1/admin/products/tra-hoa-cuc/retail', ['price' => 100000, 'stock' => 5], $admin), 422, 'INVALID_INPUT');
+
+        // Xóa loại khách đã mua rồi hủy đơn: không cộng nhầm kho, lịch sử nhắc tự cộng
+        $this->combo([$edit($one, [])])->assertOk()->assertJsonPath('retail.stock', 10);
+        $events = $this->patchJson('/v1/admin/store/orders/'.substr($code, 2), ['status' => 'canceled'], $admin)->assertOk()->json('events');
+        $this->assertStringContainsString('tự cộng: Trà hoa cúc 30 gói (2 Hộp) x 1', $events[0]['text']);
+        $this->assertSame(10, $this->stock());
+
+        $this->putJson('/v1/admin/products/tra-hoa-cuc/retail', ['price' => 100000, 'stock' => 5, 'sale_price' => null, 'variants' => []], $admin)->assertOk()
+            ->assertJson(['retail' => ['price' => 100000, 'stock' => 5, 'variants' => [], 'variant_name' => '']]);
+        $this->getJson('/v1/store/products/tra-hoa-cuc')->assertJson(['price' => 100000, 'variants' => [], 'variant_name' => '']);
+        $this->combo();
+        $this->putJson('/v1/admin/products/tra-hoa-cuc/retail', ['price' => null, 'variants' => []], $admin)->assertOk()->assertJsonPath('retail', null);
+        $this->assertSame(0, DB::table('store_variants')->count());
+    }
+
     public function test_quan_tri_xem_san_pham_ban_le_va_ly_do_khach_chua_thay(): void
     {
         $this->shop();
@@ -112,7 +196,7 @@ class StoreTest extends TestCase
         $all = $list();
         $this->assertSame(['total' => 5, 'low' => 0, 'selling' => 1, 'out' => 1, 'blocked' => 2, 'none' => 1], $all['counts']);
         $rows = array_column($all['items'], null, 'id');
-        $this->assertSame(['Trà hoa cúc 30 gói', '', ['price' => 150000, 'stock' => 10, 'category_id' => null, 'sale_price' => null, 'sale_until' => null, 'on_sale' => false]], [$rows['tra-hoa-cuc']['name'], $rows['tra-hoa-cuc']['problem'], $rows['tra-hoa-cuc']['retail']]);
+        $this->assertSame(['Trà hoa cúc 30 gói', '', ['price' => 150000, 'stock' => 10, 'category_id' => null, 'sale_price' => null, 'sale_until' => null, 'variant_name' => '', 'variants' => [], 'on_sale' => false]], [$rows['tra-hoa-cuc']['name'], $rows['tra-hoa-cuc']['problem'], $rows['tra-hoa-cuc']['retail']]);
         $this->assertStringContainsString('đang ẩn', $rows['dang-an']['problem']);
         $this->assertStringContainsString('Chưa có tên', $rows['chua-viet']['problem']);
         $this->assertNull($rows['khong-ban']['retail']);
