@@ -23,6 +23,9 @@ class Store
         'account_name' => '', 'app_id' => '', 'app_secret' => '', 'private_key' => '', 'sandbox' => false,
         'free_ship_from' => 0, 'shipping_zones' => [],      // [{name, fee, provinces: [mã tỉnh]}]; nơi khác tính theo shipping_fee
         'first_discount' => 0, 'first_min' => 0,            // giảm cho đơn đầu tiên khi tiền hàng đạt first_min, 0 = không có
+        'thanks_discount' => 0, 'thanks_min' => 0, 'thanks_days' => 30,     // mã tặng khách sau khi nhận hàng, thanks_discount 0 = không tặng
+        'referral_points' => 0, 'referral_min' => 0,        // điểm cho cả người giới thiệu và bạn được giới thiệu, 0 = không có
+        'silver_from' => 0, 'silver_bonus' => 0, 'gold_from' => 0, 'gold_bonus' => 0,     // hạng thành viên: tiền hàng đã mua, phần trăm điểm cộng thêm; 0 = không có hạng
         'hold_hours' => 0,                                  // đơn chuyển khoản chưa trả tiền quá số giờ này thì tự hủy, 0 = không
         'low_stock' => 5, 'auto_confirm' => false, 'telegram_token' => '', 'telegram_chat' => '',
         'test_login' => null];
@@ -51,6 +54,14 @@ class Store
             $config[$key] = Vault::seal($config[$key]);
         }
         Setting::put(['store_json' => json_encode($config, JSON_UNESCAPED_UNICODE)]);
+    }
+
+    /** Mã ngẫu nhiên khách đọc và gõ được: không có 0, O, 1, I, L. */
+    public static function randomCode(int $length): string
+    {
+        $letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+        return implode('', array_map(fn () => $letters[random_int(0, strlen($letters) - 1)], range(1, $length)));
     }
 
     /** Phí giao của một đơn. goods: tiền hàng sau khi trừ voucher. Khu vực trống hoặc lạ thì tính mức chung. */

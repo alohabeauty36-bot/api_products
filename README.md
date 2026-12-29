@@ -150,6 +150,16 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Ưu đãi đơn đầu tiên.** Ở **Cài đặt cửa hàng → Ưu đãi đơn đầu tiên**: điền số tiền giảm và đơn tối thiểu, bỏ trống số tiền giảm là tắt. Máy chủ tự trừ vào đơn đầu tiên của mỗi tài khoản Zalo, trong đơn ghi là "Ưu đãi đơn đầu tiên". Đơn hủy trước khi giao thì khách vẫn còn ưu đãi; khách trả hàng thì không. Một người dùng nhiều tài khoản Zalo thì mỗi tài khoản được một lần, nên nhân viên để ý khi gọi xác nhận.
 
+**Mã giảm giá.** Tab **Mã giảm giá** của Bán lẻ: đặt mã, số tiền giảm, đơn tối thiểu, ngày hết hạn, tổng số lượt và số lượt mỗi khách. Tích **Hiện cho mọi khách** thì khách thấy mã ở trang chủ và khi đặt hàng; bỏ tích thì khách phải gõ mã, dùng cho livestream hoặc gửi riêng. Mỗi đơn dùng một thứ: mã giảm giá, quà đổi điểm hoặc ưu đãi đơn đầu tiên. Hủy đơn thì trả lại lượt.
+
+**Quà cảm ơn mua lại.** Ở **Cài đặt cửa hàng**: đơn giao xong thì khách tự có một mã giảm giá riêng cho đơn sau, mặc định dùng trong 30 ngày. Bỏ trống số tiền giảm là không tặng. Khách trả hàng thì mã chưa dùng bị thu lại.
+
+**Giới thiệu bạn bè.** Ở **Cài đặt cửa hàng**: khách đã nhận ít nhất một đơn thì gửi được link giới thiệu, link chia sẻ sản phẩm của khách đó cũng được tính. Bạn mới đặt đơn đầu tiên, đơn đã giao và đã thu tiền thì cả hai được cộng điểm; trả hàng thì điểm tự trừ lại. Trùng tài khoản Zalo hoặc số điện thoại thì không tính. Người dùng nhiều số điện thoại vẫn lách được, nên để ý địa chỉ khi gọi xác nhận; lịch sử đơn có ghi đơn nào do bạn bè giới thiệu.
+
+**Hạng thành viên.** Ở **Cài đặt cửa hàng**: hạng Bạc và Vàng theo tiền hàng đã mua, mỗi hạng được cộng thêm phần trăm điểm cho các đơn sau.
+
+**Số đã bán, số còn lại.** Mini App ghi "Đã bán" khi món đã bán từ 10 trở lên, tính từ đơn đã xác nhận, cập nhật 10 phút một lần. "Chỉ còn" hiện khi tồn kho không quá mức **Báo sắp hết khi còn** và không quá 10. Cả hai là số thật, không chỉnh tay được.
+
 **Kệ ở trang chủ Mini App.** **Đang giảm giá** gồm các món có giá khuyến mãi, món có ngày kết thúc thì ghi còn mấy ngày. **Bán chạy** tự tính từ đơn đã xác nhận trong 90 ngày gần đây, cập nhật 10 phút một lần, có từ 3 món trở lên mới hiện. Món hết hàng không nằm ở hai kệ này.
 
 **Đơn chuyển khoản không có tiền.** Đặt **Tự hủy đơn chờ chuyển khoản sau (giờ)** để đơn mới quá giờ tự hủy và trả hàng về kho. Mặc định tắt. Không cần Cron Job: máy chủ kiểm tra khi có người mở cửa hàng hay trang quản trị.

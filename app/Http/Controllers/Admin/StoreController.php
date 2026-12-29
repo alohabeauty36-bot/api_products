@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\StoreController as PublicStore;
 use App\Models\Product;
+use App\Models\StoreCoupon;
 use App\Models\StoreOrder;
 use App\Models\StoreReview;
 use App\Models\StoreVariant;
@@ -53,10 +54,11 @@ class StoreController
         $page = StoreOrder::query()->whereNull('erase_at')->when($q !== '', fn ($query) => $query->whereIn('buyer', StoreOrder::query()->search($q)->select('buyer')))
             ->selectRaw("buyer, max(id) as last_id, count(*) as orders, sum(case when payment = 'paid' then total else 0 end) as spent, ".StoreOrder::BALANCE.' as balance')
             ->groupBy('buyer')->orderByDesc('last_id')->toBase()->paginate(self::PER_PAGE);
+        $invited = StoreOrder::invited(collect($page->items())->pluck('buyer')->all());
         $last = StoreOrder::query()->findMany(collect($page->items())->pluck('last_id'))->keyBy('buyer');
 
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(), 'counts' => ['total' => $page->total()],
-            'items' => collect($page->items())->map(fn ($c) => ['buyer' => $c->buyer, 'orders' => (int) $c->orders, 'spent' => (int) $c->spent, 'points' => (int) $c->balance,
+            'items' => collect($page->items())->map(fn ($c) => ['buyer' => $c->buyer, 'orders' => (int) $c->orders, 'spent' => (int) $c->spent, 'points' => (int) $c->balance + (int) ($invited[$c->buyer] ?? 0),
                 'last_at' => $last[$c->buyer]->created_at->toIso8601String()] + $last[$c->buyer]->only(['name', 'phone']))->all()]);
     }
 
@@ -137,6 +139,44 @@ class StoreController
         DB::table('store_rewards')->where('id', $reward)->delete();
 
         return $this->rewards();
+    }
+
+    /** Mã giảm giá của cửa hàng, không gồm quà cảm ơn tặng riêng từng khách. used: số đơn đang dùng mã, không tính đơn hủy. */
+    public function coupons(): JsonResponse
+    {
+        $used = fn ($query) => StoreOrder::query()->where('status', '<>', 'canceled')->whereIn('coupon_id', $query->select('id'));
+        $counts = $used(StoreCoupon::query()->whereNull('buyer'))->groupBy('coupon_id')->selectRaw('coupon_id, count(*) as n')->pluck('n', 'coupon_id');
+
+        return response()->json(['items' => StoreCoupon::query()->whereNull('buyer')->orderByDesc('id')->get()->map(fn (StoreCoupon $c) => ['ends_on' => $c->ends_at?->format('Y-m-d'), 'used' => $n = (int) ($counts[$c->id] ?? 0),
+            'state' => match (true) {
+                ! $c->active => 'off',
+                $c->ends_at?->isPast() ?? false => 'ended',
+                $c->total_limit !== null && $n >= $c->total_limit => 'out',
+                default => 'running',
+            }] + $c->only(['id', 'code', 'name', 'discount', 'min_goods', 'total_limit', 'buyer_limit', 'listed', 'active'])),
+            'thanks' => ['given' => StoreCoupon::query()->whereNotNull('buyer')->count(), 'used' => $used(StoreCoupon::query()->whereNotNull('buyer'))->count()]]);
+    }
+
+    /** Thêm hoặc sửa mã giảm giá. Đơn đã dùng mã giữ nguyên như lúc đặt. */
+    public function saveCoupon(Request $request, ?int $coupon = null): JsonResponse
+    {
+        $request->merge(['code' => StoreCoupon::clean((string) $request->input('code'))]);
+        $data = $request->validate(['code' => ['required', 'string', 'regex:/^[A-Z0-9]{3,20}$/', Rule::unique('store_coupons')->ignore($coupon)], 'name' => 'required|string|max:100',
+            'discount' => 'required|integer|min:1000|max:1000000000', 'min_goods' => 'required|integer|gt:discount|max:1000000000', 'ends_on' => 'nullable|date_format:Y-m-d',
+            'total_limit' => 'nullable|integer|min:1|max:1000000', 'buyer_limit' => 'required|integer|min:1|max:1000', 'listed' => 'required|boolean', 'active' => 'required|boolean'],
+            ['code.regex' => 'Mã gồm 3 đến 20 chữ không dấu và số, ví dụ TET2027.', 'code.unique' => 'Đã có mã này. Đặt mã khác hoặc sửa mã cũ.', 'min_goods.gt' => 'Đơn tối thiểu phải lớn hơn số tiền giảm.'],
+            ['code' => 'mã', 'name' => 'tên', 'discount' => 'số tiền giảm', 'min_goods' => 'đơn tối thiểu', 'ends_on' => 'ngày hết hạn', 'total_limit' => 'tổng số lượt', 'buyer_limit' => 'số lượt mỗi khách']);
+        $row = $coupon ? StoreCoupon::query()->whereNull('buyer')->find($coupon) ?? throw ApiException::notFound('Mã này đã bị xóa. Tải lại trang để xem danh sách mới.') : new StoreCoupon;
+        $row->fill(array_diff_key($data, ['ends_on' => 0]) + ['ends_at' => isset($data['ends_on']) ? $data['ends_on'].' 23:59:59' : null, 'total_limit' => null])->save();
+
+        return $this->coupons();
+    }
+
+    public function deleteCoupon(int $coupon): JsonResponse
+    {
+        StoreCoupon::query()->whereNull('buyer')->where('id', $coupon)->delete();
+
+        return $this->coupons();
     }
 
     /** Danh mục sản phẩm trên Mini App. products: số sản phẩm đã xếp vào, visible: trong đó khách đang thấy. */
@@ -508,7 +548,8 @@ class StoreController
     {
         $names = ['name' => 'tên cửa hàng', 'logo' => 'link logo', 'phone' => 'số điện thoại', 'shipping_fee' => 'phí giao hàng', 'point_spend' => 'số tiền được 1 điểm', 'bank_bin' => 'ngân hàng', 'account_no' => 'số tài khoản',
             'account_name' => 'tên chủ tài khoản', 'app_id' => 'Mini App ID', 'app_secret' => 'App Secret', 'private_key' => 'Private Key',
-            'free_ship_from' => 'mức miễn phí giao', 'first_discount' => 'số tiền giảm cho đơn đầu tiên', 'first_min' => 'đơn tối thiểu', 'hold_hours' => 'số giờ giữ hàng', 'low_stock' => 'mức sắp hết hàng', 'telegram_token' => 'Bot token', 'telegram_chat' => 'Chat ID',
+            'free_ship_from' => 'mức miễn phí giao', 'first_discount' => 'số tiền giảm cho đơn đầu tiên', 'first_min' => 'đơn tối thiểu', 'thanks_discount' => 'số tiền giảm của quà cảm ơn', 'thanks_min' => 'đơn tối thiểu của quà cảm ơn', 'thanks_days' => 'hạn dùng quà cảm ơn', 'referral_points' => 'điểm giới thiệu', 'referral_min' => 'đơn tối thiểu của bạn được giới thiệu',
+            'silver_from' => 'mức hạng Bạc', 'silver_bonus' => 'điểm cộng thêm hạng Bạc', 'gold_from' => 'mức hạng Vàng', 'gold_bonus' => 'điểm cộng thêm hạng Vàng', 'hold_hours' => 'số giờ giữ hàng', 'low_stock' => 'mức sắp hết hàng', 'telegram_token' => 'Bot token', 'telegram_chat' => 'Chat ID',
             'shipping_zones.*.name' => 'tên khu vực', 'shipping_zones.*.fee' => 'phí giao của khu vực', 'shipping_zones.*.provinces' => 'tỉnh thành của khu vực', 'shipping_zones.*.provinces.*' => 'tỉnh thành'];
         $data = $request->validate(['enabled' => 'required|boolean', 'sandbox' => 'required|boolean', 'name' => 'nullable|string|max:100', 'logo' => 'nullable|string|max:500',
             'phone' => ['nullable', 'string', 'regex:/^0\d{8,10}$/'], 'shipping_fee' => 'nullable|integer|min:0|max:10000000',
@@ -518,6 +559,10 @@ class StoreController
             'app_secret' => 'nullable|string|max:200', 'private_key' => 'nullable|string|max:200',
             'free_ship_from' => 'sometimes|nullable|integer|min:0|max:1000000000', 'hold_hours' => 'sometimes|nullable|integer|min:0|max:720', 'low_stock' => 'sometimes|nullable|integer|min:0|max:100000',
             'first_discount' => 'sometimes|nullable|integer|min:0|max:1000000000', 'first_min' => 'sometimes|nullable|integer|min:0|max:1000000000',
+            'thanks_discount' => 'sometimes|nullable|integer|min:0|max:1000000000', 'thanks_min' => 'sometimes|nullable|integer|min:0|max:1000000000', 'thanks_days' => 'sometimes|nullable|integer|min:1|max:365',
+            'referral_points' => 'sometimes|nullable|integer|min:0|max:1000000', 'referral_min' => 'sometimes|nullable|integer|min:0|max:1000000000',
+            'silver_from' => 'sometimes|nullable|integer|min:0|max:1000000000', 'silver_bonus' => 'sometimes|nullable|integer|min:0|max:1000',
+            'gold_from' => 'sometimes|nullable|integer|min:0|max:1000000000', 'gold_bonus' => 'sometimes|nullable|integer|min:0|max:1000',
             'shipping_zones' => 'sometimes|nullable|list|max:34', 'shipping_zones.*.name' => 'required|string|max:60|distinct:ignore_case', 'shipping_zones.*.fee' => 'required|integer|min:0|max:10000000',
             'shipping_zones.*.provinces' => 'required|list', 'shipping_zones.*.provinces.*' => ['string', 'distinct:strict', Rule::in(array_column(array_merge(...array_values(config('provinces'))), 0))],
             'auto_confirm' => 'sometimes|boolean', 'telegram_token' => ['nullable', 'string', 'max:200', 'regex:/^\d+:[A-Za-z0-9_-]{20,}$/'], 'telegram_chat' => ['sometimes', 'nullable', 'string', 'regex:/^-?\d{1,20}$/']],
@@ -536,7 +581,10 @@ class StoreController
         $data['shipping_fee'] = (int) ($data['shipping_fee'] ?? 0);
         $data['point_spend'] = (int) ($data['point_spend'] ?? 0);
         $data['account_name'] = strtoupper(Str::ascii((string) ($data['account_name'] ?? '')));
-        foreach (['free_ship_from', 'first_discount', 'first_min', 'hold_hours', 'low_stock'] as $key) {
+        if (array_key_exists('thanks_days', $data)) {
+            $data['thanks_days'] ??= Store::DEFAULTS['thanks_days'];
+        }
+        foreach (['free_ship_from', 'first_discount', 'first_min', 'thanks_discount', 'thanks_min', 'thanks_days', 'referral_points', 'referral_min', 'silver_from', 'silver_bonus', 'gold_from', 'gold_bonus', 'hold_hours', 'low_stock'] as $key) {
             if (array_key_exists($key, $data)) {
                 $data[$key] = (int) $data[$key];
             }
@@ -552,6 +600,17 @@ class StoreController
         $config = array_merge(Store::config(), $data);
         if ($config['first_discount'] > 0 && $config['first_min'] <= $config['first_discount']) {
             throw ValidationException::withMessages(['first_min' => 'Đơn tối thiểu phải lớn hơn số tiền giảm. Tăng đơn tối thiểu, hoặc bỏ trống số tiền giảm để tắt ưu đãi.']);
+        }
+        if ($config['thanks_discount'] > 0 && $config['thanks_min'] <= $config['thanks_discount']) {
+            throw ValidationException::withMessages(['thanks_min' => 'Đơn tối thiểu phải lớn hơn số tiền giảm. Tăng đơn tối thiểu, hoặc bỏ trống số tiền giảm để thôi tặng quà cảm ơn.']);
+        }
+        foreach (['silver' => 'Bạc', 'gold' => 'Vàng'] as $key => $name) {
+            if (($config["{$key}_from"] > 0) !== ($config["{$key}_bonus"] > 0)) {
+                throw ValidationException::withMessages([$config["{$key}_from"] > 0 ? "{$key}_bonus" : "{$key}_from" => "Hạng $name cần cả mức tiền và phần trăm điểm cộng thêm. Bỏ trống cả hai để tắt hạng này."]);
+            }
+        }
+        if ($config['silver_from'] > 0 && $config['gold_from'] > 0 && ($config['gold_from'] <= $config['silver_from'] || $config['gold_bonus'] <= $config['silver_bonus'])) {
+            throw ValidationException::withMessages(['gold_from' => 'Hạng Vàng phải có mức tiền và phần trăm điểm cao hơn hạng Bạc.']);
         }
         if ($config['auto_confirm']) {
             if ($config['account_no'] === '') {

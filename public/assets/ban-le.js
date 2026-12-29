@@ -1,10 +1,11 @@
 'use strict';
-// Bán lẻ trên Zalo Mini App: danh sách đơn (cửa sổ đơn ở don-hang.js), sản phẩm đang bán, danh mục, khách hàng, đánh giá, quà đổi điểm, banner, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
+// Bán lẻ trên Zalo Mini App: danh sách đơn (cửa sổ đơn ở don-hang.js), sản phẩm đang bán, danh mục, khách hàng, đánh giá, quà đổi điểm, mã giảm giá, banner, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
 
 const storeFilter = { q: '', status: 'new' };
 const retailFilter = { q: '', status: '' };
 const RETAIL_STATES = { selling: ['Đang bán', 'ok'], out: ['Hết hàng', 'warn'], blocked: ['Khách chưa thấy', 'bad'], none: ['Không bán', ''] };
 const BANNER_LINKS = { none: 'Không mở gì', product: 'Một sản phẩm', line: 'Một danh mục', points: 'Màn hình Điểm' };
+const COUPON_STATES = { running: ['Đang chạy', 'ok'], off: ['Đang tắt', ''], ended: ['Hết hạn', 'warn'], out: ['Hết lượt', 'warn'] };
 const HIDE_REASONS = ['Lời lẽ thô tục, xúc phạm', 'Có thông tin cá nhân', 'Quảng cáo, spam', 'Không nói về sản phẩm'];
 const starText = (n) => h('span', { className: 'stars', ariaLabel: `${n} trên 5 sao` }, '★'.repeat(n), h('i', {}, '★'.repeat(5 - n)));
 const points = (n) => `${n.toLocaleString('vi-VN')} điểm`;
@@ -37,6 +38,7 @@ async function showStore(main, tab) {
     const opinions = h('div', {}, h('p', { className: 'muted' }, 'Chỉ khách có đơn Đã giao mới chấm sao và bình luận được, mỗi khách một đánh giá cho mỗi sản phẩm. Đánh giá hiện trên Mini App ngay, kèm tên đã che.'), reviews.nodes);
     const gifts = rewardList(rewards.items, conf.point_spend);
     const banners = h('div');
+    const coupons = h('div');
     const groups = h('div');
     const report = h('div');
     // Tải lại mỗi lần mở tab: xếp sản phẩm, sửa danh mục ở tab này làm đổi số liệu ở tab kia
@@ -44,16 +46,16 @@ async function showStore(main, tab) {
         if (key === 'san-pham') goods.load().catch((err) => toast(err.message, true));
         if (key === 'don-hang') checkLate();
         if (key === 'danh-gia') reviews.load().catch((err) => toast(err.message, true));
-        const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners], 'doanh-thu': [report, showReport] }[key] ?? [];
+        const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners], 'ma-giam-gia': [coupons, showCoupons], 'doanh-thu': [report, showReport] }[key] ?? [];
         show?.(box).catch((err) => box.replaceChildren(h('p', { className: 'notice error' }, err.message)));
     };
     const setup = owner && h('div', {}, storeSettingsForm(conf, () => open('store', 'cai-dat')), clean([conf.dev_machine && testTokenBox()]));
     const view = tabs([can('orders') && { key: 'don-hang', label: 'Đơn hàng', panel: list }, can('catalog') && { key: 'san-pham', label: 'Sản phẩm', panel: items }, can('catalog') && { key: 'danh-muc', label: 'Danh mục', panel: groups },
         can('orders') && { key: 'khach-hang', label: 'Khách hàng', panel: people }, can('orders') && { key: 'danh-gia', label: 'Đánh giá', panel: opinions }, can('report') && { key: 'doanh-thu', label: 'Doanh thu', panel: report },
-        can('catalog') && { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, can('catalog') && { key: 'banner', label: 'Banner', panel: banners },
+        can('catalog') && { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, can('catalog') && { key: 'ma-giam-gia', label: 'Mã giảm giá', panel: coupons }, can('catalog') && { key: 'banner', label: 'Banner', panel: banners },
         owner && { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => { setTab('store', key); refresh(key); });
     if (view.current !== 'san-pham') refresh(view.current);
-    const shown = [[list, 'orders'], [items, 'catalog'], [groups, 'catalog'], [people, 'orders'], [opinions, 'orders'], [report, 'report'], [gifts, 'catalog'], [banners, 'catalog']].filter(([, need]) => can(need)).map(([panel]) => panel);
+    const shown = [[list, 'orders'], [items, 'catalog'], [groups, 'catalog'], [people, 'orders'], [opinions, 'orders'], [report, 'report'], [gifts, 'catalog'], [coupons, 'catalog'], [banners, 'catalog']].filter(([, need]) => can(need)).map(([panel]) => panel);
     main.replaceChildren(pageHead('Bán lẻ', `Sản phẩm và đơn hàng trên Zalo Mini App.${can('orders') ? ' Danh sách đơn tự cập nhật 30 giây một lần.' : ''}`), view.bar, ...shown, ...clean([setup]));
     clearInterval(logTimer);
     if (can('orders')) logTimer = setInterval(() => orders.load().catch(() => { /* mất mạng: lần sau thử lại */ }), 30000);
@@ -164,6 +166,37 @@ function rewardDialog(r, draw) {
         done(res, 'Đã lưu');
     }, r.id ? [button('Xóa', async () => {
         if (await ask(`Xóa ${r.name}?`, 'Khách không đổi được món này nữa. Đơn đã đổi giữ nguyên.', 'Xóa', true)) done(await api('DELETE', `/store/rewards/${r.id}`), 'Đã xóa');
+    }, 'danger')] : []);
+    dlg.body.append(box);
+}
+
+/** Mã giảm giá của cửa hàng. Tải mỗi khi mở tab để số lượt đã dùng luôn mới. */
+async function showCoupons(box) {
+    const draw = ({ items, thanks }) => box.replaceChildren(
+        h('div', { className: 'head' }, h('p', { className: 'muted' }, `Khách chọn mã khi đặt hàng, mỗi đơn một mã, không dùng chung với quà đổi điểm và ưu đãi đơn đầu tiên. Mã áp dụng cả cho món đang giảm giá, nên tính lãi trước khi đặt mức giảm.${thanks.given ? ` Quà cảm ơn mua lại: đã tặng ${thanks.given}, đã dùng ${thanks.used}.` : ''}`),
+            button('Thêm mã giảm giá', () => couponDialog({ buyer_limit: 1, listed: true, active: true }, draw), 'primary')),
+        table(['Mã', 'Giảm', 'Đơn tối thiểu', 'Đã dùng', 'Hết hạn', 'Trạng thái'], items.map((c) => ({ open: () => couponDialog(c, draw), cells: [h('td', {}, link(c.code, () => couponDialog(c, draw)), sub(c.name)), num(money(c.discount)), num(money(c.min_goods)),
+            num(c.total_limit ? `${c.used} / ${c.total_limit}` : c.used), c.ends_on ? day(c.ends_on) : 'Chưa định', h('td', {}, tag(...COUPON_STATES[c.state]), sub(c.listed ? 'Mọi khách thấy' : 'Phải gõ mã'))] })), 'Chưa có mã giảm giá nào.'));
+    draw(await api('GET', '/store/coupons'));
+}
+
+function couponDialog(c, draw) {
+    const dlg = dialog(c.id ? `Mã ${c.code}` : 'Thêm mã giảm giá');
+    const done = (res, text) => { dlg.close(); draw(res); toast(text); };
+    const box = form([h('div', { className: 'grid' }, field('Mã', 'code', c.code, { required: true, maxLength: 20, placeholder: 'TET2027', hint: 'Chữ không dấu và số, khách gõ chữ thường cũng được' }),
+        field('Tên', 'name', c.name, { required: true, maxLength: 100, placeholder: 'Mừng Tết', hint: 'Khách thấy tên này' }),
+        field('Số tiền giảm (đồng)', 'discount', c.discount, { type: 'number', required: true, min: 1000 }),
+        field('Đơn tối thiểu (đồng)', 'min_goods', c.min_goods, { type: 'number', required: true, min: 1001, hint: 'Tiền hàng chưa gồm phí giao, phải lớn hơn số tiền giảm' }),
+        field('Dùng đến hết ngày', 'ends_on', c.ends_on, { type: 'date', hint: 'Bỏ trống là chưa định ngày' }),
+        field('Tổng số lượt', 'total_limit', c.total_limit, { type: 'number', min: 1, hint: 'Cho mọi khách cộng lại. Bỏ trống là không giới hạn' }),
+        field('Số lượt mỗi khách', 'buyer_limit', c.buyer_limit, { type: 'number', required: true, min: 1, hint: 'Đơn hủy thì khách được trả lại lượt' })),
+        checkbox('Hiện cho mọi khách', 'listed', c.listed, 'Khách thấy mã ở trang chủ và khi đặt hàng. Bỏ tích thì chỉ ai có mã mới gõ vào được, dùng cho livestream hoặc gửi riêng khách cũ.'),
+        checkbox('Đang dùng', 'active', c.active, 'Bỏ tích để tạm dừng mã.')], 'Lưu mã giảm giá', async (data) => {
+        const res = await api(c.id ? 'PUT' : 'POST', `/store/coupons${c.id ? `/${c.id}` : ''}`, data);
+        delete box.dataset.dirty;
+        done(res, 'Đã lưu mã giảm giá');
+    }, c.id ? [button('Xóa', async () => {
+        if (await ask(`Xóa mã ${c.code}?`, 'Khách không dùng được mã này nữa. Đơn đã dùng mã giữ nguyên. Muốn dừng tạm thì bỏ tích Đang dùng.', 'Xóa', true)) done(await api('DELETE', `/store/coupons/${c.id}`), 'Đã xóa mã giảm giá');
     }, 'danger')] : []);
     dlg.body.append(box);
 }
@@ -328,8 +361,23 @@ function storeSettingsForm(c, reload) {
         h('p', { className: 'muted' }, 'Tự trừ vào đơn đầu tiên của mỗi tài khoản Zalo, khách không cần nhập mã. Mini App giới thiệu ưu đãi này ở trang chủ và giỏ hàng. Đơn hủy trước khi giao thì khách vẫn còn ưu đãi.'),
         h('div', { className: 'grid' }, field('Giảm cho đơn đầu tiên (đồng)', 'first_discount', c.first_discount || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 20000. Bỏ trống là tắt ưu đãi' }),
             field('Đơn tối thiểu (đồng)', 'first_min', c.first_min || '', { type: 'number', min: 0, step: 1000, hint: 'Tiền hàng chưa gồm phí giao, phải lớn hơn số tiền giảm. Ví dụ 150000' })),
+        h('h3', {}, 'Quà cảm ơn mua lại'),
+        h('p', { className: 'muted' }, 'Đơn chuyển sang Đã giao thì khách được tặng một mã giảm giá riêng cho đơn sau. Khách trả hàng thì mã chưa dùng bị thu lại.'),
+        h('div', { className: 'grid' }, field('Giảm cho đơn sau (đồng)', 'thanks_discount', c.thanks_discount || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 15000. Bỏ trống là không tặng' }),
+            field('Đơn sau tối thiểu (đồng)', 'thanks_min', c.thanks_min || '', { type: 'number', min: 0, step: 1000, hint: 'Phải lớn hơn số tiền giảm. Ví dụ 150000' }),
+            field('Dùng trong (ngày)', 'thanks_days', c.thanks_days, { type: 'number', min: 1, max: 365, hint: 'Tính từ ngày giao xong' })),
+        h('h3', {}, 'Giới thiệu bạn bè'),
+        h('p', { className: 'muted' }, 'Khách đã nhận ít nhất một đơn thì có link giới thiệu. Bạn của khách mở link, đặt đơn đầu tiên, nhận hàng và trả tiền xong thì cả hai được cộng điểm. Cùng tài khoản Zalo hoặc cùng số điện thoại thì không tính. Điểm chỉ có ích khi đã có quà ở tab Quà đổi điểm.'),
+        h('div', { className: 'grid' }, field('Điểm cho mỗi người', 'referral_points', c.referral_points || '', { type: 'number', min: 0, hint: 'Ví dụ 20. Bỏ trống là tắt' }),
+            field('Đơn đầu của bạn tối thiểu (đồng)', 'referral_min', c.referral_min || '', { type: 'number', min: 0, step: 1000, hint: 'Tiền hàng trước khi giảm. Bỏ trống là đơn nào cũng được' })),
+        h('h3', {}, 'Hạng thành viên'),
+        h('p', { className: 'muted' }, 'Tính theo tiền hàng của các đơn đã giao và đã thu tiền, từ trước tới nay. Lên hạng thì các đơn sau được cộng thêm điểm. Cần bật Số tiền được 1 điểm ở trên.'),
+        h('div', { className: 'grid' }, field('Hạng Bạc từ (đồng)', 'silver_from', c.silver_from || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 1000000. Bỏ trống cả hai ô là không có hạng này' }),
+            field('Hạng Bạc cộng thêm (% điểm)', 'silver_bonus', c.silver_bonus || '', { type: 'number', min: 0, max: 1000, hint: 'Ví dụ 20: đơn được 10 điểm thì thành 12' }),
+            field('Hạng Vàng từ (đồng)', 'gold_from', c.gold_from || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 3000000' }),
+            field('Hạng Vàng cộng thêm (% điểm)', 'gold_bonus', c.gold_bonus || '', { type: 'number', min: 0, max: 1000, hint: 'Ví dụ 50. Phải cao hơn hạng Bạc' })),
         h('h3', {}, 'Tồn kho'),
-        h('div', { className: 'grid' }, field('Báo sắp hết khi còn', 'low_stock', c.low_stock, { type: 'number', min: 0, hint: 'Hiện ở Tổng quan và tab Sản phẩm' }),
+        h('div', { className: 'grid' }, field('Báo sắp hết khi còn', 'low_stock', c.low_stock, { type: 'number', min: 0, hint: 'Hiện ở Tổng quan và tab Sản phẩm. Từ 10 trở xuống thì khách cũng thấy "Chỉ còn" ở trang sản phẩm. 0 là không báo khách' }),
             field('Tự hủy đơn chờ chuyển khoản sau (giờ)', 'hold_hours', c.hold_hours || '', { type: 'number', min: 0, max: 720, hint: 'Đơn chưa xác nhận, chưa có tiền thì hủy và trả hàng về kho. Ví dụ 48. Bỏ trống là không tự hủy' })),
         h('h3', {}, 'Tài khoản nhận chuyển khoản'),
         h('p', { className: 'muted' }, 'Riêng cho bán lẻ, khác tài khoản thu tiền gia hạn ở mục Doanh thu. Nhân viên kiểm tra tiền về rồi bấm Đã nhận tiền trong đơn, hoặc để SePay tự xác nhận.'),
