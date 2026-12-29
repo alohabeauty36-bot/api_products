@@ -353,6 +353,8 @@ class StoreController
                 $order->payment = $data['payment'];
                 if ($data['payment'] === 'paid') {
                     $order->paid_at = now();
+                } else {
+                    StoreCoupon::takeBack($order);
                 }
                 $order->log($by, $data['payment'] === 'paid' ? 'Đã nhận tiền' : 'Đã hoàn tiền');
                 $tell = $data['payment'] === 'paid' ? 1 : 2;

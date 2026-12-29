@@ -99,6 +99,30 @@ class StorePromotionTest extends TestCase
         $this->assertSame(2, StoreOrder::query()->where('status', 'new')->where('total', 290000)->count(), 'Đơn đã dùng mã giữ nguyên');
     }
 
+    /** Hai đơn cùng lúc: phải khóa mã trước mọi câu đọc, không thì đơn sau đếm lượt trên dữ liệu cũ. */
+    public function test_dat_don_khoa_ma_giam_gia_truoc_tien(): void
+    {
+        $this->coupon(['total_limit' => 1])->assertOk();
+        $headers = $this->buyer('1');
+        $first = null;
+        DB::connection()->beforeStartingTransaction(function () use (&$first) { $first = ''; });
+        DB::listen(function ($q) use (&$first) { $first = $first === '' ? $q->sql : $first; });
+        $this->postJson('/v1/store/orders', ['ref' => 'don-khoa-ma', 'method' => 'cod', 'items' => [['product_id' => self::ITEM, 'quantity' => 2]], 'coupon' => 'tet2027',
+            'receiver' => ['name' => 'Lan', 'phone' => '0912345001', 'address' => '1 Phố Huế']], $headers)->assertOk();
+        $this->assertStringContainsString('store_coupons', $first);
+        $this->assertStringContainsString('for update', $first);
+    }
+
+    public function test_hoan_tien_thi_thu_lai_qua_cam_on(): void
+    {
+        $this->shop(['thanks_discount' => 20000, 'thanks_min' => 100000])->assertOk();
+        $code = $this->bought('1');
+        $this->getJson('/v1/store/coupons', $this->buyer('1'))->assertJsonCount(1, 'items');
+        $this->set($code, ['payment' => 'refunded']);
+        $this->getJson('/v1/store/coupons', $this->buyer('1'))->assertJsonCount(0, 'items');
+        $this->assertSame('done', StoreOrder::query()->where('code', $code)->value('status'));
+    }
+
     public function test_ma_an_het_han_va_dang_tat(): void
     {
         $this->coupon(['code' => 'BIMAT', 'listed' => false, 'ends_on' => now()->format('Y-m-d')])->assertOk();

@@ -122,6 +122,25 @@ class StoreAdminTest extends TestCase
         $this->getJson("/v1/admin/store/orders/$bank", $this->admin)->assertJsonPath('events.0.by', 'Tự động');
     }
 
+    public function test_chuyen_sai_so_tien_thi_khong_tu_huy(): void
+    {
+        $this->shop(['hold_hours' => 24, 'auto_confirm' => true])->assertOk();
+        $key = \App\Services\Payment::config()['webhook_key'];
+        $id = $this->order(['method' => 'bank']);
+        $order = StoreOrder::query()->find($id);
+        $this->postJson('/v1/pay/sepay', ['id' => 77, 'transferType' => 'in', 'transferAmount' => $order->total - 1000, 'content' => 'ck dh '.substr($order->code, 2)],
+            ['Authorization' => "Apikey $key"])->assertOk()->assertJsonPath('status', 'unmatched');
+        $this->travel(25)->hours();
+        $this->admin = $this->adminHeaders();
+        Store::expireOrders();
+        $this->assertSame('new', $order->refresh()->status);
+        // Bỏ qua khoản đó, ví dụ đã trả lại khách, thì đơn quá giờ như thường
+        $this->deleteJson('/v1/admin/payments/'.DB::table('payments')->value('id'), [], $this->admin)->assertNoContent();
+        \Illuminate\Support\Facades\Cache::forget('store-expire');
+        Store::expireOrders();
+        $this->assertSame('canceled', $order->refresh()->status);
+    }
+
     public function test_sua_don_van_don_ghi_chu_va_lich_su(): void
     {
         $id = $this->order();

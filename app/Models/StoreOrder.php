@@ -156,7 +156,7 @@ class StoreOrder extends Model
     {
         $returned = $this->status === 'done';
         $this->fill(['status' => 'canceled', 'cancel_reason' => $reason]);
-        StoreCoupon::query()->where('order_id', $this->id)->delete();       // trả hàng thì thu lại quà cảm ơn; đơn đã dùng quà giữ nguyên
+        StoreCoupon::takeBack($this);
         $missed = [];
         if ($restock) {
             foreach ($this->items as $i) {

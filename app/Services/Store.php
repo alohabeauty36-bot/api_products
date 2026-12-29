@@ -95,10 +95,10 @@ class Store
         return $discount > 0 ? ['discount' => $discount, 'min_goods' => $min] : null;
     }
 
-    /** Đơn chuyển khoản mới đặt, quá giờ giữ hàng mà chưa có tiền. */
+    /** Đơn chuyển khoản mới đặt, quá giờ giữ hàng mà chưa có tiền. Tiền đã về nhưng sai số, đang chờ xử lý tay, thì không tính là quá giờ. */
     public static function overdue(int $hours): Builder
     {
-        return StoreOrder::query()->where(['status' => 'new', 'method' => 'bank', 'payment' => 'unpaid'])->where('created_at', '<', now()->subHours($hours));
+        return StoreOrder::query()->whereNotIn('code', StorePayment::unmatchedCodes())->where(['status' => 'new', 'method' => 'bank', 'payment' => 'unpaid'])->where('created_at', '<', now()->subHours($hours));
     }
 
     /**
@@ -112,6 +112,7 @@ class Store
         }
         foreach (self::overdue($hours)->orderBy('id')->limit(20)->pluck('id') as $id) {
             $order = DB::transaction(function () use ($id, $hours) {
+                StoreOrder::query()->whereKey($id)->lockForUpdate()->first('id');      // khóa trước rồi mới xét, để thấy khoản tiền vừa về
                 $order = self::overdue($hours)->lockForUpdate()->find($id);
                 $order?->cancel('Tự động', "Quá $hours giờ chưa nhận được chuyển khoản");
                 $order?->save();

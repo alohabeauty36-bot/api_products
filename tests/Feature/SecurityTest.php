@@ -161,6 +161,7 @@ class SecurityTest extends TestCase
         }
         $res = $this->getJson('/v1/app/latest');
         $this->assertApiError($res, 403, 'IP_BLOCKED');
+        $this->assertApiError($this->getJson('/v1/store'), 503, 'STORE_CLOSED');       // người mua lẻ chung mạng không bị chặn, chưa đăng nhập cũng vậy
         $this->withToken($good)->getJson('/v1/me')->assertOk();       // khách thật chung mạng vẫn dùng được
         $this->withoutHeader('Authorization')->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])->getJson('/v1/app/latest')->assertOk();
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9']);
@@ -186,6 +187,7 @@ class SecurityTest extends TestCase
         $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7']);
         $this->assertApiError($this->getJson('/v1/admin/accounts'), 403, 'IP_BLOCKED');       // chặn tay: có phiên cũng không vào
         $this->get('/quan-tri')->assertForbidden();
+        $this->assertApiError($this->getJson('/v1/store'), 403, 'IP_BLOCKED');
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])->deleteJson("/v1/admin/security/blocks/$id")->assertOk()->assertJsonCount(0, 'blocks');
 
         $this->assertApiError($this->putJson('/v1/admin/security', ['admin_ips' => ['8.8.8.8']]), 422, 'INVALID_INPUT');

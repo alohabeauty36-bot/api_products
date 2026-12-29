@@ -43,7 +43,7 @@ async function orderDialog(id, reload, tab = 'don') {
             alive && !o.erase_at && button('In phiếu giao', () => printSlips([o])),
             alive && button(o.status === 'done' ? 'Khách trả hàng' : 'Hủy đơn', () => cancelDialog(o, save), 'danger'),
             o.payment === 'paid' && button('Đã hoàn tiền', async () => {
-                if (await ask('Đã trả tiền cho khách?', `Chỉ bấm sau khi đã chuyển trả ${money(o.total)}. Trang này không tự chuyển tiền.`, 'Đã hoàn tiền', true)) await save({ payment: 'refunded' });
+                if (await ask('Đã trả tiền cho khách?', `Chỉ bấm sau khi đã chuyển trả ${money(o.total)}. Trang này không tự chuyển tiền.${o.status === 'done' ? ' Mã quà tặng từ đơn này mà khách chưa dùng sẽ bị thu lại. Khách gửi hàng về thì bấm thêm Khách trả hàng.' : ''}`, 'Đã hoàn tiền', true)) await save({ payment: 'refunded' });
             }),
             o.payment === 'unpaid' && alive && button('Đã nhận tiền', async () => {
                 if (await ask(`Đã nhận đủ ${money(o.total)}?`, 'Khách sẽ thấy đơn đã thanh toán. Bấm nhầm thì không đổi lại thành chưa thu được.', 'Đã nhận tiền')) await save({ payment: 'paid' });

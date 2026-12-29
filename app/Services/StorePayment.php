@@ -19,6 +19,13 @@ class StorePayment
         return preg_match('/(?<![A-Za-z0-9])DH\s*0*(\d{1,15})(?!\d)/i', $content, $m) ? "DH$m[1]" : '';
     }
 
+    /** Mã đơn của các khoản đã về nhưng chưa khớp, còn chờ xử lý tay. */
+    public static function unmatchedCodes(): array
+    {
+        return DB::table('payments')->where('status', 'unmatched')->where('content', 'like', '%DH%')->pluck('content')
+            ->map(self::orderCode(...))->filter()->unique()->values()->all();
+    }
+
     /** @return array{status: string, note: string} */
     public static function receive(string $ref, int $amount, string $content, string $bankRef, string $paidAt): array
     {
