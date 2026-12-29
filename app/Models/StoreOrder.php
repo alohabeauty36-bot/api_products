@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Casts\Sealed;
 use App\Exceptions\ApiException;
+use App\Services\StoreWheel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -124,7 +125,7 @@ class StoreOrder extends Model
         $this->status = $status;
         if ($status === 'done') {
             $this->done_at = now();
-            StoreCoupon::thank($this);
+            StoreWheel::show() ?? StoreCoupon::thank($this);      // có vòng quay thì khách tự quay lấy mã, một đơn không tặng hai mã
         }
         $this->log($by, 'Chuyển sang '.self::STATUSES[$status]);
     }

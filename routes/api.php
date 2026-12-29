@@ -57,6 +57,8 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     Route::get('coupons', [StoreController::class, 'coupons']);
     Route::get('coupons/{code}', [StoreController::class, 'coupon']);
     Route::get('referral', [StoreController::class, 'referral']);
+    Route::get('wheel', [StoreController::class, 'wheel']);
+    Route::post('orders/{code}/spin', [StoreController::class, 'spin']);
     Route::get('reviews', [StoreController::class, 'myReviews']);
     Route::post('reviews', [StoreController::class, 'saveReview']);
     Route::get('orders', [StoreController::class, 'orders']);

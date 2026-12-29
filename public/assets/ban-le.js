@@ -172,8 +172,8 @@ function rewardDialog(r, draw) {
 
 /** Mã giảm giá của cửa hàng. Tải mỗi khi mở tab để số lượt đã dùng luôn mới. */
 async function showCoupons(box) {
-    const draw = ({ items, thanks }) => box.replaceChildren(
-        h('div', { className: 'head' }, h('p', { className: 'muted' }, `Khách chọn mã khi đặt hàng, mỗi đơn một mã, không dùng chung với quà đổi điểm và ưu đãi đơn đầu tiên. Mã áp dụng cả cho món đang giảm giá, nên tính lãi trước khi đặt mức giảm.${thanks.given ? ` Quà cảm ơn mua lại: đã tặng ${thanks.given}, đã dùng ${thanks.used}.` : ''}`),
+    const draw = ({ items, thanks, wheel }) => box.replaceChildren(
+        h('div', { className: 'head' }, h('p', { className: 'muted' }, `Khách chọn mã khi đặt hàng, mỗi đơn một mã, không dùng chung với quà đổi điểm và ưu đãi đơn đầu tiên. Mã áp dụng cả cho món đang giảm giá, nên tính lãi trước khi đặt mức giảm.${thanks.given ? ` Quà cảm ơn mua lại: đã tặng ${thanks.given}, đã dùng ${thanks.used}.` : ''}${wheel.on || wheel.given ? ` Vòng quay: đã quay ${wheel.given}, đã dùng ${wheel.used}, tháng này đã tặng ${money(wheel.spent)} trong mức ${money(wheel.budget)}${wheel.on && !wheel.open ? '. Đã hết mức chi nên vòng quay đang tự ẩn tới tháng sau' : ''}.` : ''}`),
             button('Thêm mã giảm giá', () => couponDialog({ buyer_limit: 1, listed: true, active: true }, draw), 'primary')),
         table(['Mã', 'Giảm', 'Đơn tối thiểu', 'Đã dùng', 'Hết hạn', 'Trạng thái'], items.map((c) => ({ open: () => couponDialog(c, draw), cells: [h('td', {}, link(c.code, () => couponDialog(c, draw)), sub(c.name)), num(money(c.discount)), num(money(c.min_goods)),
             num(c.total_limit ? `${c.used} / ${c.total_limit}` : c.used), c.ends_on ? day(c.ends_on) : 'Chưa định', h('td', {}, tag(...COUPON_STATES[c.state]), sub(c.listed ? 'Mọi khách thấy' : 'Phải gõ mã'))] })), 'Chưa có mã giảm giá nào.'));
@@ -343,7 +343,31 @@ function zoneEditor(zones, regions) {
     }) };
 }
 
+/** Các giải của vòng quay. Dòng để trống cả ba ô thì bỏ qua. */
+function prizeEditor(prizes) {
+    const total = h('p', { className: 'muted' });
+    const rows = Array.from({ length: 6 }, (_, i) => {
+        const p = prizes[i] ?? {};
+        const row = [field(`Giải ${i + 1}: giảm (đồng)`, '', p.discount, { type: 'number', min: 1000, placeholder: i ? '' : '10000' }), field('Đơn tối thiểu (đồng)', '', p.min_goods, { type: 'number', min: 1001, placeholder: i ? '' : '100000' }),
+            field('Tỉ lệ trúng (%)', '', p.rate, { type: 'number', min: 1, max: 99, placeholder: i ? '' : '60' })];
+        return { node: h('div', { className: 'grid' }, row), inputs: row.map((f) => f.querySelector('input')) };
+    });
+    const count = () => {
+        const sum = rows.reduce((n, r) => n + Number(r.inputs[2].value), 0);
+        total.textContent = `Tổng tỉ lệ: ${sum}%. ${sum === 100 ? 'Đã đủ.' : 'Phải đúng 100% mới bật được.'}`;
+    };
+    const node = h('div', { oninput: count }, rows.map((r) => r.node), total);
+    count();
+    return { node, read: () => rows.filter((r) => r.inputs.some((i) => i.value !== '')).map(({ inputs }) => {
+        const blank = inputs.find((i) => i.value === '');
+        if (blank) throw Object.assign(new Error('Giải vòng quay cần đủ ba ô: số tiền giảm, đơn tối thiểu, tỉ lệ trúng. Không dùng giải đó thì xóa trống cả ba.'), { input: blank });
+        const [discount, min_goods, rate] = inputs.map((i) => Number(i.value));
+        return { discount, min_goods, rate };
+    }) };
+}
+
 function storeSettingsForm(c, reload) {
+    const prizes = prizeEditor(c.wheel_prizes);
     const secret = (label, name, hint) => field(label, name, '', { type: 'password', autocomplete: 'off', placeholder: c[`has_${name}`] ? 'Đã lưu, bỏ trống để giữ' : '', hint });
     const zones = zoneEditor(c.shipping_zones, c.provinces);
     const box = form(clean([
@@ -366,6 +390,13 @@ function storeSettingsForm(c, reload) {
         h('div', { className: 'grid' }, field('Giảm cho đơn sau (đồng)', 'thanks_discount', c.thanks_discount || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 15000. Bỏ trống là không tặng' }),
             field('Đơn sau tối thiểu (đồng)', 'thanks_min', c.thanks_min || '', { type: 'number', min: 0, step: 1000, hint: 'Phải lớn hơn số tiền giảm. Ví dụ 150000' }),
             field('Dùng trong (ngày)', 'thanks_days', c.thanks_days, { type: 'number', min: 1, max: 365, hint: 'Tính từ ngày giao xong' })),
+        h('h3', {}, 'Vòng quay trúng mã giảm giá'),
+        h('p', { className: 'notice' }, 'Quay trúng thưởng có thể thuộc loại khuyến mại may rủi, phải đăng ký trước với Sở Công Thương, hoặc Bộ Công Thương khi bán ở nhiều tỉnh. Hỏi Sở Công Thương rồi hãy bật.'),
+        h('p', { className: 'muted' }, 'Mỗi đơn đã giao được quay một lượt trong 14 ngày, lượt nào cũng trúng mã giảm giá cho đơn sau. Khi vòng quay đang mở thì mã trúng thay cho quà cảm ơn mua lại. Khách thấy rõ tỉ lệ từng giải.'),
+        checkbox('Mở vòng quay', 'wheel_on', c.wheel_on, 'Bỏ tích là khách không thấy vòng quay. Mã khách đã trúng vẫn dùng được.'),
+        prizes.node,
+        h('div', { className: 'grid' }, field('Mức chi mỗi tháng (đồng)', 'wheel_budget', c.wheel_budget || '', { type: 'number', min: 0, step: 1000, hint: 'Tổng tiền giảm của các mã trúng trong tháng. Không còn đủ cho giải lớn nhất thì vòng quay tự ẩn. Ví dụ 1000000' }),
+            field('Mã dùng trong (ngày)', 'wheel_days', c.wheel_days, { type: 'number', min: 1, max: 365, hint: 'Tính từ ngày quay' })),
         h('h3', {}, 'Giới thiệu bạn bè'),
         h('p', { className: 'muted' }, 'Khách đã nhận ít nhất một đơn thì có link giới thiệu. Bạn của khách mở link, đặt đơn đầu tiên, nhận hàng và trả tiền xong thì cả hai được cộng điểm. Cùng tài khoản Zalo hoặc cùng số điện thoại thì không tính. Điểm chỉ có ích khi đã có quà ở tab Quà đổi điểm.'),
         h('div', { className: 'grid' }, field('Điểm cho mỗi người', 'referral_points', c.referral_points || '', { type: 'number', min: 0, hint: 'Ví dụ 20. Bỏ trống là tắt' }),
@@ -402,7 +433,7 @@ function storeSettingsForm(c, reload) {
             h('li', {}, 'Ô Notify URL của cả hai dán địa chỉ ', h('code', {}, c.notify_url), '.'), h('li', {}, 'Chép các khóa về đây.')),
         h('div', { className: 'grid' }, field('Mini App ID', 'app_id', c.app_id, { inputMode: 'numeric' }), secret('App Secret', 'app_secret', 'Của Zalo App, ở developers.zalo.me'), secret('Private Key', 'private_key', 'Ở cấu hình chung của Checkout SDK')),
         checkbox('Chạy thử thanh toán', 'sandbox', c.sandbox, 'Dùng COD_SANDBOX và BANK_SANDBOX, chỉ người phát triển Mini App thấy. Bán thật thì bỏ tích.')]), 'Lưu cài đặt cửa hàng', async (data) => {
-        await api('PUT', '/store/settings', { ...data, shipping_zones: zones.read() });
+        await api('PUT', '/store/settings', { ...data, shipping_zones: zones.read(), wheel_prizes: prizes.read() });
         delete box.dataset.dirty;
         toast('Đã lưu cài đặt cửa hàng');
         await reload();

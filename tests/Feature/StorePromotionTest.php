@@ -146,6 +146,82 @@ class StorePromotionTest extends TestCase
         $this->getJson("/v1/store/orders/$late", $this->buyer('4'))->assertJsonPath('thanks', null);
     }
 
+    private const WHEEL = ['wheel_on' => true, 'wheel_budget' => 1000000, 'wheel_days' => 10, 'wheel_prizes' => [['discount' => 10000, 'min_goods' => 100000, 'rate' => 70], ['discount' => 50000, 'min_goods' => 200000, 'rate' => 30]]];
+
+    private function spin(string $buyer, string $code)
+    {
+        return $this->postJson("/v1/store/orders/$code/spin", [], $this->buyer($buyer));
+    }
+
+    public function test_vong_quay_cai_dat_phai_dung(): void
+    {
+        $this->getJson('/v1/store')->assertJsonPath('wheel', null);
+        $prizes = self::WHEEL['wheel_prizes'];
+        foreach ([['wheel_prizes' => [$prizes[0]]], ['wheel_prizes' => [$prizes[0], ['rate' => 20] + $prizes[1]]], ['wheel_prizes' => [$prizes[0], ['min_goods' => 50000] + $prizes[1]]],
+            ['wheel_prizes' => [$prizes[0], ['discount' => 10000] + $prizes[1]]], ['wheel_budget' => 40000], ['wheel_budget' => null]] as $wrong) {
+            $this->assertApiError($this->shop($wrong + self::WHEEL), 422, 'INVALID_INPUT');
+        }
+        $this->shop(self::WHEEL)->assertOk();
+        $this->getJson('/v1/store')->assertJsonPath('wheel', ['prizes' => $prizes, 'days' => 10]);
+        $this->shop(['wheel_on' => false])->assertOk()->assertJsonPath('wheel_prizes', $prizes);
+        $this->getJson('/v1/store')->assertJsonPath('wheel', null);
+    }
+
+    public function test_vong_quay_moi_don_mot_luot_va_thay_qua_cam_on(): void
+    {
+        $this->shop(self::WHEEL + ['thanks_discount' => 20000, 'thanks_min' => 100000])->assertOk();
+        $code = $this->order('1')->json('code');
+        $this->assertApiError($this->spin('1', $code), 409, 'WHEEL_UNAVAILABLE');
+        $this->set($code, ['status' => 'done']);
+        $this->getJson('/v1/store/wheel', $this->buyer('1'))->assertExactJson(['orders' => [$code]]);
+        $this->getJson("/v1/store/orders/$code", $this->buyer('1'))->assertJson(['spin' => true, 'thanks' => null]);
+        $this->assertApiError($this->spin('2', $code), 404, 'NOT_FOUND');
+        $this->getJson('/v1/store/wheel', $this->buyer('2'))->assertExactJson(['orders' => []]);
+
+        $won = $this->spin('1', $code)->assertOk()->assertJson(['name' => 'Quà vòng quay', 'mine' => true])->json();
+        $this->assertContains($won['discount'], [10000, 50000]);
+        $this->spin('1', $code)->assertOk()->assertExactJson($won);     // mất mạng gửi lại: đúng mã đó
+        $this->assertSame([1, 1], [DB::table('store_spins')->count(), DB::table('store_coupons')->count()]);
+        $this->getJson('/v1/store/wheel', $this->buyer('1'))->assertExactJson(['orders' => []]);
+        $this->getJson("/v1/store/orders/$code", $this->buyer('1'))->assertJson(['spin' => false, 'thanks' => ['code' => $won['code']]]);
+        $this->order('1', ['coupon' => $won['code']])->assertOk()->assertJsonPath('reward.discount', $won['discount']);
+        $this->getJson('/v1/admin/store/coupons', $this->admin)->assertJsonPath('thanks', ['given' => 0, 'used' => 0])
+            ->assertJsonPath('wheel', ['given' => 1, 'used' => 1, 'spent' => $won['discount'], 'budget' => 1000000, 'on' => true, 'open' => true]);
+
+        // Trả hàng thì thu lại mã và không quay lại được. Quá hạn cũng không quay được
+        $back = $this->bought('3');
+        $this->spin('3', $back)->assertOk();
+        $this->set($back, ['status' => 'canceled']);
+        $this->getJson('/v1/store/coupons', $this->buyer('3'))->assertJsonCount(0, 'items');
+        $this->assertApiError($this->spin('3', $back), 409, 'WHEEL_UNAVAILABLE');
+        $late = $this->bought('4');
+        $this->travel(15)->days();
+        $this->assertApiError($this->spin('4', $late), 409, 'WHEEL_UNAVAILABLE');
+    }
+
+    public function test_vong_quay_het_muc_chi_thi_dong(): void
+    {
+        $this->shop(['wheel_budget' => 100000] + self::WHEEL + ['thanks_discount' => 20000, 'thanks_min' => 100000])->assertOk();
+        $codes = [$this->bought('1'), $this->bought('2')];
+        DB::table('store_spins')->insert(['order_id' => 9999, 'discount' => 60000, 'created_at' => now()]);
+        $this->getJson('/v1/store')->assertJsonPath('wheel', null);
+        $this->getJson('/v1/store/wheel', $this->buyer('1'))->assertExactJson(['orders' => []]);
+        $this->spin('1', $codes[0])->assertOk()->assertJson(['name' => 'Quà cảm ơn mua lại', 'discount' => 20000]);     // vẫn có quà cảm ơn
+        $this->shop(['wheel_budget' => 100000] + self::WHEEL)->assertOk();
+        $this->shop(['thanks_discount' => null])->assertOk();
+        $this->assertApiError($this->spin('2', $codes[1]), 409, 'WHEEL_UNAVAILABLE');
+        DB::table('store_spins')->where('order_id', 9999)->update(['created_at' => now()->subMonth()->startOfMonth()]);
+        $this->spin('2', $codes[1])->assertOk()->assertJson(['name' => 'Quà vòng quay']);
+    }
+
+    public function test_vong_quay_dung_ti_le(): void
+    {
+        $draw = new \ReflectionMethod(\App\Services\StoreWheel::class, 'draw');
+        $won = array_count_values(array_map(fn () => $draw->invoke(null, self::WHEEL['wheel_prizes'])['discount'], range(1, 5000)));
+        $this->assertEqualsWithDelta(3500, $won[10000], 250);      // lệch quá 7 lần độ lệch chuẩn thì chắc chắn sai
+        $this->assertSame(5000, array_sum($won));
+    }
+
     public function test_gioi_thieu_ban_be_cong_diem_ca_hai(): void
     {
         $this->shop(['referral_points' => 50, 'referral_min' => 200000])->assertOk();

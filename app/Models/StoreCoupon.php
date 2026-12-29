@@ -73,18 +73,23 @@ class StoreCoupon extends Model
         return $coupon;
     }
 
-    /** Tặng khách mã cho đơn sau khi đơn này giao xong. Mỗi đơn một mã. */
-    public static function thank(StoreOrder $order): void
+    /** Quà cảm ơn khi đơn này giao xong. null là cửa hàng không tặng, hoặc đơn đã có quà. */
+    public static function thank(StoreOrder $order): ?self
     {
         ['thanks_discount' => $discount, 'thanks_min' => $min, 'thanks_days' => $days] = Store::config();
-        if ($discount <= 0 || self::query()->where('order_id', $order->id)->exists()) {
-            return;
-        }
+
+        return $discount > 0 && self::query()->where('order_id', $order->id)->doesntExist() ? self::give($order, 'CAMON', 'Quà cảm ơn mua lại', $discount, $min, $days) : null;
+    }
+
+    /** Tặng riêng khách của đơn này một mã cho đơn sau. Mỗi đơn một mã. */
+    public static function give(StoreOrder $order, string $prefix, string $name, int $discount, int $min, int $days): self
+    {
         do {
-            $code = 'CAMON'.Store::randomCode(6);
+            $code = $prefix.Store::randomCode(6);
         } while (self::query()->where('code', $code)->exists());
-        self::query()->create(['code' => $code, 'name' => 'Quà cảm ơn mua lại', 'discount' => $discount, 'min_goods' => $min, 'ends_at' => now()->addDays($days)->endOfDay(),
-            'listed' => false, 'buyer' => $order->buyer, 'order_id' => $order->id]);
+
+        return self::query()->create(['code' => $code, 'name' => $name, 'discount' => $discount, 'min_goods' => $min, 'ends_at' => now()->addDays($days)->endOfDay(),
+            'buyer_limit' => 1, 'listed' => false, 'active' => true, 'buyer' => $order->buyer, 'order_id' => $order->id]);
     }
 
     /** mine: quà tặng riêng khách này. */
