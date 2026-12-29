@@ -63,6 +63,12 @@ class Vault
         return $text === false ? self::UNREADABLE : $text;
     }
 
+    /** Dấu vết của một giá trị, để tìm đúng giá trị đó trên cột mã hóa. Không có khóa thì không dò ngược được. */
+    public static function index(string $text): string
+    {
+        return substr(hash_hmac('sha256', "tim|$text", self::key()), 0, 32);
+    }
+
     /** Dấu vết của khóa, để phát hiện khi khóa bị đổi hoặc mất. */
     public static function fingerprint(): string
     {

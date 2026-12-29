@@ -29,6 +29,7 @@ class Store
         'silver_from' => 0, 'silver_bonus' => 0, 'gold_from' => 0, 'gold_bonus' => 0,     // hạng thành viên: tiền hàng đã mua, phần trăm điểm cộng thêm; 0 = không có hạng
         'hold_hours' => 0,                                  // đơn chuyển khoản chưa trả tiền quá số giờ này thì tự hủy, 0 = không
         'low_stock' => 5, 'auto_confirm' => false, 'telegram_token' => '', 'telegram_chat' => '',
+        'zalo_on' => false, 'zalo_app_id' => '', 'zalo_confirmed_id' => '', 'zalo_shipping_id' => '',     // nhắn Zalo cho khách (ZaloMessage)
         'test_login' => null];
 
     /** Lưu mã hóa, không gửi ra trang quản trị. */

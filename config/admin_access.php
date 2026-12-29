@@ -8,7 +8,7 @@ return [
 
     'permissions' => [
         'orders' => ['name' => 'Đơn hàng', 'about' => 'Xem và xử lý đơn, xác nhận tiền, xem khách hàng bán lẻ, xem và ẩn đánh giá',
-            'allow' => ['GET store/orders', 'GET store/orders/{order}', 'PATCH store/orders/{order}', 'GET store/customers', 'GET store/reviews', 'PATCH store/reviews/{review}']],
+            'allow' => ['GET store/orders', 'GET store/orders/{order}', 'PATCH store/orders/{order}', 'POST store/orders/confirm', 'GET store/customers', 'GET store/reviews', 'PATCH store/reviews/{review}']],
         'catalog' => ['name' => 'Hàng bán lẻ', 'about' => 'Giá, tồn kho, danh mục, quà đổi điểm, mã giảm giá, banner trên Mini App',
             'allow' => ['GET store/products', 'PUT products/{product}/retail', '* store/rewards', '* store/rewards/{reward}', '* store/coupons', '* store/coupons/{coupon}',
                 '* store/categories', '* store/categories/{category}', '* store/banners', '* store/banners/{banner}']],

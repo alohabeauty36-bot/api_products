@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Casts\Sealed;
 use App\Exceptions\ApiException;
 use App\Services\StoreWheel;
+use App\Services\Vault;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +35,11 @@ class StoreOrder extends Model
         static::creating(function (self $order) {
             $order->code ??= self::newCode();
         });
+        static::saving(function (self $order) {
+            if ($order->isDirty('phone')) {
+                $order->phone_key = self::phoneKey((string) $order->phone);
+            }
+        });
     }
 
     /**
@@ -58,11 +64,26 @@ class StoreOrder extends Model
         return preg_match('/^(?:DH)?0*(\d{1,15})$/i', preg_replace('/\s+/', '', $text), $m) ? "DH$m[1]" : '';
     }
 
-    /** Tìm theo mã đơn. Gõ đúng 4 số thì tìm cả đơn có 4 số cuối đó. */
+    /** Số điện thoại người dùng gõ, chấp nhận dấu cách, dấu chấm, +84. '' = không phải số điện thoại. */
+    public static function phoneFrom(string $text): string
+    {
+        $phone = preg_replace('/^(?:\+?84|0)(?=\d{9}$)/', '0', preg_replace('/[\s.()-]+/', '', $text));
+
+        return preg_match('/^0\d{9}$/', $phone) ? $phone : '';
+    }
+
+    /** Giá trị cột phone_key, để tìm đơn bằng số điện thoại dù cột phone mã hóa. */
+    public static function phoneKey(string $phone): ?string
+    {
+        return ($phone = self::phoneFrom($phone)) === '' ? null : Vault::index($phone);
+    }
+
+    /** Tìm theo mã đơn hoặc số điện thoại đầy đủ. Gõ đúng 4 số thì tìm cả đơn có 4 số cuối đó. */
     public function scopeSearch(Builder $query, string $text): void
     {
         $query->where(fn ($q) => $q->where('code', self::codeFrom($text))
-            ->when(preg_match('/^\d{4}$/', $text), fn ($q) => $q->orWhere('code', 'like', "DH______%$text")));
+            ->when(preg_match('/^\d{4}$/', $text), fn ($q) => $q->orWhere('code', 'like', "DH______%$text"))
+            ->when(self::phoneKey($text), fn ($q, $key) => $q->orWhere('phone_key', $key)));
     }
 
     /** lock: đang đổi điểm, để hai đơn đặt cùng lúc không tiêu chung một số điểm. */

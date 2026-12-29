@@ -11,11 +11,63 @@ const starText = (n) => h('span', { className: 'stars', ariaLabel: `${n} trên 5
 const points = (n) => `${n.toLocaleString('vi-VN')} điểm`;
 
 /** Danh sách đơn: mọi đơn ở trang Bán lẻ, hoặc đơn của một khách khi filter có buyer. */
-const orderList = (filter) => listBox({ path: '/store/orders', filter, search: 'Tìm mã đơn hoặc 4 số cuối', nested: true,
-    states: [['new', 'Chờ xác nhận', 'new'], ['confirmed', 'Đã xác nhận', 'confirmed'], ['shipping', 'Đang giao', 'shipping'], ['done', 'Đã giao', 'done'], ['canceled', 'Đã hủy', 'canceled'], ['debt', 'Giao rồi, chưa thu tiền', 'debt'], ['owed', 'Hủy rồi, chưa hoàn tiền', 'owed'], ['', 'Tất cả', 'total']],
-    heads: ['Đơn', 'Người nhận', 'Tổng tiền', 'Thanh toán', 'Trạng thái'], empty: 'Chưa có đơn nào.',
-    row: (o, again) => ({ open: () => orderDialog(o.id, again), cells: [h('td', {}, link(o.code, () => orderDialog(o.id, again)), sub(time(o.created_at))),
-        h('td', {}, o.receiver.name, sub(o.receiver.phone)), num(money(o.total)), h('td', {}, METHODS[o.method], ' ', tag(...PAID[o.payment])), h('td', {}, tag(...ORDER_STATES[o.status]), sub(o.tracking_code))] }) });
+/** Đơn hàng. Danh sách chính có ô chọn để xác nhận, in phiếu nhiều đơn; lịch sử mua của một khách thì không. */
+function orderList(filter) {
+    const picks = filter.buyer ? null : orderPicks();
+    return listBox({ path: '/store/orders', filter, search: 'Tìm mã đơn, 4 số cuối hoặc số điện thoại', nested: true, loaded: picks?.loaded, tools: picks?.bar,
+        states: [['new', 'Chờ xác nhận', 'new'], ['confirmed', 'Đã xác nhận', 'confirmed'], ['shipping', 'Đang giao', 'shipping'], ['done', 'Đã giao', 'done'], ['canceled', 'Đã hủy', 'canceled'], ['debt', 'Giao rồi, chưa thu tiền', 'debt'], ['owed', 'Hủy rồi, chưa hoàn tiền', 'owed'], ['', 'Tất cả', 'total']],
+        heads: [...(picks ? [picks.all] : []), 'Đơn', 'Người nhận', 'Tổng tiền', 'Thanh toán', 'Trạng thái'], empty: 'Chưa có đơn nào.',
+        row: (o, again) => ({ open: () => orderDialog(o.id, again), cells: [...(picks ? [picks.box(o)] : []), h('td', {}, link(o.code, () => orderDialog(o.id, again)), sub(time(o.created_at))),
+            h('td', {}, o.receiver.name, sub(o.receiver.phone)), num(money(o.total)), h('td', {}, METHODS[o.method], ' ', tag(...PAID[o.payment])), h('td', {}, tag(...ORDER_STATES[o.status]), sub(o.tracking_code))] }) });
+}
+
+/** Các đơn đang chọn trong trang đang xem. Danh sách tự tải lại 30 giây một lần nên giữ theo mã, đơn không còn trong trang thì bỏ chọn. */
+function orderPicks() {
+    const ids = new Set();
+    let items = [];
+    let reload;
+    const bar = h('div', { className: 'bar picked', hidden: true });
+    const every = h('input', { type: 'checkbox', ariaLabel: 'Chọn mọi đơn trong trang này', onchange: () => {
+        items.forEach((o) => (every.checked ? ids.add(o.id) : ids.delete(o.id)));
+        document.querySelectorAll('.pick input[data-order]').forEach((el) => { el.checked = ids.has(Number(el.dataset.order)); });
+        paint();
+    } });
+    const chosen = () => items.filter((o) => ids.has(o.id));
+    const paint = () => {
+        const list = chosen();
+        const fresh = list.filter((o) => o.status === 'new' && o.payment !== 'refunded');
+        const slips = list.filter((o) => o.status !== 'canceled' && !o.erase_at);
+        every.checked = items.length > 0 && list.length === items.length;
+        every.indeterminate = list.length > 0 && !every.checked;
+        bar.hidden = !list.length;
+        bar.replaceChildren(h('b', {}, `Đang chọn ${list.length} đơn`), ...clean([slips.length > 0 && button(`In ${slips.length} phiếu giao`, () => printSlips(slips)),
+            fresh.length > 0 && button(`Xác nhận ${fresh.length} đơn`, () => confirm(fresh), 'primary')]));
+    };
+    async function confirm(list) {
+        const unsure = list.filter((o) => !o.zalo_done && o.payment === 'unpaid').length;
+        const owing = list.filter((o) => o.method === 'bank' && o.payment === 'unpaid').length;
+        const text = [unsure && `${unsure} đơn Zalo chưa báo khách xong bước thanh toán, nên gọi khách trước.`, owing && `${owing} đơn chuyển khoản chưa nhận được tiền.`, 'Xác nhận rồi thì khách không tự hủy được nữa.'].filter(Boolean).join(' ');
+        if (!(await ask(`Xác nhận ${list.length} đơn?`, text, `Xác nhận ${list.length} đơn`))) return;
+        const r = await api('POST', '/store/orders/confirm', { ids: list.map((o) => o.id) });
+        ids.clear();
+        toast([`Đã xác nhận ${r.confirmed} đơn.`, r.skipped.length && `Bỏ qua ${r.skipped.map((s) => `${s.code} (${s.reason})`).join(', ')}.`].filter(Boolean).join(' '), r.skipped.length > 0);
+        watchOrders.check();
+        await reload();
+    }
+    return { bar, all: h('label', { className: 'pick-all', title: 'Chọn mọi đơn trong trang này' }, every),
+        loaded: (list, again) => {
+            items = list;
+            reload = again;
+            const here = new Set(list.map((o) => o.id));
+            [...ids].forEach((id) => here.has(id) || ids.delete(id));
+            paint();
+        },
+        box: (o) => {
+            const input = h('input', { type: 'checkbox', checked: ids.has(o.id), ariaLabel: `Chọn đơn ${o.code}`, onchange: () => { input.checked ? ids.add(o.id) : ids.delete(o.id); paint(); } });
+            input.dataset.order = o.id;
+            return h('td', { className: 'pick' }, h('label', {}, input));
+        } };
+}
 
 /** Mỗi tab cần một quyền; chủ thấy hết. Tab nào không có quyền thì không tải dữ liệu của tab đó. */
 async function showStore(main, tab) {
@@ -88,7 +140,7 @@ async function retailDialog(p, reload) {
         can('products') ? [button('Sửa tên, mô tả, ảnh', async () => { dlg.close(); await productDialog(p.id, reload, 'noi-dung'); })] : [])]));
 }
 
-const buyerList = () => listBox({ path: '/store/customers', filter: { q: '' }, search: 'Tìm khách bằng mã đơn hoặc 4 số cuối', nested: true, states: [['', 'Tất cả', 'total']],
+const buyerList = () => listBox({ path: '/store/customers', filter: { q: '' }, search: 'Tìm khách bằng số điện thoại hoặc mã đơn', nested: true, states: [['', 'Tất cả', 'total']],
     heads: ['Khách', 'Số đơn', 'Đã mua', 'Điểm còn lại', 'Mua gần nhất'], empty: 'Chưa có khách nào mua hàng.',
     row: (c) => ({ open: () => buyerDialog(c), cells: [h('td', {}, link(c.name, () => buyerDialog(c)), sub(c.phone)), num(c.orders), num(money(c.spent)), num(points(c.points)), time(c.last_at)] }) });
 
@@ -370,6 +422,7 @@ function storeSettingsForm(c, reload) {
     const prizes = prizeEditor(c.wheel_prizes);
     const secret = (label, name, hint) => field(label, name, '', { type: 'password', autocomplete: 'off', placeholder: c[`has_${name}`] ? 'Đã lưu, bỏ trống để giữ' : '', hint });
     const zones = zoneEditor(c.shipping_zones, c.provinces);
+    const zaloResult = h('div');
     const box = form(clean([
         checkbox('Mở cửa hàng', 'enabled', c.enabled, 'Tắt thì người mua không xem và đặt hàng được, đơn cũ vẫn xem được.'),
         h('div', { className: 'grid' }, field('Tên cửa hàng', 'name', c.name, { maxLength: 100 }), field('Số điện thoại', 'phone', c.phone, { inputMode: 'tel', hint: 'Người mua bấm để gọi' }),
@@ -414,7 +467,7 @@ function storeSettingsForm(c, reload) {
         h('p', { className: 'muted' }, 'Riêng cho bán lẻ, khác tài khoản thu tiền gia hạn ở mục Doanh thu. Nhân viên kiểm tra tiền về rồi bấm Đã nhận tiền trong đơn, hoặc để SePay tự xác nhận.'),
         h('div', { className: 'grid' }, field('Ngân hàng', 'bank_bin', c.bank_bin, { options: [['', 'Chọn ngân hàng'], ...Object.entries(c.banks)] }),
             field('Số tài khoản', 'account_no', c.account_no, { inputMode: 'numeric', pattern: '[0-9]{4,20}' }), field('Tên chủ tài khoản', 'account_name', c.account_name, { maxLength: 60, hint: 'Viết không dấu như trên thẻ' })),
-        checkbox('Tự xác nhận khi tiền về, qua SePay', 'auto_confirm', c.auto_confirm, 'Tiền vào đúng số tiền và có mã đơn DH thì đơn tự chuyển thành Đã thu tiền. Khoản không khớp nằm ở Doanh thu, tab Chuyển khoản.'),
+        checkbox('Tự xác nhận khi tiền về, qua SePay', 'auto_confirm', c.auto_confirm, 'Tiền vào đúng số tiền và có mã đơn DH thì đơn tự chuyển thành Đã thu tiền. Khoản không khớp thì báo ở Tổng quan và Telegram, xử lý ở Doanh thu, tab Chuyển khoản.'),
         h('details', {}, h('summary', {}, 'Cách nối SePay'), h('ol', { className: 'steps' }, h('li', {}, 'Trên my.sepay.vn, thêm tài khoản ngân hàng ở trên.'),
             h('li', {}, 'Mục Cấu trúc mã thanh toán: thêm tiền tố ', h('code', {}, 'DH'), ', hậu tố là số, độ dài từ 1 đến 15 ký tự.'),
             h('li', {}, 'Mục Webhooks, sự kiện Có tiền vào, chọn cả tài khoản này. Địa chỉ ', h('code', {}, c.webhook_url), ', xác thực API Key, khóa ', h('code', {}, c.webhook_key || 'hiện sau khi tích ô trên và lưu'), '. Đã nối cho phần gia hạn thì dùng chung webhook đó.'),
@@ -427,6 +480,21 @@ function storeSettingsForm(c, reload) {
             box.elements.telegram_chat.value = r.telegram_chat;
             toast('Đã gửi tin thử, mở Telegram để xem');
         })),
+        h('h3', {}, 'Nhắn Zalo cho khách'),
+        h('p', { className: 'muted' }, 'Khách nhận tin Zalo khi đơn được xác nhận và khi hàng gửi đi, theo số điện thoại trong đơn. Có phí: Zalo OA phải ở gói Tăng trưởng hoặc Toàn diện, và mỗi tin trừ tiền trong tài khoản ZBS của bạn. Tin nào không gửi được thì lịch sử đơn ghi lý do.'),
+        h('details', {}, h('summary', {}, 'Cách nối'), h('ol', { className: 'steps' },
+            h('li', {}, 'Trên developers.zalo.me, liên kết ứng dụng Zalo đang dùng cho Mini App với Zalo OA, và chép ID ứng dụng (khác Mini App ID).'),
+            h('li', {}, 'Trên trang ZBS của Zalo, nạp tiền rồi tạo mẫu tin loại Giao dịch, gửi Zalo duyệt. Mẫu tin chỉ dùng các ô: ', Object.entries(c.zalo_params).flatMap(([name, about], i) => [i ? ', ' : '', h('code', {}, name), ` (${about})`]), '.'),
+            h('li', {}, 'Trên developers.zalo.me mở API Explorer, chọn OA Access Token, bấm Lấy Access Token rồi chép ô Refresh token. Đừng dùng refresh token này ở phần mềm khác, vì mỗi cái chỉ dùng được một lần.'),
+            h('li', {}, 'Điền các ô dưới đây, lưu, rồi bấm Kiểm tra mẫu tin. Đặt thử một đơn bằng số của bạn trước khi bán thật.'))),
+        checkbox('Nhắn tin cho khách', 'zalo_on', c.zalo_on, 'Bỏ tích là không gửi tin nào, không tốn phí.'),
+        h('div', { className: 'grid' }, field('ID ứng dụng Zalo', 'zalo_app_id', c.zalo_app_id, { inputMode: 'numeric', pattern: '[0-9]{5,30}' }), secret('Refresh token', 'zalo_refresh_token', 'Phần mềm tự đổi về sau. Chỉ dán lại khi lịch sử đơn báo Zalo không nhận'),
+            field('Mã mẫu tin đơn đã xác nhận', 'zalo_confirmed_id', c.zalo_confirmed_id, { inputMode: 'numeric', pattern: '[0-9]{1,20}', hint: 'Bỏ trống là không nhắn ở bước này' }),
+            field('Mã mẫu tin đơn đã gửi', 'zalo_shipping_id', c.zalo_shipping_id, { inputMode: 'numeric', pattern: '[0-9]{1,20}', hint: 'Nên có ô carrier, tracking_code' })),
+        c.has_zalo_refresh_token && h('div', { className: 'bar gap' }, button('Kiểm tra mẫu tin', async () => {
+            const { items } = await api('POST', '/store/zalo-messages');
+            zaloResult.replaceChildren(...items.map((t) => h('p', { className: `notice ${t.problem ? 'error' : 'ok'}` }, `${t.event === 'confirmed' ? 'Đơn đã xác nhận' : 'Đơn đã gửi'}: ${t.problem || `mẫu "${t.name}" dùng được${t.price ? `, giá ${t.price}đ mỗi tin` : ''}.`}`)));
+        })), zaloResult,
         h('h3', {}, 'Nối Zalo'),
         h('ol', { className: 'steps' },
             h('li', {}, 'Trong trang quản lý Mini App, mở Checkout SDK, thêm hai cách thanh toán: COD và Chuyển khoản ngân hàng (điền đúng tài khoản ở trên).'),

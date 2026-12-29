@@ -40,7 +40,7 @@ async function orderDialog(id, reload, tab = 'don') {
         o.points > 0 && alive && !o.erase_at && o.payment !== 'refunded' && h('p', { className: 'muted' }, `Khách được ${points(o.points)} khi đơn đã giao và đã thu tiền.`),
         h('div', { className: 'foot' }, h('div', { className: 'bar' },
             !o.erase_at && button('Lịch sử mua hàng', async () => buyerDialog((await api('GET', `/store/customers?q=${o.code}`)).items[0])),
-            alive && !o.erase_at && button('In phiếu giao', () => printSlip(o)),
+            alive && !o.erase_at && button('In phiếu giao', () => printSlips([o])),
             alive && button(o.status === 'done' ? 'Khách trả hàng' : 'Hủy đơn', () => cancelDialog(o, save), 'danger'),
             o.payment === 'paid' && button('Đã hoàn tiền', async () => {
                 if (await ask('Đã trả tiền cho khách?', `Chỉ bấm sau khi đã chuyển trả ${money(o.total)}. Trang này không tự chuyển tiền.`, 'Đã hoàn tiền', true)) await save({ payment: 'refunded' });
@@ -100,21 +100,25 @@ function cancelDialog(o, save) {
     }));
 }
 
-/** Phiếu giao: chỉ phần này hiện khi in (admin.css, @media print). */
-function printSlip(o) {
-    document.querySelector('.slip')?.remove();
+/** Phiếu giao: chỉ phần này hiện khi in (admin.css, @media print). Mỗi đơn một trang. */
+function printSlips(orders) {
+    document.querySelectorAll('.slip').forEach((el) => el.remove());
+    const slips = orders.map(slipOf);
+    document.body.append(...slips);
+    addEventListener('afterprint', () => slips.forEach((el) => el.remove()), { once: true });
+    print();
+}
+
+function slipOf(o) {
     const shop = settings.store;
     const collect = o.payment === 'unpaid' ? o.total : 0;
-    const slip = h('section', { className: 'slip' }, h('header', {}, h('div', {}, h('strong', {}, shop.name), h('div', {}, shop.phone)), h('div', {}, h('strong', {}, o.code), h('div', {}, day(o.created_at)))),
+    return h('section', { className: 'slip' }, h('header', {}, h('div', {}, h('strong', {}, shop.name), h('div', {}, shop.phone)), h('div', {}, h('strong', {}, o.code), h('div', {}, day(o.created_at)))),
         h('h2', {}, 'Người nhận'), h('p', {}, h('b', {}, `${o.receiver.name}, ${o.receiver.phone}`), h('br'), o.receiver.address),
         (o.carrier || o.tracking_code) && h('p', {}, `Vận đơn: ${[o.carrier, o.tracking_code].filter(Boolean).join(', ')}`), o.note && h('p', {}, `Ghi chú: ${o.note}`),
         h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Sản phẩm'), h('th', {}, 'SL'), h('th', {}, 'Thành tiền'))), h('tbody', {}, o.items.map((i) => h('tr', {}, h('td', {}, i.name), h('td', {}, i.quantity), h('td', {}, money(i.price * i.quantity)))),
             o.reward && h('tr', {}, h('td', {}, o.reward.discount ? o.reward.name : `Quà tặng: ${o.reward.name}`), h('td', {}, o.reward.discount ? '' : '1'), h('td', {}, o.reward.discount ? `-${money(o.reward.discount)}` : '0đ')),
             h('tr', {}, h('td', {}, 'Phí giao hàng'), h('td'), h('td', {}, money(o.shipping_fee))), h('tr', {}, h('td', {}, h('b', {}, 'Tổng cộng')), h('td'), h('td', {}, h('b', {}, money(o.total)))))),
         h('p', { className: 'collect' }, collect ? `Thu của khách: ${money(collect)}` : 'Đã thanh toán, không thu tiền'));
-    document.body.append(slip);
-    addEventListener('afterprint', () => slip.remove(), { once: true });
-    print();
 }
 
 // ------------------------------------------------------------------ doanh thu bán lẻ

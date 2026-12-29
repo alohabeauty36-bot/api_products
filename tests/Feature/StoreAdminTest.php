@@ -295,7 +295,7 @@ class StoreAdminTest extends TestCase
         $this->postJson('/v1/admin/store/telegram', [], $this->admin)->assertOk()->assertJsonPath('telegram_chat', '-100123');
         $id = $this->order();
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'sendMessage') && str_contains((string) $r['text'], "Đơn mới {$this->code($id)}") && str_contains($r['text'], 'kho còn 8') && ! str_contains($r['text'], 'Lan'));
-        $this->getJson('/v1/admin/store/waiting', $this->admin)->assertExactJson(['new' => 1, 'owed' => 0, 'latest' => $id, 'latest_code' => $this->code($id), 'low' => 1, 'out' => 0]);
+        $this->getJson('/v1/admin/store/waiting', $this->admin)->assertExactJson(['new' => 1, 'owed' => 0, 'latest' => $id, 'latest_code' => $this->code($id), 'low' => 1, 'out' => 0, 'unmatched' => 0]);
         $this->getJson('/v1/admin/store/products?status=low', $this->admin)->assertJsonCount(1, 'items');
     }
 
@@ -505,5 +505,81 @@ class StoreAdminTest extends TestCase
         $staff = ['Authorization' => 'Bearer '.Token::issue($this->account('nv', 'admin', ['permissions' => ['orders', 'report']]), Token::ADMIN)];
         $this->erase('111', $staff)->assertStatus(403);
         $this->postJson("/v1/admin/store/orders/$id/receiver", [], $staff)->assertStatus(403);
+    }
+
+    private function told(string $text): bool
+    {
+        return Http::recorded(fn (Request $r) => str_contains($r->url(), 'sendMessage') && str_contains((string) $r['text'], $text))->isNotEmpty();
+    }
+
+    public function test_tien_ve_khong_khop_thi_bao_ngay(): void
+    {
+        $this->shop(['auto_confirm' => true, 'telegram_token' => '123456:'.str_repeat('a', 35), 'telegram_chat' => '-100123'])->assertOk();
+        $code = $this->code($id = $this->order());
+        $this->sepay('1', 300000, "$code TRAN THI LAN")->assertJsonPath('status', 'unmatched');
+        $this->assertTrue($this->told("300.000đ cần xử lý. Đơn $code cần 320.000đ, khách chuyển 300.000đ"));
+        $this->sepay('2', 90000, 'TRAN THI LAN chuyen tien')->assertJsonPath('status', 'unmatched');
+        $this->assertTrue($this->told('90.000đ cần xử lý'));
+        $this->assertFalse($this->told('TRAN THI LAN'), 'Không gửi nội dung chuyển khoản');
+        $this->change($id, ['status' => 'canceled'])->assertOk();
+        $this->sepay('3', 320000, $code)->assertJsonPath('status', 'unmatched');
+        $this->assertTrue($this->told("Đơn $code đã hủy"));
+        $this->sepay('3', 320000, $code)->assertJsonPath('status', 'duplicate');
+        $this->assertCount(3, Http::recorded(fn (Request $r) => str_contains($r->url(), 'sendMessage') && str_contains((string) $r['text'], 'cần xử lý')));
+        $this->getJson('/v1/admin/store/waiting', $this->admin)->assertJsonPath('unmatched', 3);
+        $this->sepay('4', 320000, $this->code($this->order()))->assertJsonPath('status', 'store');
+        $this->getJson('/v1/admin/store/waiting', $this->admin)->assertJsonPath('unmatched', 3);
+        $this->getJson('/v1/admin/store/waiting', $this->staff())->assertJsonPath('unmatched', 0);
+    }
+
+    private function staff(array $permissions = ['orders']): array
+    {
+        return ['Authorization' => 'Bearer '.Token::issue($this->account('nv-'.++$this->n, 'admin', ['permissions' => $permissions]), Token::ADMIN)];
+    }
+
+    public function test_tim_don_va_khach_bang_so_dien_thoai(): void
+    {
+        $id = $this->order();
+        $this->order(['receiver' => ['name' => 'Anh Ba', 'phone' => '0988777666', 'address' => 'x']]);
+        $find = fn (string $q) => $this->getJson('/v1/admin/store/orders?'.http_build_query(['q' => $q]), $this->admin)->assertOk()->json('items.*.id');
+        foreach (['0912345678', '0912 345 678', '+84912345678', '84 912.345.678'] as $q) {
+            $this->assertSame([$id], $find($q), $q);
+        }
+        $this->assertSame([], $find('0912345679'));
+        $this->assertSame([], $find('91234567'));
+        $this->getJson('/v1/admin/store/customers?q=0988777666', $this->admin)->assertJsonPath('total', 1);
+        $this->change($id, ['receiver' => ['name' => 'Lan', 'phone' => '0900111222', 'address' => 'y']])->assertOk();
+        $this->assertSame([[], [$id]], [$find('0912345678'), $find('0900111222')]);
+        $this->assertStringNotContainsString('0900111222', json_encode(DB::table('store_orders')->get()));
+        $this->assertStringNotContainsString('phone_key', $this->getJson('/v1/store/orders', $this->me)->getContent().$this->getJson('/v1/admin/store/orders', $this->admin)->getContent());
+
+        // Đơn có từ trước khi có cột này
+        $migration = require database_path('migrations/2027_01_03_000000_add_store_phone_key.php');
+        DB::table('store_orders')->update(['phone_key' => null]);
+        $migration->fill();
+        $this->assertSame([$id], $find('0900111222'));
+
+        // Khách yêu cầu xóa: đơn đang giữ theo luật không tìm ra bằng số điện thoại nữa
+        foreach (StoreOrder::query()->pluck('id') as $each) {
+            $this->change($each, ['status' => 'done', 'payment' => 'paid'])->assertOk();
+        }
+        $this->erase()->assertOk()->assertJsonPath('held', 2);
+        $this->assertSame([], $find('0900111222'));
+        $migration->fill();
+        $this->assertSame([], $find('0900111222'));
+    }
+
+    public function test_xac_nhan_nhieu_don(): void
+    {
+        [$a, $b, $gone, $sent] = [$this->order(), $this->order(['items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 1]]]), $this->order(['items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 1]]]), $this->order(['items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 1]]])];
+        $this->change($gone, ['status' => 'canceled'])->assertOk();
+        $this->change($sent, ['status' => 'shipping'])->assertOk();
+        $as = $this->staff();
+        $this->postJson('/v1/admin/store/orders/confirm', ['ids' => [$a, $b, $gone, $sent, 99999]], $as)->assertOk()->assertExactJson(['confirmed' => 2, 'skipped' => [
+            ['code' => $this->code($gone), 'reason' => 'đang ở trạng thái Đã hủy'], ['code' => $this->code($sent), 'reason' => 'đang ở trạng thái Đang giao'], ['code' => 'số 99999', 'reason' => 'không còn đơn này']]]);
+        $this->assertSame(['confirmed', 'confirmed', 'canceled', 'shipping'], StoreOrder::query()->orderBy('id')->pluck('status')->all());
+        $this->assertStringStartsWith('nv-', $this->getJson("/v1/admin/store/orders/$a", $this->admin)->json('events.0.by'));
+        $this->assertApiError($this->postJson('/v1/admin/store/orders/confirm', ['ids' => []], $as), 422, 'INVALID_INPUT');
+        $this->assertApiError($this->postJson('/v1/admin/store/orders/confirm', ['ids' => [$a]], $this->staff(['catalog'])), 403, 'NO_PERMISSION');
     }
 }

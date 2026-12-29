@@ -111,6 +111,7 @@ async function start() {
 // ------------------------------------------------------------------ tổng quan
 const storeFacts = (w, fact) => [w.new > 0 && fact(w.new, 'đơn bán lẻ chờ xác nhận', () => { Object.assign(storeFilter, { q: '', status: 'new' }); open('store', 'don-hang'); }, 'warn'),
     w.owed > 0 && can('orders') && fact(w.owed, 'đơn đã hủy, chưa hoàn tiền khách', () => { Object.assign(storeFilter, { q: '', status: 'owed' }); open('store', 'don-hang'); }, 'bad'),
+    w.unmatched > 0 && fact(w.unmatched, 'khoản chuyển khoản cần xử lý', () => { Object.assign(payFilter, { q: '', status: 'unmatched' }); open('revenue', 'chuyen-khoan'); }, 'bad'),
     w.low + w.out > 0 && can('catalog') && fact(w.low + w.out, `hàng bán lẻ sắp hết hoặc đã hết`, () => { Object.assign(retailFilter, { q: '', status: w.low ? 'low' : 'out' }); open('store', 'san-pham'); }, 'warn')];
 
 /** Tổng quan của nhân viên: việc đang chờ và xác minh 2 bước của chính họ. */
@@ -133,7 +134,7 @@ async function showHome(main) {
     const a = soon.counts, d = devices.counts, p = missing.counts;
     const reload = () => open('home');
     const left = (iso) => Math.max(0, Math.ceil((new Date(iso) - Date.now()) / 864e5));
-    main.replaceChildren(pageHead('Tổng quan'), ...(settings.two_step ? [] : [h('div', { className: 'notice act' }, h('span', {}, 'Trang này mới chỉ có mật khẩu bảo vệ. Bật xác minh 2 bước để lộ mật khẩu cũng không ai vào được.'), button('Bật ngay', () => open('apis', 'hai-buoc')))]),
+    main.replaceChildren(pageHead('Tổng quan'), ...(settings.two_step ? [] : [h('div', { className: 'notice act' }, h('span', {}, 'Trang này mới chỉ có mật khẩu bảo vệ. Bật xác minh 2 bước để lộ mật khẩu cũng không ai vào được.'), button('Bật ngay', () => open('apis', 'hai-buoc')))]), ...backupNotice(),
         h('div', { className: 'facts' }, storeFacts(w, fact),
             fact(a.active, 'khách đang dùng', go('accounts', accountFilter, '')),
             fact(a.expired, 'khách đã hết hạn', go('accounts', accountFilter, 'expired'), a.expired ? 'bad' : ''),
@@ -148,6 +149,42 @@ async function showHome(main) {
                 h('td', { className: 'act' }, button('Gia hạn', () => accountDialog(x.id, reload, 'gia-han')))] })), 'Không có khách nào sắp hết hạn.')),
             h('section', {}, h('h2', {}, 'Sản phẩm cần bổ sung'), table(['Sản phẩm', 'Còn thiếu'], missing.items.slice(0, 8).map((x) => ({ open: () => productDialog(x.id, reload), cells: [
                 link(x.name || x.id, () => productDialog(x.id, reload)), x.problems[0]] })), p.total ? 'Mọi sản phẩm đều đăng được.' : 'Kho chưa có sản phẩm nào.'))));
+}
+
+// ------------------------------------------------------------------ sao lưu
+const BACKUP_DAYS = 7;
+const backupAge = () => (settings.backup_at ? Math.floor((Date.now() - new Date(settings.backup_at)) / 864e5) : null);
+
+/** Nhắc ở Tổng quan khi chưa sao lưu lần nào hoặc đã lâu. */
+function backupNotice() {
+    const age = backupAge();
+    if (age !== null && age < BACKUP_DAYS) return [];
+    return [h('div', { className: 'notice act' }, h('span', {}, `${age === null ? 'Bạn chưa tải bản sao lưu nào từ trang này.' : `Bản sao lưu gần nhất đã ${age} ngày.`} Hosting hỏng mà không có bản sao lưu thì mất đơn hàng, khách và điểm.`), button('Sao lưu ngay', () => open('settings', 'sao-luu')))];
+}
+
+function backupForm() {
+    const last = h('p', {});
+    const paint = () => last.replaceChildren(settings.backup_at ? tag(`Lần gần nhất: ${time(settings.backup_at)}`, backupAge() < BACKUP_DAYS ? 'ok' : 'warn') : tag('Chưa sao lưu lần nào', 'warn'));
+    paint();
+    const box = form(clean([last, h('p', { className: 'muted' }, `Tải về một file zip gồm toàn bộ dữ liệu và khóa mã hóa. Nên làm mỗi tuần và trước khi lên bản mới, cất ở máy tính và thêm một nơi khác. Quá ${BACKUP_DAYS} ngày thì Tổng quan nhắc.`),
+        h('div', { className: 'grid' }, field('Mật khẩu của file', 'backup_password', '', { type: 'password', required: true, minLength: 12, maxLength: 100, autocomplete: 'new-password', hint: 'Từ 12 ký tự. Quên mật khẩu này thì không ai mở được file' }),
+            field('Gõ lại mật khẩu của file', 'again', '', { type: 'password', required: true, autocomplete: 'new-password' }),
+            field('Mật khẩu đăng nhập trang này', 'password', '', { type: 'password', required: true, autocomplete: 'current-password', hint: 'Để chắc người tải là bạn' }), settings.two_step && otpField()),
+        h('details', {}, h('summary', {}, 'Mở file và khôi phục'), h('ol', { className: 'steps' }, h('li', {}, 'Mở file zip bằng 7-Zip hoặc WinRAR. Trình mở zip có sẵn của Windows không đọc được kiểu khóa này.'),
+            h('li', {}, 'Làm theo file HUONG-DAN.txt bên trong. Khôi phục sẽ thay hết dữ liệu đang có trên hosting.')))]), 'Tải bản sao lưu', async ({ again, ...data }) => {
+        if (again !== data.backup_password) throw Object.assign(new Error('Hai lần gõ mật khẩu của file không giống nhau. Gõ lại.'), { input: box.elements.again });
+        const blob = await api('POST', '/backup', data);
+        const a = h('a', { href: URL.createObjectURL(blob), download: `sao-luu-app-shoppe-${new Date().toLocaleDateString('sv-SE')}.zip` });
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        settings.backup_at = new Date().toISOString();
+        box.reset();
+        delete box.dataset.dirty;
+        paint();
+        toast('Đã tải bản sao lưu. Mở thử file để chắc mật khẩu đúng.');
+    });
+    box.addEventListener('input', () => { delete box.dataset.dirty; });      // không có gì để lưu nên không báo "chưa lưu"
+    return box;
 }
 
 // ------------------------------------------------------------------ tài khoản
@@ -323,9 +360,10 @@ async function showSettings(main, tab) {
             : 'Điền GOOGLE_API_KEY trong file .env trên hosting để máy chủ đọc được thư mục Google Drive. Chưa có khóa thì dán link từng file trong sản phẩm.'),
         vipDrive(s, () => open('settings', 'google-drive')));
     const notices = await noticeEditor();
-    const card = h('div', { className: 'card' }, contact, release, drive, notices.box);
+    const backup = backupForm();
+    const card = h('div', { className: 'card' }, contact, release, drive, notices.box, backup);
     const view = tabs([{ key: 'lien-he', label: 'Liên hệ', panel: contact }, { key: 'thong-bao', label: 'Thông báo cho khách', count: notices.live, panel: notices.box },
-        { key: 'phat-hanh', label: 'Bản phát hành', panel: release }, { key: 'google-drive', label: 'Google Drive', panel: drive }],
+        { key: 'phat-hanh', label: 'Bản phát hành', panel: release }, { key: 'google-drive', label: 'Google Drive', panel: drive }, { key: 'sao-luu', label: 'Sao lưu', panel: backup }],
         tab, (key) => setTab('settings', key));
     main.replaceChildren(pageHead('Hệ thống'), view.bar, card);
 }

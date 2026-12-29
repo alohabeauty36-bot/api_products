@@ -16,7 +16,7 @@ API tài khoản và kho sản phẩm theo [docs/API.md](docs/API.md), kèm tran
 
 Cần file `may-chu-app-shoppe.zip`: trên GitHub vào **Actions → Máy chủ API**, chọn lượt chạy mới nhất, tải ở mục **Artifacts**.
 
-1. **Chọn PHP 8.3 trở lên** cho tên miền (cPanel: *Select PHP Version* hoặc *MultiPHP Manager*). Bật các phần mở rộng `pdo_mysql`, `mbstring`, `curl`, `fileinfo`, `openssl`, `xml`, `ctype`.
+1. **Chọn PHP 8.3 trở lên** cho tên miền (cPanel: *Select PHP Version* hoặc *MultiPHP Manager*). Bật các phần mở rộng `pdo_mysql`, `mbstring`, `curl`, `fileinfo`, `openssl`, `xml`, `ctype`, và `zip` nếu muốn tải bản sao lưu từ trang quản trị.
 2. **Tạo database** trong mục MySQL: một database, một user, thêm user vào database với toàn bộ quyền. Ghi lại 3 thông tin: tên database, tên user, mật khẩu.
 3. **Tải file zip lên** thư mục `api` nằm **cạnh** `public_html` (không nằm trong), rồi giải nén tại đó.
 4. **Tạo tên miền con** `api.tenmien.vn`, phần *Document Root* trỏ vào `api/public`.
@@ -28,7 +28,19 @@ Cần file `may-chu-app-shoppe.zip`: trên GitHub vào **Actions → Máy chủ 
 
 Xong thì vào `/quan-tri`, mở **Quản lý API → Xác minh 2 bước** bật lên trước, xem tab **Kiểm tra bảo mật** còn mục nào đỏ, rồi tạo tài khoản và sản phẩm.
 
-**Sao lưu file `storage/app/khoa-ma-hoa.php`** về máy bạn, để riêng với bản sao lưu database. File này tự sinh khi cài. Mất nó thì tên khách, ghi chú và tên máy trong database không đọc lại được.
+### Sao lưu và khôi phục
+
+Vào **Hệ thống → Sao lưu**, đặt mật khẩu cho file (từ 12 ký tự), gõ mật khẩu đăng nhập rồi bấm **Tải bản sao lưu**. Quá 7 ngày chưa sao lưu thì Tổng quan nhắc. Chỉ chủ tải được, và mất mật khẩu của file thì không ai mở lại được.
+
+File zip gồm toàn bộ database và khóa mã hóa `khoa-ma-hoa.php`, nên cất như mật khẩu: một bản ở máy tính, một bản ở nơi khác. Không có trong file: ảnh, video (nằm trên Google Drive), file `.env`, nhật ký gọi API, nhật ký lỗi và phiên đăng nhập.
+
+Khôi phục, sẽ thay hết dữ liệu đang có:
+
+1. Mở file zip bằng 7-Zip hoặc WinRAR. Trình mở zip có sẵn của Windows không đọc được kiểu khóa này.
+2. Trong phpMyAdmin chọn đúng database, bấm **Nhập**, chọn `database.sql`.
+3. Chép `khoa-ma-hoa.php` vào `storage/app` trên hosting, đè file cũ. Thiếu file này thì tên khách, số điện thoại, ghi chú không đọc lại được.
+4. Điền `SETUP_KEY`, mở `/cai-dat`, bỏ trống ô tên và mật khẩu, bấm **Cài đặt**, rồi xóa trống `SETUP_KEY`.
+5. Đăng nhập lại. Có nhắn Zalo cho khách thì lấy refresh token mới dán lại, vì token trong bản cũ đã dùng rồi.
 
 ### Khi gặp lỗi
 
@@ -48,7 +60,7 @@ Xong thì vào `/quan-tri`, mở **Quản lý API → Xác minh 2 bước** bậ
 - Thư mục là bản git thì tự lấy bản mới từ GitHub trước. Thiếu thư viện thì tự chạy Composer; máy không có Composer thì giải nén zip mới đè vào thư mục.
 - Chỉ gửi file đã đổi (lần đầu gửi hết, mất vài phút). Không gửi, không sửa `.env` và dữ liệu trong `storage`. File đã xóa khỏi code thì vẫn còn trên hosting.
 - Thư mục trên hosting chưa có App Shoppe thì cửa sổ hỏi lại trước khi đẩy. Đẩy xong làm tiếp các bước cài ở trên, từ bước 4.
-- Có bảng mới thì cửa sổ nhắc mở `/cai-dat`. Sao lưu database trước khi bấm đăng bản có bảng mới.
+- Có bảng mới thì cửa sổ nhắc mở `/cai-dat`. Sao lưu (**Hệ thống → Sao lưu**) trước khi bấm đăng bản có bảng mới.
 - Vừa giải nén zip tay hoặc sửa file trên hosting: xóa `%LOCALAPPDATA%\AppShoppe\da-day.xml` để lần sau gửi lại hết.
 
 **Cách 2, giải nén tay.** Sao lưu database, giải nén zip mới đè lên (file zip không có `.env` nên cấu hình được giữ). Sau đó điền `SETUP_KEY`, mở `/cai-dat`, bỏ trống ô tên và mật khẩu, bấm **Cài đặt** để cập nhật bảng, rồi xóa trống `SETUP_KEY`.
@@ -146,6 +158,10 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Xử lý đơn.** Mở một đơn để in phiếu giao, sửa người nhận (trước khi gửi hàng), ghi mã vận đơn, ghi chú nội bộ, xem ai đã đổi gì lúc nào. Hủy đơn phải chọn lý do, khách thấy lý do này. Đơn đã giao mà khách trả thì bấm **Khách trả hàng**, chọn có cho hàng về kho hay không.
 
+**Xử lý nhiều đơn một lúc.** Ở danh sách đơn, tích các đơn cần làm (ô ở đầu bảng chọn cả trang), rồi bấm **In phiếu giao** hoặc **Xác nhận**. Mỗi phiếu in ra một trang. Trước khi xác nhận, cửa sổ hỏi lại báo có bao nhiêu đơn chưa nhận được tiền. Đơn khách vừa hủy thì được bỏ qua và báo lý do.
+
+**Nhắn Zalo cho khách.** Khách nhận tin khi đơn được xác nhận và khi hàng gửi đi, theo số điện thoại trong đơn. Mặc định tắt, chưa điền thì không gửi gì. Tin có phí: Zalo OA phải ở gói Tăng trưởng hoặc Toàn diện, và mỗi tin trừ tiền trong tài khoản ZBS; xem giá ở [zalo.solutions/oa/pricing](https://zalo.solutions/oa/pricing). Làm theo **Cách nối** ở **Cài đặt cửa hàng → Nhắn Zalo cho khách**, bấm **Kiểm tra mẫu tin**, rồi đặt thử một đơn bằng số của bạn. Lịch sử đơn ghi tin đã gửi hay lý do không gửi được. Gửi hỏng thì đơn vẫn đổi trạng thái bình thường, máy chủ không tự gửi lại.
+
 **Phí giao.** Ở **Cài đặt cửa hàng**: mức chung, mức miễn phí theo tiền hàng, và phí theo tỉnh thành: gom các tỉnh thành cùng phí vào một khu vực, khách chọn tỉnh thành là Mini App tự tính. Khu vực đặt từ bản trước chưa có tỉnh thành thì khách vẫn tự chọn khu vực, tới khi bạn chọn tỉnh thành cho mọi khu vực rồi lưu. Mini App bản cũ vẫn để khách tự chọn khu vực, bản cũ hơn nữa tính theo mức chung.
 
 **Ưu đãi đơn đầu tiên.** Ở **Cài đặt cửa hàng → Ưu đãi đơn đầu tiên**: điền số tiền giảm và đơn tối thiểu, bỏ trống số tiền giảm là tắt. Máy chủ tự trừ vào đơn đầu tiên của mỗi tài khoản Zalo, trong đơn ghi là "Ưu đãi đơn đầu tiên". Đơn hủy trước khi giao thì khách vẫn còn ưu đãi; khách trả hàng thì không. Một người dùng nhiều tài khoản Zalo thì mỗi tài khoản được một lần, nên nhân viên để ý khi gọi xác nhận.
@@ -166,9 +182,9 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Đơn chuyển khoản không có tiền.** Đặt **Tự hủy đơn chờ chuyển khoản sau (giờ)** để đơn mới quá giờ tự hủy và trả hàng về kho. Mặc định tắt. Không cần Cron Job: máy chủ kiểm tra khi có người mở cửa hàng hay trang quản trị.
 
-**Mã đơn.** Dạng `DH2612284731`: `DH`, ngày đặt 28/12/26, rồi 4 số ngẫu nhiên, nên nhìn mã không đoán được cửa hàng có bao nhiêu đơn. Ô tìm đơn nhận cả mã đầy đủ hoặc 4 số cuối. Đơn đặt trước khi có dạng này giữ mã cũ như `DH12`.
+**Mã đơn.** Dạng `DH2612284731`: `DH`, ngày đặt 28/12/26, rồi 4 số ngẫu nhiên, nên nhìn mã không đoán được cửa hàng có bao nhiêu đơn. Ô tìm đơn nhận cả mã đầy đủ, 4 số cuối hoặc số điện thoại người nhận. Đơn đặt trước khi có dạng này giữ mã cũ như `DH12`.
 
-**Tự xác nhận chuyển khoản qua SePay.** Tích **Tự xác nhận khi tiền về** ở **Cài đặt cửa hàng** rồi làm theo phần **Cách nối SePay** ngay bên dưới. Dùng chung webhook với phần gia hạn; trên SePay thêm tiền tố `DH`, hậu tố là số dài từ 1 đến 15 ký tự vào Cấu trúc mã thanh toán. Đúng mã đơn và đúng số tiền thì đơn chuyển thành Đã thu tiền. Không khớp thì khoản nằm ở **Doanh thu → Chuyển khoản → Cần xử lý**, bấm **Đơn bán lẻ** để ghi vào đúng đơn.
+**Tự xác nhận chuyển khoản qua SePay.** Tích **Tự xác nhận khi tiền về** ở **Cài đặt cửa hàng** rồi làm theo phần **Cách nối SePay** ngay bên dưới. Dùng chung webhook với phần gia hạn; trên SePay thêm tiền tố `DH`, hậu tố là số dài từ 1 đến 15 ký tự vào Cấu trúc mã thanh toán. Đúng mã đơn và đúng số tiền thì đơn chuyển thành Đã thu tiền. Không khớp thì khoản nằm ở **Doanh thu → Chuyển khoản → Cần xử lý**, bấm **Đơn bán lẻ** để ghi vào đúng đơn. Tổng quan hiện số khoản chờ xử lý, và có Telegram thì nhận tin ngay khi khoản đó về.
 
 **Báo đơn mới.** Số đơn chờ hiện ở menu, ở Tổng quan và trên tên thẻ trình duyệt. Muốn nhận trên điện thoại thì điền Bot token Telegram ở **Cài đặt cửa hàng**, bấm **Kiểm tra Telegram**. Tin không có tên, số điện thoại khách. Máy chủ không gọi được `api.telegram.org` thì không nhận được tin, đơn hàng vẫn chạy bình thường.
 
@@ -184,9 +200,9 @@ Hủy đơn thì hàng tự trả về tồn kho, trừ khi bỏ tích. Hoàn ti
 
 **Đánh giá.** Khách có đơn **Đã giao** chấm được 1 đến 5 sao và viết bình luận trên Mini App, không gửi được ảnh. Mỗi khách một đánh giá cho mỗi sản phẩm, sửa lại được. Đánh giá hiện ngay, kèm tên đã che như `L***n`. Tab **Đánh giá** của Bán lẻ có lọc từ 3 sao trở xuống, bấm vào để xem đơn. Chỉ ẩn đánh giá vi phạm pháp luật hoặc trái đạo đức xã hội và phải chọn lý do, khách thấy lý do này: khoản 3 Điều 10 Luật Bảo vệ quyền lợi người tiêu dùng 2023 cấm ngăn hiển thị đánh giá trong trường hợp khác. Nhân viên có quyền **Đơn hàng** xem và ẩn được. Khách trả hàng thì đánh giá vẫn giữ.
 
-**Khách hàng.** Tab **Khách hàng** có số đơn, tiền đã mua, điểm còn lại; bấm vào khách để xem lịch sử mua. Tên và số điện thoại lưu mã hóa nên chỉ tìm được bằng mã đơn.
+**Khách hàng.** Tab **Khách hàng** có số đơn, tiền đã mua, điểm còn lại; bấm vào khách để xem lịch sử mua. Tìm bằng mã đơn hoặc số điện thoại, phải gõ đủ số vì số lưu mã hóa. Tên cũng lưu mã hóa nên không tìm được.
 
-**Khách yêu cầu xóa dữ liệu.** Chính sách bảo mật hẹn trả lời trong 2 ngày làm việc và xóa xong trong 20 ngày. Hỏi khách một mã đơn, tìm mã đó ở tab **Khách hàng**, mở khách rồi bấm **Xóa dữ liệu khách** (chỉ chủ thấy nút này). Khách còn đơn chưa giao, chưa thu tiền hoặc chưa hoàn tiền thì phải xử lý xong trước. Xóa rồi không lấy lại được.
+**Khách yêu cầu xóa dữ liệu.** Chính sách bảo mật hẹn trả lời trong 2 ngày làm việc và xóa xong trong 20 ngày. Hỏi khách một mã đơn hoặc số điện thoại đã đặt, tìm ở tab **Khách hàng**, mở khách rồi bấm **Xóa dữ liệu khách** (chỉ chủ thấy nút này). Khách còn đơn chưa giao, chưa thu tiền hoặc chưa hoàn tiền thì phải xử lý xong trước. Xóa rồi không lấy lại được.
 
 | Dữ liệu | Khi bấm xóa |
 |---|---|
@@ -281,6 +297,9 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `GET /store/orders?q=&status=&page=`, `GET`, `PATCH /store/orders/{id}` | Đơn bán lẻ; `status` có thêm `debt` là đã giao, chưa thu tiền |
 | `GET /store/reviews?q=&status=&page=`, `PATCH /store/reviews/{id}` | Đánh giá của khách; `status`: `low` từ 3 sao trở xuống, `hidden`; ẩn: `{"hidden": true, "reason": "..."}` |
 | `POST /store/customers/erase` | Xóa dữ liệu một khách theo yêu cầu: `{"buyer"}`; trả `orders`, `held` (số đơn còn giữ người nhận theo luật), `held_until` |
+| `POST /store/orders/confirm` | Xác nhận nhiều đơn: `{"ids": [1, 2]}`; trả số đơn đã xác nhận và các đơn bỏ qua kèm lý do |
+| `POST /store/zalo-messages` | Kiểm tra kết nối và mẫu tin Zalo, không gửi tin |
+| `POST /backup` | Tải bản sao lưu: `{"backup_password", "password", "otp"}`; trả file zip |
 | `POST /store/orders/{id}/receiver` | Người nhận của đơn đang giữ theo luật; ghi vào lịch sử đơn |
 | `GET /store/waiting` | Số đơn chờ, hàng sắp hết |
 | `GET /store/report?from=&to=`, `GET /store/report/orders?from=&to=` | Doanh thu bán lẻ, danh sách đơn để xuất Excel |

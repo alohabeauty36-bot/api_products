@@ -11,7 +11,7 @@ class Setting
         'app_notes' => '', 'app_published_at' => '', 'min_version' => '',
         'app_form' => '', 'plans_json' => '', 'offline_hours' => '',
         'api_rules' => '', 'security_json' => '', 'vault_check' => '', 'pay_json' => '', 'store_json' => '', 'notices_json' => '',
-        'google_sa' => '', 'vip_folder_id' => ''];
+        'google_sa' => '', 'vip_folder_id' => '', 'backup_at' => '', 'zalo_oa' => ''];
 
     /** Nhớ trong một lượt gọi, vì gói và câu liên hệ được hỏi nhiều lần. */
     private const CACHE = 'shoppe.settings';

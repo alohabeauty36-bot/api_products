@@ -90,6 +90,7 @@ async function send(method, path, body) {
         throw new Error('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
     }
     if (res.status === 204) return {};
+    if (res.ok && res.headers.get('Content-Type') === 'application/zip') return res.blob();
     const data = await res.json().catch(() => null);
     if (!res.ok) {
         if (data?.error?.code === 'TOKEN_INVALID' && token) { setToken(''); document.querySelectorAll('dialog').forEach((d) => d.close()); showLogin(); }
@@ -251,7 +252,7 @@ function table(heads, rows, empty) {
         h('thead', {}, h('tr', {}, heads.map((t) => h('th', {}, t)))),
         h('tbody', {}, rows.length ? rows.map((r) => {
             const { cells, open: run } = Array.isArray(r) ? { cells: r } : r;
-            return h('tr', run ? { className: 'open', onclick: (e) => { if (!e.target.closest('button, a')) run(); } } : {},
+            return h('tr', run ? { className: 'open', onclick: (e) => { if (!e.target.closest('button, a, input, label')) run(); } } : {},
                 cells.map((c) => (c instanceof HTMLTableCellElement ? c : h('td', {}, c))));
         }) : h('tr', {}, h('td', { className: 'empty', colSpan: heads.length }, empty)))));
 }
@@ -264,6 +265,7 @@ function pageHead(title, text, ...actions) {
 /**
  * Danh sách: tab lọc theo trạng thái có số đếm, ô tìm tự chạy khi gõ, bảng, phân trang.
  * o: { path, filter: {q, status...}, states: [[key, nhãn, tên số đếm]], search, heads, row(item, reload), empty, nested }
+ * loaded(items, reload): chạy mỗi khi có trang mới, trước khi vẽ. tools: thanh nút giữa ô tìm và bảng.
  */
 async function listBox(o) {
     const box = h('div');
@@ -275,6 +277,7 @@ async function listBox(o) {
         if (mine !== turn) return;      // đã gõ tiếp, bỏ kết quả cũ
         page = data.page;
         o.states.forEach(([key, , count]) => filter.count(key, data.counts[count]));
+        o.loaded?.(data.items, load);
         const searching = o.filter.q || o.filter.status;
         box.replaceChildren(table(o.heads, data.items.map((item) => o.row(item, load)), searching ? 'Không có mục nào khớp. Thử bỏ bớt chữ tìm hoặc chọn tab khác.' : o.empty),
             ...(data.total_pages > 1 ? [h('div', { className: 'bar end' }, h('span', { className: 'muted' }, `Trang ${page} / ${data.total_pages}, ${data.total} mục`),
@@ -286,7 +289,7 @@ async function listBox(o) {
     const search = h('input', { type: 'search', value: o.filter.q, placeholder: o.search, ariaLabel: o.search,
         oninput: (e) => { e.stopPropagation(); o.filter.q = e.target.value; clearTimeout(wait); wait = setTimeout(go, 250); } });
     await load();
-    return { load, page: () => page, nodes: [o.nested ? h('div', { className: 'sub-tabs' }, filter.bar) : filter.bar, h('div', { className: 'search' }, icon('search'), search), box] };
+    return { load, page: () => page, nodes: [o.nested ? h('div', { className: 'sub-tabs' }, filter.bar) : filter.bar, h('div', { className: 'search' }, icon('search'), search), ...clean([o.tools]), box] };
 }
 
 /** Cả trang là một danh sách. Thêm title, text, actions(reload). */
