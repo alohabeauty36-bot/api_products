@@ -42,6 +42,8 @@ class StorePayment
         }
         if ($fresh) {
             self::announce($order);
+        } elseif ($note !== '') {
+            Telegram::unmatched($amount, $note);
         }
 
         return ['status' => $note === '' ? 'store' : 'unmatched', 'note' => $note];

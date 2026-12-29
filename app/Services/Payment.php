@@ -143,6 +143,10 @@ class Payment
             return $duplicate;      // SePay gửi lại gần như cùng lúc: lượt kia đã ghi và gia hạn rồi
         }
 
+        if (! $months) {
+            Telegram::unmatched($amount, $note);
+        }
+
         return ['status' => $status, 'note' => $note];
     }
 

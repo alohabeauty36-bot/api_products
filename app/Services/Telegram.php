@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Throwable;
 
+use function Illuminate\Support\defer;
+
 /** Tin nhắn Telegram báo đơn bán lẻ cho cửa hàng. Bot token nằm trong địa chỉ gọi nên không ghi lỗi gốc vào nhật ký. */
 class Telegram
 {
@@ -22,6 +24,12 @@ class Telegram
         if (! $res?->successful()) {
             report(new RuntimeException('Không gửi được tin Telegram báo đơn'.($res ? " (Telegram trả {$res->status()})" : ': không nối được Telegram').'.'));
         }
+    }
+
+    /** Tiền về mà không tự khớp được: không báo thì cửa hàng không biết để xử lý. Không gửi nội dung chuyển khoản vì có thể có tên khách. */
+    public static function unmatched(int $amount, string $note): void
+    {
+        defer(fn () => self::send('Khoản chuyển khoản '.number_format($amount, 0, ',', '.')."đ cần xử lý. $note.\nXử lý: ".url('quan-tri#revenue/chuyen-khoan')))->always();
     }
 
     /** Tìm Chat ID nếu chưa có rồi gửi tin thử. Trả Chat ID dùng được. */

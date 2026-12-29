@@ -36,7 +36,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Kiểm tra đăng nhập trước khi tìm dữ liệu, để người lạ không dò được mã nào có thật (404 khác 401)
         $middleware->prependToPriorityList(SubstituteBindings::class, TokenAuth::class);
         // Mật khẩu giữ nguyên dấu cách khách gõ
-        $middleware->trimStrings(except: ['password']);
+        $middleware->trimStrings(except: ['password', 'backup_password']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontReport(ApiException::class);

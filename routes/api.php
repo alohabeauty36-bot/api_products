@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AccountController;
 use App\Http\Controllers\Admin\ApiController;
 use App\Http\Controllers\Admin\AppSettingController;
+use App\Http\Controllers\Admin\BackupController;
 use App\Http\Controllers\Admin\BatchController;
 use App\Http\Controllers\Admin\DeviceController;
 use App\Http\Controllers\Admin\LogController;
@@ -103,6 +104,7 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::get('store/products', [AdminStoreController::class, 'products']);
         Route::get('store/orders', [AdminStoreController::class, 'orders']);
         Route::get('store/orders/{order}', [AdminStoreController::class, 'order'])->whereNumber('order');
+        Route::post('store/orders/confirm', [AdminStoreController::class, 'confirmOrders']);
         Route::get('store/waiting', [AdminStoreController::class, 'waiting']);
         Route::get('store/report', [StoreReportController::class, 'show']);
         Route::get('store/report/orders', [StoreReportController::class, 'orders']);
@@ -131,12 +133,14 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::get('store/settings', [AdminStoreController::class, 'settings']);
         Route::put('store/settings', [AdminStoreController::class, 'update']);
         Route::post('store/telegram', [AdminStoreController::class, 'telegram']);
+        Route::post('store/zalo-messages', [AdminStoreController::class, 'zaloMessages']);
         Route::post('store/test-token', [AdminStoreController::class, 'testToken']);
 
         Route::get('settings', [SettingController::class, 'show']);
         Route::put('settings', [SettingController::class, 'update']);
         Route::put('settings/google', [SettingController::class, 'google']);
         Route::post('settings/google/check', [SettingController::class, 'googleCheck']);
+        Route::post('backup', [BackupController::class, 'create']);
         Route::put('plans', [SettingController::class, 'plans']);
         Route::get('notices', [SettingController::class, 'notices']);
         Route::put('notices', [SettingController::class, 'saveNotices']);

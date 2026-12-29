@@ -40,7 +40,7 @@ class StoreErasure
                 // Hủy trước khi giao và chưa thu tiền thì chưa có giao dịch nào để giữ
                 $sold = $order->done_at || $order->paid_at || $order->payment !== 'unpaid';
                 $until = $sold ? $order->created_at->copy()->addYears(self::KEEP_YEARS) : now();
-                $order->fill(['buyer' => $alias, 'note' => '', 'staff_note' => null, 'erase_at' => $until]);
+                $order->fill(['buyer' => $alias, 'note' => '', 'staff_note' => null, 'phone_key' => null, 'erase_at' => $until]);
                 $order->log($by, 'Xóa dữ liệu khách theo yêu cầu'.($until->isFuture() ? ', người nhận giữ tới '.$until->format('d/m/Y').' theo luật' : ''));
                 if ($until->isFuture()) {
                     $held[] = $until;

@@ -15,6 +15,7 @@ use App\Services\Store;
 use App\Services\StoreErasure;
 use App\Services\StoreWheel;
 use App\Services\Telegram;
+use App\Services\ZaloMessage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -48,7 +49,7 @@ class StoreController
             'items' => collect($page->items())->map($this->row(...))->all()]);
     }
 
-    /** Người mua lẻ, ai mua gần nhất đứng trước. Tên và số điện thoại lấy từ đơn mới nhất; tìm bằng mã đơn vì hai cột đó mã hóa. */
+    /** Người mua lẻ, ai mua gần nhất đứng trước. Tên và số điện thoại lấy từ đơn mới nhất; tìm bằng mã đơn hoặc số điện thoại đầy đủ vì hai cột đó mã hóa. */
     public function customers(Request $request): JsonResponse
     {
         $q = trim((string) $request->query('q'));
@@ -310,9 +311,10 @@ class StoreController
             ['reason' => 'lý do', 'carrier' => 'đơn vị giao', 'tracking_code' => 'mã vận đơn', 'staff_note' => 'ghi chú nội bộ',
                 'receiver.name' => 'tên người nhận', 'receiver.phone' => 'số điện thoại', 'receiver.address' => 'địa chỉ']);
         $by = (string) $request->attributes->get('account')->username;
-        [$order, $tell] = DB::transaction(function () use ($order, $data, $by) {
+        [$order, $tell, $moved] = DB::transaction(function () use ($order, $data, $by) {
             $order = StoreOrder::query()->lockForUpdate()->findOrFail($order);
             $tell = null;
+            $before = $order->status;
             $this->editDelivery($order, $data, $by);
             if (isset($data['payment']) && $data['payment'] !== $order->payment) {
                 if ($order->payment !== ($data['payment'] === 'paid' ? 'unpaid' : 'paid') || ($data['payment'] === 'paid' && $order->status === 'canceled')) {
@@ -335,10 +337,42 @@ class StoreController
             }
             $order->save();
 
-            return [$order, $tell];
+            return [$order, $tell, $order->status !== $before];
         }, 3);
+        if ($moved) {
+            defer(fn () => ZaloMessage::send($order))->always();
+        }
 
         return response()->json($this->detail($order) + ['warning' => $tell === null ? '' : Store::tellZalo($order, $tell)]);
+    }
+
+    /** Xác nhận nhiều đơn một lúc. Đơn nào vừa bị hủy hoặc đã xử lý thì bỏ qua và nói lý do, các đơn khác vẫn được xác nhận. */
+    public function confirmOrders(Request $request): JsonResponse
+    {
+        $data = $request->validate(['ids' => 'required|list|max:'.self::PER_PAGE, 'ids.*' => 'required|integer|distinct'], [], ['ids' => 'các đơn']);
+        $by = (string) $request->attributes->get('account')->username;
+        $done = $skipped = [];
+        foreach ($data['ids'] as $id) {
+            [$order, $problem] = DB::transaction(function () use ($id, $by) {
+                $order = StoreOrder::query()->lockForUpdate()->find($id);
+                $problem = match (true) {
+                    ! $order => 'không còn đơn này',
+                    $order->status !== 'new' => 'đang ở trạng thái '.StoreOrder::STATUSES[$order->status],
+                    $order->payment === 'refunded' => 'đã hoàn tiền cho khách',
+                    default => '',
+                };
+                if ($problem === '') {
+                    $order->moveTo('confirmed', $by);
+                    $order->save();
+                }
+
+                return [$order, $problem];
+            }, 3);
+            $problem === '' ? $done[] = $order : $skipped[] = ['code' => $order->code ?? "số $id", 'reason' => $problem];
+        }
+        defer(fn () => array_map(ZaloMessage::send(...), $done))->always();
+
+        return response()->json(['confirmed' => count($done), 'skipped' => $skipped]);
     }
 
     /** Vận đơn, ghi chú nội bộ, và người nhận khi hàng chưa gửi. Lịch sử chỉ ghi đã sửa gì, không ghi thông tin khách. */
@@ -364,8 +398,9 @@ class StoreController
     }
 
     /** Số việc đang chờ, hiện ở menu và Tổng quan. Trang quản trị hỏi mỗi phút. */
-    public function waiting(): JsonResponse
+    public function waiting(Request $request): JsonResponse
     {
+        defer(ZaloMessage::keepAlive(...))->always();
         defer(Store::expireOrders(...))->always();
         defer(StoreErasure::runDue(...))->always();
         $level = Store::config()['low_stock'];
@@ -375,7 +410,15 @@ class StoreController
 
         return response()->json(['new' => StoreOrder::query()->where('status', 'new')->count(), 'owed' => StoreOrder::query()->owed()->count(), 'latest' => $latest->id ?? 0, 'latest_code' => $latest->code ?? '',
             'low' => $selling()->where(fn ($query) => $query->where('store_products.stock', '<=', $level)->orWhereHas('variants', fn ($v) => $v->where('stock', '<=', $level)))->count(),
-            'out' => Product::query()->retail()->where('store_products.stock', 0)->count()]);
+            'out' => Product::query()->retail()->where('store_products.stock', 0)->count(),
+            // Tiền về chưa khớp: chỉ chủ mở được mục Doanh thu
+            'unmatched' => $request->attributes->get('account')->isStaff() ? 0 : DB::table('payments')->where('status', 'unmatched')->count()]);
+    }
+
+    /** Hỏi Zalo các mẫu tin đã điền dùng được chưa, giá bao nhiêu. */
+    public function zaloMessages(): JsonResponse
+    {
+        return response()->json(['items' => ZaloMessage::check()]);
     }
 
     /** Tìm Chat ID và gửi tin thử. */
@@ -537,7 +580,7 @@ class StoreController
 
         unset($config['test_login']);
 
-        return response()->json($config + ['logo_preview' => MediaLink::imageUrl($config['logo'], PublicStore::LOGO_WIDTH), 'dev_machine' => Store::onDevMachine(), 'banks' => Payment::BANKS, 'provinces' => config('provinces'), 'notify_url' => url('v1/store/zalo/notify'),
+        return response()->json($config + ['has_zalo_refresh_token' => ZaloMessage::connected(), 'zalo_params' => ZaloMessage::PARAMS, 'logo_preview' => MediaLink::imageUrl($config['logo'], PublicStore::LOGO_WIDTH), 'dev_machine' => Store::onDevMachine(), 'banks' => Payment::BANKS, 'provinces' => config('provinces'), 'notify_url' => url('v1/store/zalo/notify'),
             'webhook_url' => url('v1/pay/sepay'), 'webhook_key' => Payment::config()['webhook_key']]);
     }
 
@@ -554,6 +597,7 @@ class StoreController
             'free_ship_from' => 'mức miễn phí giao', 'first_discount' => 'số tiền giảm cho đơn đầu tiên', 'first_min' => 'đơn tối thiểu', 'thanks_discount' => 'số tiền giảm của quà cảm ơn', 'thanks_min' => 'đơn tối thiểu của quà cảm ơn', 'thanks_days' => 'hạn dùng quà cảm ơn', 'wheel_days' => 'hạn dùng mã vòng quay', 'wheel_budget' => 'mức chi mỗi tháng của vòng quay', 'wheel_prizes' => 'các giải của vòng quay',
             'wheel_prizes.*.discount' => 'số tiền giảm của giải', 'wheel_prizes.*.min_goods' => 'đơn tối thiểu của giải', 'wheel_prizes.*.rate' => 'tỉ lệ trúng', 'referral_points' => 'điểm giới thiệu', 'referral_min' => 'đơn tối thiểu của bạn được giới thiệu',
             'silver_from' => 'mức hạng Bạc', 'silver_bonus' => 'điểm cộng thêm hạng Bạc', 'gold_from' => 'mức hạng Vàng', 'gold_bonus' => 'điểm cộng thêm hạng Vàng', 'hold_hours' => 'số giờ giữ hàng', 'low_stock' => 'mức sắp hết hàng', 'telegram_token' => 'Bot token', 'telegram_chat' => 'Chat ID',
+            'zalo_app_id' => 'ID ứng dụng Zalo', 'zalo_refresh_token' => 'refresh token', 'zalo_confirmed_id' => 'mã mẫu tin đơn đã xác nhận', 'zalo_shipping_id' => 'mã mẫu tin đơn đã gửi',
             'shipping_zones.*.name' => 'tên khu vực', 'shipping_zones.*.fee' => 'phí giao của khu vực', 'shipping_zones.*.provinces' => 'tỉnh thành của khu vực', 'shipping_zones.*.provinces.*' => 'tỉnh thành'];
         $data = $request->validate(['enabled' => 'required|boolean', 'sandbox' => 'required|boolean', 'name' => 'nullable|string|max:100', 'logo' => 'nullable|string|max:500',
             'phone' => ['nullable', 'string', 'regex:/^0\d{8,10}$/'], 'shipping_fee' => 'nullable|integer|min:0|max:10000000',
@@ -571,11 +615,15 @@ class StoreController
             'gold_from' => 'sometimes|nullable|integer|min:0|max:1000000000', 'gold_bonus' => 'sometimes|nullable|integer|min:0|max:1000',
             'shipping_zones' => 'sometimes|nullable|list|max:34', 'shipping_zones.*.name' => 'required|string|max:60|distinct:ignore_case', 'shipping_zones.*.fee' => 'required|integer|min:0|max:10000000',
             'shipping_zones.*.provinces' => 'required|list', 'shipping_zones.*.provinces.*' => ['string', 'distinct:strict', Rule::in(array_column(array_merge(...array_values(config('provinces'))), 0))],
-            'auto_confirm' => 'sometimes|boolean', 'telegram_token' => ['nullable', 'string', 'max:200', 'regex:/^\d+:[A-Za-z0-9_-]{20,}$/'], 'telegram_chat' => ['sometimes', 'nullable', 'string', 'regex:/^-?\d{1,20}$/']],
+            'auto_confirm' => 'sometimes|boolean', 'telegram_token' => ['nullable', 'string', 'max:200', 'regex:/^\d+:[A-Za-z0-9_-]{20,}$/'], 'telegram_chat' => ['sometimes', 'nullable', 'string', 'regex:/^-?\d{1,20}$/'],
+            'zalo_on' => 'sometimes|boolean', 'zalo_app_id' => ['sometimes', 'nullable', 'string', 'regex:/^\d{5,30}$/'], 'zalo_refresh_token' => 'nullable|string|max:2000',
+            'zalo_confirmed_id' => ['sometimes', 'nullable', 'string', 'regex:/^\d{1,20}$/'], 'zalo_shipping_id' => ['sometimes', 'nullable', 'string', 'regex:/^\d{1,20}$/']],
             ['telegram_token.regex' => 'Bot token không đúng dạng. Chép nguyên dòng token @BotFather gửi, ví dụ 123456:ABC...', 'shipping_zones.*.name.distinct' => 'Có hai khu vực trùng tên. Đặt tên khác nhau.',
                 'wheel_prizes.*.discount.distinct' => 'Có hai giải vòng quay giảm số tiền bằng nhau. Gộp lại thành một giải.', 'wheel_prizes.*.min_goods.gt' => 'Đơn tối thiểu của mỗi giải vòng quay phải lớn hơn số tiền giảm.',
                 'shipping_zones.*.provinces.required' => 'Có khu vực chưa chọn tỉnh thành. Chọn ít nhất một tỉnh thành, hoặc xóa khu vực đó.',
                 'shipping_zones.*.provinces.*.distinct' => 'Có tỉnh thành nằm ở hai khu vực. Bỏ tỉnh thành đó ở một khu vực.'], $names);
+        $refresh = trim((string) ($data['zalo_refresh_token'] ?? ''));
+        unset($data['zalo_refresh_token']);
         // Ô khóa để trống là giữ khóa cũ
         $data = array_filter($data, fn ($v, $k) => $v !== null || ! in_array($k, Store::SECRETS, true), ARRAY_FILTER_USE_BOTH);
         if (isset($data['logo'])) {
@@ -606,7 +654,7 @@ class StoreController
             $data['shipping_zones'] = array_map(fn ($z) => ['name' => $z['name'], 'fee' => (int) $z['fee'], 'provinces' => $z['provinces']], $data['shipping_zones'] ?? []);
         }
         $data = array_map(fn ($v) => $v ?? '', $data);
-        $missing = array_diff_key(array_filter(array_merge(Store::config(), $data), fn ($v) => $v === ''), ['enabled' => 0, 'logo' => 0, 'telegram_token' => 0, 'telegram_chat' => 0, 'test_login' => 0]);
+        $missing = array_diff_key(array_filter(array_merge(Store::config(), $data), fn ($v) => $v === ''), ['enabled' => 0, 'logo' => 0, 'telegram_token' => 0, 'telegram_chat' => 0, 'zalo_app_id' => 0, 'zalo_confirmed_id' => 0, 'zalo_shipping_id' => 0, 'test_login' => 0]);
         if ($data['enabled'] && $missing) {
             throw ApiException::invalid('Muốn mở cửa hàng thì điền thêm: '.implode(', ', array_intersect_key($names, $missing)).'.');
         }
@@ -634,6 +682,17 @@ class StoreController
         if ($config['silver_from'] > 0 && $config['gold_from'] > 0 && ($config['gold_from'] <= $config['silver_from'] || $config['gold_bonus'] <= $config['silver_bonus'])) {
             throw ValidationException::withMessages(['gold_from' => 'Hạng Vàng phải có mức tiền và phần trăm điểm cao hơn hạng Bạc.']);
         }
+        if ($config['zalo_on']) {
+            $need = match (true) {
+                $config['zalo_app_id'] === '' => ['zalo_app_id', 'Điền ID ứng dụng Zalo rồi mới bật nhắn tin cho khách.'],
+                $refresh === '' && ! ZaloMessage::connected() => ['zalo_refresh_token', 'Dán refresh token của Zalo OA rồi mới bật nhắn tin cho khách.'],
+                $config['zalo_confirmed_id'] === '' && $config['zalo_shipping_id'] === '' => ['zalo_confirmed_id', 'Điền ít nhất một mã mẫu tin đã được Zalo duyệt.'],
+                default => null,
+            };
+            if ($need) {
+                throw ValidationException::withMessages([$need[0] => $need[1]]);
+            }
+        }
         if ($config['auto_confirm']) {
             if ($config['account_no'] === '') {
                 throw ValidationException::withMessages(['account_no' => 'Điền tài khoản nhận tiền rồi mới bật tự xác nhận chuyển khoản.']);
@@ -643,6 +702,9 @@ class StoreController
             }
         }
         Store::save($data);
+        if ($refresh !== '') {
+            ZaloMessage::connect($refresh);
+        }
 
         return $this->settings();
     }
