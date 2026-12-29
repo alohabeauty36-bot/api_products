@@ -99,6 +99,8 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::get('store/report/orders', [StoreReportController::class, 'orders']);
         Route::patch('store/orders/{order}', [AdminStoreController::class, 'updateOrder'])->whereNumber('order');
         Route::get('store/customers', [AdminStoreController::class, 'customers']);
+        Route::post('store/customers/erase', [AdminStoreController::class, 'eraseCustomer']);
+        Route::post('store/orders/{order}/receiver', [AdminStoreController::class, 'heldReceiver'])->whereNumber('order');
         Route::get('store/rewards', [AdminStoreController::class, 'rewards']);
         Route::post('store/rewards', [AdminStoreController::class, 'saveReward']);
         Route::put('store/rewards/{reward}', [AdminStoreController::class, 'saveReward'])->whereNumber('reward');

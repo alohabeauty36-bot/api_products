@@ -88,7 +88,26 @@ const buyerList = () => listBox({ path: '/store/customers', filter: { q: '' }, s
 
 async function buyerDialog(c) {
     const orders = await orderList({ q: '', status: '', buyer: c.buyer });
-    dialog(c.name, { note: `${c.phone}, đã mua ${money(c.spent)}, còn ${points(c.points)}` }).body.append(h('div', {}, orders.nodes));
+    const dlg = dialog(c.name, { note: `${c.phone}, đã mua ${money(c.spent)}, còn ${points(c.points)}` });
+    dlg.body.append(h('div', {}, orders.nodes), ...clean([!settings.permissions && h('div', { className: 'foot' }, h('div', { className: 'bar' }, button('Xóa dữ liệu khách', () => eraseBuyer(c, dlg), 'danger')))]));
+}
+
+/** Xóa theo yêu cầu của khách, chỉ chủ cửa hàng làm được. Xong thì đưa sẵn câu trả lời khách. */
+async function eraseBuyer(c, dlg) {
+    if (!(await ask(`Xóa dữ liệu của ${c.name}?`, `Hỏi khách một mã đơn trước để chắc đúng người. Khách mất ${points(c.points)} và không xem lại được đơn cũ. Đơn đã bán giữ tên, số điện thoại, địa chỉ đủ 3 năm theo luật nhưng ẩn đi, tới hạn máy chủ tự xóa. Không hoàn tác được.`, 'Xóa dữ liệu', true))) return;
+    const r = await api('POST', '/store/customers/erase', { buyer: c.buyer });
+    dlg.close();
+    const reply = ['Cửa hàng đã xóa dữ liệu của bạn theo yêu cầu: liên kết với tài khoản Zalo, điểm và ghi chú trong đơn.',
+        r.held ? `Tên, số điện thoại, địa chỉ nhận hàng của ${r.held} đơn đã mua phải giữ 3 năm kể từ ngày đặt theo luật về dữ liệu giao dịch. Cửa hàng chỉ giữ cho mục đích đó, chậm nhất ${day(r.held_until)} sẽ xóa hết.` : 'Tên, số điện thoại, địa chỉ nhận hàng cũng đã xóa hết.',
+        'Thông tin nhận hàng lưu trên điện thoại thì bạn xóa ở Tài khoản, mục Thông tin nhận hàng.'].join(' ');
+    const done = dialog('Đã xóa dữ liệu khách', { note: 'Gửi khách câu trả lời dưới đây. Nếu bạn đã tải file Excel hay in phiếu giao có tên khách này thì xóa hoặc hủy các bản đó.' });
+    const box = field('Tin trả lời khách', '', reply, { type: 'textarea', readOnly: true });
+    done.body.append(box, button('Chép tin', async () => {
+        box.querySelector('textarea').select();
+        try { await navigator.clipboard.writeText(reply); } catch { document.execCommand('copy'); }
+        toast('Đã chép tin trả lời');
+    }, 'primary'));
+    await open('store', 'khach-hang');
 }
 
 function rewardList(items, spend) {

@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\StoreOrder;
 use App\Models\Token;
 use App\Services\Store;
+use App\Services\StoreErasure;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -347,5 +348,78 @@ class StoreAdminTest extends TestCase
         $this->assertApiError($this->patchJson('/v1/admin/accounts/'.Account::query()->firstWhere('username', 'chu')->id, ['permissions' => ['orders']], $this->admin), 422, 'INVALID_INPUT');
         $this->patchJson("/v1/admin/accounts/$id", ['plan' => 'standard'], $this->admin)->assertOk()->assertJsonPath('permissions', null);
         $this->assertSame(0, Token::query()->where('scope', Token::ADMIN)->whereNull('last_used_at')->count());
+    }
+
+    private function erase(string $buyer = '111', ?array $as = null): TestResponse
+    {
+        return $this->postJson('/v1/admin/store/customers/erase', ['buyer' => $buyer], $as ?? $this->admin);
+    }
+
+    public function test_xoa_du_lieu_khach_giu_don_da_ban_du_ba_nam(): void
+    {
+        $this->shop(['point_spend' => 10000]);
+        $sold = $this->order(['note' => 'Nhà chị Lan']);
+        DB::table('payments')->insert(['provider' => 'sepay', 'provider_ref' => '1', 'amount' => 1, 'content' => 'TRAN THI LAN CK', 'bank_ref' => '', 'store_order_id' => $sold, 'status' => 'store', 'note' => '', 'paid_at' => now(), 'created_at' => now()]);
+        $dropped = $this->order();
+        $this->change($sold, ['status' => 'done', 'payment' => 'paid', 'staff_note' => 'Chị Lan khó tính'])->assertOk();
+        $this->change($dropped, ['status' => 'canceled', 'reason' => 'Chị Lan đổi ý'])->assertOk();
+        $revenue = $this->getJson('/v1/admin/store/report', $this->admin)->json('totals');
+
+        $this->erase()->assertOk()->assertJson(['orders' => 2, 'held' => 1])->assertJsonPath('held_until', now()->addYears(3)->startOfSecond()->toIso8601String());
+
+        // Khách không còn trong danh sách, đăng nhập lại như người mới
+        $this->getJson('/v1/admin/store/customers', $this->admin)->assertJsonPath('total', 0);
+        $this->getJson('/v1/store/orders', $this->me)->assertOk()->assertJsonCount(0, 'items');
+        $this->getJson('/v1/store/points', $this->me)->assertJsonPath('points', 0);
+        $this->assertSame(0, DB::table('store_orders')->where('buyer', '111')->count());
+        $this->erase()->assertStatus(404);
+
+        // Đơn hủy xóa ngay, kể cả lý do hủy trong lịch sử
+        $row = StoreOrder::query()->find($dropped);
+        $this->assertSame(['', '', '', ''], [$row->name, $row->phone, $row->address, $row->cancel_reason]);
+        $this->assertNotNull($row->erased_at);
+        $this->assertSame(0, DB::table('store_order_events')->where('text', 'like', '%Chị Lan%')->count());
+
+        // Đơn đã bán: ẩn, chủ vẫn xem được và có ghi lại
+        $held = $this->getJson("/v1/admin/store/orders/$sold", $this->admin)->assertJsonPath('receiver', ['name' => StoreOrder::ERASED, 'phone' => '', 'address' => ''])
+            ->assertJsonPath('note', '')->assertJsonPath('staff_note', '')->assertJsonPath('erased', false);
+        $this->assertStringNotContainsString('0912345678', $held->getContent().$this->getJson('/v1/admin/store/report/orders', $this->admin)->getContent().$this->getJson('/v1/admin/store/orders', $this->admin)->getContent());
+        $this->postJson("/v1/admin/store/orders/$sold/receiver", [], $this->admin)->assertOk()->assertExactJson(['name' => 'Chị Lan', 'phone' => '0912345678', 'address' => '1 Phố Huế']);
+        $this->getJson("/v1/admin/store/orders/$sold", $this->admin)->assertJsonPath('events.0.text', 'Xem người nhận đang giữ theo luật');
+        $this->assertSame($revenue, $this->getJson('/v1/admin/store/report', $this->admin)->json('totals'));
+
+        // Chưa đủ 3 năm thì chưa xóa, đủ thì tự xóa
+        $this->travel(3 * 365 - 10)->days();
+        StoreErasure::runDue();
+        $this->assertSame('Chị Lan', StoreOrder::query()->find($sold)->name);
+        $this->travel(12)->days();
+        StoreErasure::runDue();
+        $row = StoreOrder::query()->find($sold);
+        $this->assertSame(['', '', '', 320000], [$row->name, $row->phone, $row->address, $row->total]);
+        $this->assertSame($row->code, DB::table('payments')->value('content'));
+        $this->postJson("/v1/admin/store/orders/$sold/receiver", [], $this->adminHeaders())->assertStatus(404);
+    }
+
+    public function test_chua_xoa_khach_khi_don_con_do_dang(): void
+    {
+        $id = $this->order();
+        $blocked = fn () => $this->assertStringContainsString($this->code($id), $this->erase()->assertStatus(422)->json('error.message'));
+        $blocked();                                                     // chờ xác nhận
+        $this->change($id, ['status' => 'done'])->assertOk();
+        $blocked();                                                     // giao rồi, chưa thu tiền
+        $this->change($id, ['payment' => 'paid'])->assertOk();
+        $this->change($id, ['status' => 'canceled'])->assertOk();
+        $blocked();                                                     // hủy mà chưa hoàn tiền
+        $this->assertSame('111', DB::table('store_orders')->value('buyer'));
+        $this->change($id, ['payment' => 'refunded'])->assertOk();
+        $this->erase()->assertOk()->assertJsonPath('held', 1);
+    }
+
+    public function test_nhan_vien_khong_xoa_duoc_khach(): void
+    {
+        $id = $this->order();
+        $staff = ['Authorization' => 'Bearer '.Token::issue($this->account('nv', 'admin', ['permissions' => ['orders', 'report']]), Token::ADMIN)];
+        $this->erase('111', $staff)->assertStatus(403);
+        $this->postJson("/v1/admin/store/orders/$id/receiver", [], $staff)->assertStatus(403);
     }
 }
