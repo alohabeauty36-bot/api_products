@@ -164,6 +164,8 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Nhân viên.** Tạo tài khoản gói **Quản trị**, chọn **Nhân viên, chỉ các việc được tích**: Đơn hàng, Hàng bán lẻ, Kho hàng, Doanh thu bán lẻ. Nhân viên không thấy khách App Shoppe, cài đặt, tài khoản nhận tiền, không xóa được sản phẩm và không đăng nhập được vào app Windows.
 
+**Khách tự hủy đơn.** Khách hủy được trong Mini App khi đơn còn **Chờ xác nhận**, phải chọn lý do. Hàng, quà, điểm và ưu đãi đơn đầu tiên tự trả lại; có Telegram thì cửa hàng nhận tin. Bấm **Xác nhận đơn** rồi thì khách phải nhắn hoặc gọi cửa hàng. Đơn đã thu tiền mà khách hủy: Tổng quan báo **đơn đã hủy, chưa hoàn tiền khách**, tự chuyển trả rồi mở đơn bấm **Đã hoàn tiền**. Khách chuyển khoản sau khi hủy thì khoản đó nằm ở **Doanh thu → Chuyển khoản → Cần xử lý** nếu có nối SePay. Muốn tắt thì vào **Quản lý API**, tắt **Khách tự hủy đơn**.
+
 Hủy đơn thì hàng tự trả về tồn kho, trừ khi bỏ tích. Hoàn tiền phải tự chuyển, trang quản trị chỉ ghi lại. Zalo không nhận được kết quả thì trang này báo để cập nhật tay ở trang quản lý Mini App.
 
 **Tích điểm.** Bật ở **Cài đặt cửa hàng → Số tiền được 1 điểm**; đổi mức chỉ áp dụng cho đơn mới. Khách được cộng điểm khi đơn đã giao và đã thu tiền, tính trên tiền hàng, không tính phí giao. Quà và voucher khách đổi được đặt ở tab **Quà đổi điểm**, mỗi đơn đổi một món. Đơn có quà thì trong đơn ghi tên quà để đóng gói kèm. Hủy đơn hoặc hoàn tiền thì điểm tự tính lại; quà chỉ tự trả về kho khi hủy đơn.
@@ -171,6 +173,17 @@ Hủy đơn thì hàng tự trả về tồn kho, trừ khi bỏ tích. Hoàn ti
 **Đánh giá.** Khách có đơn **Đã giao** chấm được 1 đến 5 sao và viết bình luận trên Mini App, không gửi được ảnh. Mỗi khách một đánh giá cho mỗi sản phẩm, sửa lại được. Đánh giá hiện ngay, kèm tên đã che như `L***n`. Tab **Đánh giá** của Bán lẻ có lọc từ 3 sao trở xuống, bấm vào để xem đơn. Chỉ ẩn đánh giá vi phạm pháp luật hoặc trái đạo đức xã hội và phải chọn lý do, khách thấy lý do này: khoản 3 Điều 10 Luật Bảo vệ quyền lợi người tiêu dùng 2023 cấm ngăn hiển thị đánh giá trong trường hợp khác. Nhân viên có quyền **Đơn hàng** xem và ẩn được. Khách trả hàng thì đánh giá vẫn giữ.
 
 **Khách hàng.** Tab **Khách hàng** có số đơn, tiền đã mua, điểm còn lại; bấm vào khách để xem lịch sử mua. Tên và số điện thoại lưu mã hóa nên chỉ tìm được bằng mã đơn.
+
+**Khách yêu cầu xóa dữ liệu.** Chính sách bảo mật hẹn trả lời trong 2 ngày làm việc và xóa xong trong 20 ngày. Hỏi khách một mã đơn, tìm mã đó ở tab **Khách hàng**, mở khách rồi bấm **Xóa dữ liệu khách** (chỉ chủ thấy nút này). Khách còn đơn chưa giao, chưa thu tiền hoặc chưa hoàn tiền thì phải xử lý xong trước. Xóa rồi không lấy lại được.
+
+| Dữ liệu | Khi bấm xóa |
+|---|---|
+| Liên kết với tài khoản Zalo, điểm, đánh giá sản phẩm, ghi chú của khách, ghi chú nội bộ | Xóa ngay, điểm sao của sản phẩm tính lại. Khách mua lại thì là khách mới, có lại ưu đãi đơn đầu tiên |
+| Tên, số điện thoại, địa chỉ ở đơn hủy khi chưa giao, chưa thu tiền | Xóa ngay |
+| Tên, số điện thoại, địa chỉ ở đơn đã bán | Ẩn khỏi mọi danh sách và file Excel, giữ đủ 3 năm từ ngày đặt theo luật rồi tự xóa. Trong thời gian đó chủ xem lại được trong đơn, mỗi lần xem ghi vào lịch sử đơn |
+| Mã đơn, sản phẩm, số tiền, ngày | Giữ lại cho kế toán, thuế và báo cáo doanh thu |
+
+Máy chủ không xóa được bản đã ra ngoài: file Excel đã tải, phiếu giao đã in, tin nhắn Zalo OA, hóa đơn, và bản sao lưu database. Khôi phục database từ bản sao lưu cũ thì xóa lại các khách đã yêu cầu sau ngày sao lưu.
 
 ### Nhật ký
 
@@ -255,6 +268,8 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `POST /payments/{id}/restore`, `POST /payments/{id}/order` | Khôi phục khoản đã bỏ qua; ghi vào đơn bán lẻ: `{"order": "DH2612284731"}` |
 | `GET /store/orders?q=&status=&page=`, `GET`, `PATCH /store/orders/{id}` | Đơn bán lẻ; `status` có thêm `debt` là đã giao, chưa thu tiền |
 | `GET /store/reviews?q=&status=&page=`, `PATCH /store/reviews/{id}` | Đánh giá của khách; `status`: `low` từ 3 sao trở xuống, `hidden`; ẩn: `{"hidden": true, "reason": "..."}` |
+| `POST /store/customers/erase` | Xóa dữ liệu một khách theo yêu cầu: `{"buyer"}`; trả `orders`, `held` (số đơn còn giữ người nhận theo luật), `held_until` |
+| `POST /store/orders/{id}/receiver` | Người nhận của đơn đang giữ theo luật; ghi vào lịch sử đơn |
 | `GET /store/waiting` | Số đơn chờ, hàng sắp hết |
 | `GET /store/report?from=&to=`, `GET /store/report/orders?from=&to=` | Doanh thu bán lẻ, danh sách đơn để xuất Excel |
 | `POST /store/telegram` | Tìm Chat ID, gửi tin thử |

@@ -11,6 +11,7 @@ use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Payment;
 use App\Services\Store;
+use App\Services\StoreErasure;
 use App\Services\Telegram;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,13 +35,13 @@ class StoreController
         $q = trim((string) $request->query('q'));
         $orders = StoreOrder::query()->when($request->query('buyer'), fn ($query, $buyer) => $query->where('buyer', $buyer));
         $debt = fn ($query) => $query->where(['status' => 'done', 'payment' => 'unpaid']);        // đã giao mà chưa thu tiền
-        $page = $orders->clone()->when($status === 'debt', $debt)->when(isset(StoreOrder::STATUSES[$status]), fn ($query) => $query->where('status', $status))
+        $page = $orders->clone()->when($status === 'debt', $debt)->when($status === 'owed', fn ($query) => $query->owed())->when(isset(StoreOrder::STATUSES[$status]), fn ($query) => $query->where('status', $status))
             ->when($q !== '', fn ($query) => $query->search($q))
             ->orderByDesc('id')->paginate(self::PER_PAGE);
         $counts = StoreOrder::counts($orders);
 
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(),
-            'counts' => ['total' => array_sum($counts), 'debt' => $debt($orders->clone())->count()] + $counts,
+            'counts' => ['total' => array_sum($counts), 'debt' => $debt($orders->clone())->count(), 'owed' => $orders->clone()->owed()->count()] + $counts,
             'overdue' => Store::overdue(48)->count(), 'hold_hours' => Store::config()['hold_hours'],
             'items' => collect($page->items())->map($this->row(...))->all()]);
     }
@@ -49,7 +50,7 @@ class StoreController
     public function customers(Request $request): JsonResponse
     {
         $q = trim((string) $request->query('q'));
-        $page = StoreOrder::query()->when($q !== '', fn ($query) => $query->whereIn('buyer', StoreOrder::query()->search($q)->select('buyer')))
+        $page = StoreOrder::query()->whereNull('erase_at')->when($q !== '', fn ($query) => $query->whereIn('buyer', StoreOrder::query()->search($q)->select('buyer')))
             ->selectRaw("buyer, max(id) as last_id, count(*) as orders, sum(case when payment = 'paid' then total else 0 end) as spent, ".StoreOrder::BALANCE.' as balance')
             ->groupBy('buyer')->orderByDesc('last_id')->toBase()->paginate(self::PER_PAGE);
         $last = StoreOrder::query()->findMany(collect($page->items())->pluck('last_id'))->keyBy('buyer');
@@ -94,6 +95,24 @@ class StoreController
         return $reviews->map(fn (StoreReview $r) => $r->toApi() + ['product_id' => $r->product_id, 'order_id' => $r->order_id, 'order_code' => $orders[$r->order_id]->code,
             'product' => collect($orders[$r->order_id]->items)->firstWhere('product_id', $r->product_id)['name'] ?? $r->product_id,
             'hidden_at' => $r->hidden_at?->toIso8601String(), 'hidden_by' => $r->hidden_by, 'hidden_reason' => $r->hidden_reason])->values()->all();
+    }
+
+    /** Xóa dữ liệu của một khách theo yêu cầu. Mã Zalo gửi trong nội dung, không nằm trên địa chỉ, để nhật ký API không ghi lại. */
+    public function eraseCustomer(Request $request): JsonResponse
+    {
+        $data = $request->validate(['buyer' => 'required|string|max:64'], [], ['buyer' => 'mã khách']);
+
+        return response()->json(StoreErasure::request($data['buyer'], (string) $request->attributes->get('account')->username));
+    }
+
+    /** Người nhận của đơn đang giữ theo luật, chỉ để đối chiếu khi cơ quan nhà nước yêu cầu hoặc có tranh chấp. Mỗi lần xem ghi vào lịch sử đơn. */
+    public function heldReceiver(Request $request, int $order): JsonResponse
+    {
+        $order = StoreOrder::query()->whereNotNull('erase_at')->whereNull('erased_at')->find($order)
+            ?? throw ApiException::notFound('Đơn này không còn thông tin người nhận.');
+        $order->log((string) $request->attributes->get('account')->username, 'Xem người nhận đang giữ theo luật');
+
+        return response()->json($order->only(['name', 'phone', 'address']));
     }
 
     public function rewards(): JsonResponse
@@ -305,12 +324,13 @@ class StoreController
     public function waiting(): JsonResponse
     {
         defer(Store::expireOrders(...))->always();
+        defer(StoreErasure::runDue(...))->always();
         $level = Store::config()['low_stock'];
         $selling = fn () => Product::query()->retail()->where('store_products.stock', '>', 0);
 
         $latest = StoreOrder::query()->latest('id')->first(['id', 'code']);
 
-        return response()->json(['new' => StoreOrder::query()->where('status', 'new')->count(), 'latest' => $latest->id ?? 0, 'latest_code' => $latest->code ?? '',
+        return response()->json(['new' => StoreOrder::query()->where('status', 'new')->count(), 'owed' => StoreOrder::query()->owed()->count(), 'latest' => $latest->id ?? 0, 'latest_code' => $latest->code ?? '',
             'low' => $selling()->where(fn ($query) => $query->where('store_products.stock', '<=', $level)->orWhereHas('variants', fn ($v) => $v->where('stock', '<=', $level)))->count(),
             'out' => Product::query()->retail()->where('store_products.stock', 0)->count()]);
     }
@@ -323,7 +343,8 @@ class StoreController
 
     private function row(StoreOrder $order): array
     {
-        return ['id' => $order->id, 'buyer' => $order->buyer, 'zalo_done' => $order->zalo_order_id !== ''] + $order->toApi();
+        return ['id' => $order->id, 'buyer' => $order->buyer, 'zalo_done' => $order->zalo_order_id !== '',
+            'erase_at' => $order->erase_at?->toIso8601String(), 'erased' => $order->erased_at !== null] + $order->toApi();
     }
 
     /** Mọi sản phẩm trong kho kèm giá, tồn kho bán lẻ. state: selling đang bán, out hết hàng, blocked có giá nhưng khách chưa thấy, none không bán. */

@@ -59,6 +59,7 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     Route::get('orders', [StoreController::class, 'orders']);
     Route::post('orders', [StoreController::class, 'store']);
     Route::get('orders/{code}', [StoreController::class, 'showOrder']);
+    Route::post('orders/{code}/cancel', [StoreController::class, 'cancelOrder']);
     Route::post('zalo/notify', [StoreController::class, 'notify']);
 });
 
@@ -104,6 +105,8 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::get('store/customers', [AdminStoreController::class, 'customers']);
         Route::get('store/reviews', [AdminStoreController::class, 'reviews']);
         Route::patch('store/reviews/{review}', [AdminStoreController::class, 'updateReview'])->whereNumber('review');
+        Route::post('store/customers/erase', [AdminStoreController::class, 'eraseCustomer']);
+        Route::post('store/orders/{order}/receiver', [AdminStoreController::class, 'heldReceiver'])->whereNumber('order');
         Route::get('store/rewards', [AdminStoreController::class, 'rewards']);
         Route::post('store/rewards', [AdminStoreController::class, 'saveReward']);
         Route::put('store/rewards/{reward}', [AdminStoreController::class, 'saveReward'])->whereNumber('reward');

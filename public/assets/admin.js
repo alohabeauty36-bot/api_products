@@ -110,6 +110,7 @@ async function start() {
 
 // ------------------------------------------------------------------ tổng quan
 const storeFacts = (w, fact) => [w.new > 0 && fact(w.new, 'đơn bán lẻ chờ xác nhận', () => { Object.assign(storeFilter, { q: '', status: 'new' }); open('store', 'don-hang'); }, 'warn'),
+    w.owed > 0 && can('orders') && fact(w.owed, 'đơn đã hủy, chưa hoàn tiền khách', () => { Object.assign(storeFilter, { q: '', status: 'owed' }); open('store', 'don-hang'); }, 'bad'),
     w.low + w.out > 0 && can('catalog') && fact(w.low + w.out, `hàng bán lẻ sắp hết hoặc đã hết`, () => { Object.assign(retailFilter, { q: '', status: w.low ? 'low' : 'out' }); open('store', 'san-pham'); }, 'warn')];
 
 /** Tổng quan của nhân viên: việc đang chờ và xác minh 2 bước của chính họ. */

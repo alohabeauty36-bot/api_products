@@ -25,7 +25,8 @@ class StoreOrder extends Model
     protected $casts = ['items' => 'array', 'shipping_fee' => 'integer', 'total' => 'integer',
         'points' => 'integer', 'points_used' => 'integer', 'reward' => 'array',
         'name' => Sealed::class, 'phone' => Sealed::class, 'address' => Sealed::class, 'note' => Sealed::class,
-        'staff_note' => Sealed::class, 'paid_at' => 'datetime', 'done_at' => 'datetime'];
+        'staff_note' => Sealed::class, 'paid_at' => 'datetime', 'done_at' => 'datetime',
+        'erase_at' => 'datetime', 'erased_at' => 'datetime'];
 
     protected static function booted(): void
     {
@@ -77,6 +78,12 @@ class StoreOrder extends Model
     {
         return ! self::query()->where('buyer', $buyer)->where(fn ($query) => $query->where('status', '<>', 'canceled')->orWhereNotNull('done_at'))
             ->when($lock, fn ($query) => $query->lockForUpdate())->first('id');
+    }
+
+    /** Đơn đã hủy mà chưa trả tiền khách. */
+    public function scopeOwed(Builder $query): void
+    {
+        $query->where(['status' => 'canceled', 'payment' => 'paid']);
     }
 
     /** Số đơn theo từng trạng thái, luôn đủ mọi trạng thái. */
@@ -131,11 +138,14 @@ class StoreOrder extends Model
             .($missed ? '. Phân loại đã đổi nên chưa cộng kho, hãy tự cộng: '.implode(', ', $missed) : ''));
     }
 
+    public const ERASED = 'Khách đã yêu cầu xóa';
+
+    /** Khách đã yêu cầu xóa thì mọi danh sách, file Excel không còn người nhận, kể cả khi đơn còn đang giữ theo luật (StoreErasure). */
     public function toApi(): array
     {
         return ['code' => $this->code, 'created_at' => $this->created_at->toIso8601String(), 'status' => $this->status,
             'method' => $this->method, 'payment' => $this->payment, 'items' => $this->items, 'shipping_fee' => $this->shipping_fee,
-            'total' => $this->total, 'receiver' => $this->only(['name', 'phone', 'address']), 'note' => $this->note,
+            'total' => $this->total, 'receiver' => $this->erase_at ? ['name' => self::ERASED, 'phone' => '', 'address' => ''] : $this->only(['name', 'phone', 'address']), 'note' => $this->note,
             'points' => $this->points, 'points_used' => $this->points_used, 'reward' => $this->reward,
             'zone' => $this->zone, 'carrier' => $this->carrier, 'tracking_code' => $this->tracking_code, 'cancel_reason' => $this->cancel_reason];
     }
