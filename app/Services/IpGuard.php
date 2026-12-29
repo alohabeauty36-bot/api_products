@@ -28,8 +28,8 @@ class IpGuard
     {
         $row = DB::table('ip_blocks')->where('ip', self::key((string) $request->ip()))
             ->where(fn ($q) => $q->whereNull('until')->orWhere('until', '>', now()))->first();
-        // Tự chặn không áp cho khách đã đăng nhập: nhiều khách có thể chung một IP của nhà mạng
-        if ($row?->auto && (Token::find($request->bearerToken(), Token::APP) || Token::find($request->bearerToken(), Token::ADMIN))) {
+        // Tự chặn không áp cho cửa hàng bán lẻ và khách đã đăng nhập: nhiều khách có thể chung một IP của nhà mạng. Phần bán lẻ còn giới hạn lượt gọi ở ApiRule
+        if ($row?->auto && ($request->is('v1/store', 'v1/store/*') || Token::find($request->bearerToken(), Token::APP) || Token::find($request->bearerToken(), Token::ADMIN))) {
             return null;
         }
 

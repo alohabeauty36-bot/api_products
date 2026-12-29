@@ -513,7 +513,7 @@ function storeSettingsForm(c, reload) {
             field('Hạng Vàng cộng thêm (% điểm)', 'gold_bonus', c.gold_bonus || '', { type: 'number', min: 0, max: 1000, hint: 'Ví dụ 50. Phải cao hơn hạng Bạc' })),
         h('h3', {}, 'Tồn kho'),
         h('div', { className: 'grid' }, field('Báo sắp hết khi còn', 'low_stock', c.low_stock, { type: 'number', min: 0, hint: 'Hiện ở Tổng quan và tab Sản phẩm. Từ 10 trở xuống thì khách cũng thấy "Chỉ còn" ở trang sản phẩm. 0 là không báo khách' }),
-            field('Tự hủy đơn chờ chuyển khoản sau (giờ)', 'hold_hours', c.hold_hours || '', { type: 'number', min: 0, max: 720, hint: 'Đơn chưa xác nhận, chưa có tiền thì hủy và trả hàng về kho. Ví dụ 48. Bỏ trống là không tự hủy' })),
+            field('Tự hủy đơn chờ chuyển khoản sau (giờ)', 'hold_hours', c.hold_hours || '', { type: 'number', min: 0, max: 720, hint: 'Đơn chưa xác nhận, chưa có tiền thì hủy và trả hàng về kho. Nối SePay mà khách chuyển sai số tiền thì không hủy, chờ bạn xử lý. Ví dụ 48. Bỏ trống là không tự hủy' })),
         h('h3', {}, 'Tài khoản nhận chuyển khoản'),
         h('p', { className: 'muted' }, 'Riêng cho bán lẻ, khác tài khoản thu tiền gia hạn ở mục Doanh thu. Nhân viên kiểm tra tiền về rồi bấm Đã nhận tiền trong đơn, hoặc để SePay tự xác nhận.'),
         h('div', { className: 'grid' }, field('Ngân hàng', 'bank_bin', c.bank_bin, { options: [['', 'Chọn ngân hàng'], ...Object.entries(c.banks)] }),

@@ -168,7 +168,7 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Mã giảm giá.** Tab **Mã giảm giá** của Bán lẻ: đặt mã, số tiền giảm, đơn tối thiểu, ngày hết hạn, tổng số lượt và số lượt mỗi khách. Tích **Hiện cho mọi khách** thì khách thấy mã ở trang chủ và khi đặt hàng; bỏ tích thì khách phải gõ mã, dùng cho livestream hoặc gửi riêng. Mỗi đơn dùng một thứ: mã giảm giá, quà đổi điểm hoặc ưu đãi đơn đầu tiên. Hủy đơn thì trả lại lượt.
 
-**Quà cảm ơn mua lại.** Ở **Cài đặt cửa hàng**: đơn giao xong thì khách tự có một mã giảm giá riêng cho đơn sau, mặc định dùng trong 30 ngày. Bỏ trống số tiền giảm là không tặng. Khách trả hàng thì mã chưa dùng bị thu lại.
+**Quà cảm ơn mua lại.** Ở **Cài đặt cửa hàng**: đơn giao xong thì khách tự có một mã giảm giá riêng cho đơn sau, mặc định dùng trong 30 ngày. Bỏ trống số tiền giảm là không tặng. Khách trả hàng hoặc được hoàn tiền thì mã chưa dùng bị thu lại.
 
 **Vòng quay trúng mã giảm giá.** Ở **Cài đặt cửa hàng**, mặc định tắt. Mỗi đơn đã giao được quay một lượt trong 14 ngày, lượt nào cũng trúng. Cửa hàng đặt từ 2 đến 6 giải: số tiền giảm, đơn tối thiểu, tỉ lệ trúng, tổng tỉ lệ phải là 100%. Mini App ghi rõ tỉ lệ cho khách. Tổng tiền các mã trúng trong tháng gần chạm **Mức chi mỗi tháng** thì vòng quay tự ẩn tới tháng sau. Lúc vòng quay mở thì mã trúng thay cho quà cảm ơn. Quay trúng thưởng có thể là khuyến mại may rủi phải đăng ký trước, nên hỏi Sở Công Thương rồi mới bật.
 
@@ -180,7 +180,7 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Kệ ở trang chủ Mini App.** **Đang giảm giá** gồm các món có giá khuyến mãi, món có ngày kết thúc thì ghi còn mấy ngày. **Bán chạy** tự tính từ đơn đã xác nhận trong 90 ngày gần đây, cập nhật 10 phút một lần, có từ 3 món trở lên mới hiện. Món hết hàng không nằm ở hai kệ này.
 
-**Đơn chuyển khoản không có tiền.** Đặt **Tự hủy đơn chờ chuyển khoản sau (giờ)** để đơn mới quá giờ tự hủy và trả hàng về kho. Mặc định tắt. Không cần Cron Job: máy chủ kiểm tra khi có người mở cửa hàng hay trang quản trị.
+**Đơn chuyển khoản không có tiền.** Đặt **Tự hủy đơn chờ chuyển khoản sau (giờ)** để đơn mới quá giờ tự hủy và trả hàng về kho. Mặc định tắt. Có nối SePay mà khách chuyển sai số tiền thì đơn không tự hủy, tới khi bạn xử lý khoản đó ở **Doanh thu → Chuyển khoản → Cần xử lý**; bấm **Bỏ qua** thì đơn lại tính giờ như thường. Không cần Cron Job: máy chủ kiểm tra khi có người mở cửa hàng hay trang quản trị.
 
 **Mã đơn.** Dạng `DH2612284731`: `DH`, ngày đặt 28/12/26, rồi 4 số ngẫu nhiên, nên nhìn mã không đoán được cửa hàng có bao nhiêu đơn. Ô tìm đơn nhận cả mã đầy đủ, 4 số cuối hoặc số điện thoại người nhận. Đơn đặt trước khi có dạng này giữ mã cũ như `DH12`.
 

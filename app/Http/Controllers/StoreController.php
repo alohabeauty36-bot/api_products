@@ -409,6 +409,10 @@ class StoreController
 
     private function create(string $buyer, array $data): StoreOrder
     {
+        // Phải là câu đầu tiên của transaction: MySQL chụp dữ liệu ở câu đọc đầu, chụp trước khi chờ khóa thì đơn sau không đếm thấy lượt đơn trước vừa dùng
+        if (isset($data['coupon'])) {
+            StoreCoupon::hold($data['coupon']);
+        }
         if (StoreOrder::query()->where(['buyer' => $buyer, 'status' => 'new'])->count() >= self::MAX_WAITING) {
             throw new ApiException(409, 'TOO_MANY_ORDERS', 'Bạn đang có '.self::MAX_WAITING.' đơn chờ xác nhận. Chờ cửa hàng gọi xác nhận rồi đặt thêm nhé.');
         }

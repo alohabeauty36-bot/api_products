@@ -55,7 +55,19 @@ class StoreCoupon extends Model
             ->orderByRaw('buyer is null')->orderByDesc('discount')->orderBy('id')->limit(50)->get()->filter(fn (self $c) => $c->problem($buyer) === '')->values();
     }
 
-    /** Dùng mã cho đơn đang đặt, trong transaction. Khóa dòng để hai đơn cùng lúc không vượt số lượt. shown: số tiền giảm khách đang thấy. */
+    /** Giữ mã tới hết transaction, để các đơn cùng dùng một mã đi lần lượt. Gọi trước mọi câu đọc khác. */
+    public static function hold(string $code): void
+    {
+        self::query()->where('code', self::clean($code))->lockForUpdate()->first('id');
+    }
+
+    /** Thu lại quà của một đơn đã trả hàng hoặc hoàn tiền. Đơn đã dùng quà giữ nguyên. */
+    public static function takeBack(StoreOrder $order): void
+    {
+        self::query()->where('order_id', $order->id)->delete();
+    }
+
+    /** Dùng mã cho đơn đang đặt, trong transaction đã gọi hold. shown: số tiền giảm khách đang thấy. */
     public static function redeem(string $code, string $buyer, int $goods, int $shown): self
     {
         $coupon = self::query()->where('code', self::clean($code))->lockForUpdate()->first();

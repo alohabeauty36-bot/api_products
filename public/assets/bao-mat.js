@@ -31,7 +31,7 @@ async function showApis(main, tab) {
     const guard = form([
         checkbox('App phải ký từng lượt gọi bằng khóa riêng của máy', 'require_signature', v.require_signature, 'Lấy được token hay chép lại gói tin cũng không gọi được API. Cần app từ bản 0.20.0, app cũ hơn sẽ được yêu cầu cập nhật'),
         checkbox('Chỉ đưa ảnh kho cho shop được đăng', 'require_shop', v.require_shop, 'App phải gửi mã một shop đã khai và còn trong số shop của gói mới lấy được link ảnh, video. Sửa app để bỏ bước khai shop cũng không lấy được ảnh. Chỉ bật khi mọi khách đã lên app 0.21.0, app cũ hơn sẽ không đăng được sản phẩm kho'),
-        checkbox('Tự chặn địa chỉ IP gọi sai liên tục', 'auto_block', v.auto_block, 'Dò mật khẩu, token giả, quét địa chỉ. Khách đã đăng nhập đúng trên cùng mạng không bị ảnh hưởng'),
+        checkbox('Tự chặn địa chỉ IP gọi sai liên tục', 'auto_block', v.auto_block, 'Dò mật khẩu, token giả, quét địa chỉ. Khách đã đăng nhập đúng và người mua trên Mini App dùng chung mạng không bị ảnh hưởng'),
         h('div', { className: 'grid' }, number('Chặn khi gọi sai', 'block_after', 'lần trong 10 phút', 10, 10000, 'Đặt quá thấp dễ chặn nhầm khách chung mạng'), number('Chặn trong', 'block_minutes', 'phút', 1, 10080, 'Hết giờ tự mở lại'),
             number('App để không quá', 'token_days', 'ngày', 1, 365, 'Quá hạn thì khách đăng nhập lại. Còn dùng thì không bị hỏi'), number('Trang quản trị để không quá', 'admin_idle_minutes', 'phút', 5, 720, 'Quá hạn thì tự thoát. Dài nhất 12 giờ một phiên')),
         field('Chỉ mở trang quản trị từ các địa chỉ IP', 'admin_ips', v.admin_ips.join('\n'), { type: 'textarea', className: 'code short', placeholder: 'Để trống là mở từ mọi nơi', hint: `Mỗi dòng một địa chỉ. Bạn đang dùng ${s.my_ip}. Mạng gia đình hay đổi IP, chỉ nên dùng khi có IP cố định. Lỡ tự khóa thì đặt lại bằng trang /cai-dat` })],
@@ -50,7 +50,7 @@ async function showApis(main, tab) {
     // ---------------------------------------------------------------- IP bị chặn
     const blocks = h('div');
     const drawBlocks = () => {
-        blocks.replaceChildren(h('div', { className: 'bar spread gap' }, h('p', { className: 'muted' }, 'Chặn tay: không vào được gì cả. Tự chặn: khách đã đăng nhập trên mạng đó vẫn dùng được.'), button('Chặn một địa chỉ', () => blockDialog((r) => { s = r; drawBlocks(); }), 'primary')),
+        blocks.replaceChildren(h('div', { className: 'bar spread gap' }, h('p', { className: 'muted' }, 'Chặn tay: không vào được gì cả. Tự chặn: khách đã đăng nhập và người mua trên Mini App vẫn dùng được.'), button('Chặn một địa chỉ', () => blockDialog((r) => { s = r; drawBlocks(); }), 'primary')),
             table(['Địa chỉ IP', 'Lý do', 'Từ lúc', 'Đến', ''], s.blocks.map((b) => [h('td', {}, h('code', {}, b.ip), h('div', {}, tag(b.auto ? 'Tự chặn' : 'Chặn tay', b.auto ? 'warn' : ''))), h('td', { className: 'wide' }, b.reason || 'Không ghi'), num(time(b.created_at)), num(b.until ? time(b.until) : 'Tới khi bỏ chặn'),
                 h('td', { className: 'act' }, button('Bỏ chặn', async () => { s = await api('DELETE', `/security/blocks/${b.id}`); drawBlocks(); toast('Đã bỏ chặn'); }))]), 'Không có địa chỉ nào bị chặn.'));
         view?.count('ip', s.blocks.length);
