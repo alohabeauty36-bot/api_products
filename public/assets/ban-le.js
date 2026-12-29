@@ -1,10 +1,12 @@
 'use strict';
-// Bán lẻ trên Zalo Mini App: danh sách đơn (cửa sổ đơn ở don-hang.js), sản phẩm đang bán, danh mục, khách hàng, quà đổi điểm, banner, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
+// Bán lẻ trên Zalo Mini App: danh sách đơn (cửa sổ đơn ở don-hang.js), sản phẩm đang bán, danh mục, khách hàng, đánh giá, quà đổi điểm, banner, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
 
 const storeFilter = { q: '', status: 'new' };
 const retailFilter = { q: '', status: '' };
 const RETAIL_STATES = { selling: ['Đang bán', 'ok'], out: ['Hết hàng', 'warn'], blocked: ['Khách chưa thấy', 'bad'], none: ['Không bán', ''] };
 const BANNER_LINKS = { none: 'Không mở gì', product: 'Một sản phẩm', line: 'Một danh mục', points: 'Màn hình Điểm' };
+const HIDE_REASONS = ['Lời lẽ thô tục, xúc phạm', 'Có thông tin cá nhân', 'Quảng cáo, spam', 'Không nói về sản phẩm'];
+const starText = (n) => h('span', { className: 'stars', ariaLabel: `${n} trên 5 sao` }, '★'.repeat(n), h('i', {}, '★'.repeat(5 - n)));
 const points = (n) => `${n.toLocaleString('vi-VN')} điểm`;
 
 /** Danh sách đơn: mọi đơn ở trang Bán lẻ, hoặc đơn của một khách khi filter có buyer. */
@@ -18,8 +20,8 @@ const orderList = (filter) => listBox({ path: '/store/orders', filter, search: '
 async function showStore(main, tab) {
     const owner = !settings.permissions;
     const none = { nodes: [], load: async () => {} };
-    const [conf, orders, goods, buyers, rewards] = await Promise.all([owner ? api('GET', '/store/settings') : settings.store, can('orders') ? orderList(storeFilter) : none, can('catalog') ? retailList() : none,
-        can('orders') ? buyerList() : none, can('catalog') ? api('GET', '/store/rewards') : { items: [] }]);
+    const [conf, orders, goods, buyers, reviews, rewards] = await Promise.all([owner ? api('GET', '/store/settings') : settings.store, can('orders') ? orderList(storeFilter) : none, can('catalog') ? retailList() : none,
+        can('orders') ? buyerList() : none, can('orders') ? reviewList() : none, can('catalog') ? api('GET', '/store/rewards') : { items: [] }]);
     if (owner) settings.store = conf;
     const late = h('div');
     const checkLate = async () => {
@@ -32,6 +34,7 @@ async function showStore(main, tab) {
         h('div', { className: 'head' }, h('p', { className: 'muted' }, 'Bấm vào sản phẩm để đặt giá và tồn kho. Sản phẩm có giá, còn hàng thì hiện trên Mini App ngay.'),
             can('products') && button('Thêm sản phẩm', () => productDialog(null, goods.load, '', true), 'primary')), goods.nodes);
     const people = h('div', {}, buyers.nodes);
+    const opinions = h('div', {}, h('p', { className: 'muted' }, 'Chỉ khách có đơn Đã giao mới chấm sao và bình luận được, mỗi khách một đánh giá cho mỗi sản phẩm. Đánh giá hiện trên Mini App ngay, kèm tên đã che.'), reviews.nodes);
     const gifts = rewardList(rewards.items, conf.point_spend);
     const banners = h('div');
     const groups = h('div');
@@ -40,16 +43,17 @@ async function showStore(main, tab) {
     const refresh = (key) => {
         if (key === 'san-pham') goods.load().catch((err) => toast(err.message, true));
         if (key === 'don-hang') checkLate();
+        if (key === 'danh-gia') reviews.load().catch((err) => toast(err.message, true));
         const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners], 'doanh-thu': [report, showReport] }[key] ?? [];
         show?.(box).catch((err) => box.replaceChildren(h('p', { className: 'notice error' }, err.message)));
     };
     const setup = owner && h('div', {}, storeSettingsForm(conf, () => open('store', 'cai-dat')), clean([conf.dev_machine && testTokenBox()]));
     const view = tabs([can('orders') && { key: 'don-hang', label: 'Đơn hàng', panel: list }, can('catalog') && { key: 'san-pham', label: 'Sản phẩm', panel: items }, can('catalog') && { key: 'danh-muc', label: 'Danh mục', panel: groups },
-        can('orders') && { key: 'khach-hang', label: 'Khách hàng', panel: people }, can('report') && { key: 'doanh-thu', label: 'Doanh thu', panel: report },
+        can('orders') && { key: 'khach-hang', label: 'Khách hàng', panel: people }, can('orders') && { key: 'danh-gia', label: 'Đánh giá', panel: opinions }, can('report') && { key: 'doanh-thu', label: 'Doanh thu', panel: report },
         can('catalog') && { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, can('catalog') && { key: 'banner', label: 'Banner', panel: banners },
         owner && { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => { setTab('store', key); refresh(key); });
     if (view.current !== 'san-pham') refresh(view.current);
-    const shown = [[list, 'orders'], [items, 'catalog'], [groups, 'catalog'], [people, 'orders'], [report, 'report'], [gifts, 'catalog'], [banners, 'catalog']].filter(([, need]) => can(need)).map(([panel]) => panel);
+    const shown = [[list, 'orders'], [items, 'catalog'], [groups, 'catalog'], [people, 'orders'], [opinions, 'orders'], [report, 'report'], [gifts, 'catalog'], [banners, 'catalog']].filter(([, need]) => can(need)).map(([panel]) => panel);
     main.replaceChildren(pageHead('Bán lẻ', `Sản phẩm và đơn hàng trên Zalo Mini App.${can('orders') ? ' Danh sách đơn tự cập nhật 30 giây một lần.' : ''}`), view.bar, ...shown, ...clean([setup]));
     clearInterval(logTimer);
     if (can('orders')) logTimer = setInterval(() => orders.load().catch(() => { /* mất mạng: lần sau thử lại */ }), 30000);
@@ -94,10 +98,10 @@ async function buyerDialog(c) {
 
 /** Xóa theo yêu cầu của khách, chỉ chủ cửa hàng làm được. Xong thì đưa sẵn câu trả lời khách. */
 async function eraseBuyer(c, dlg) {
-    if (!(await ask(`Xóa dữ liệu của ${c.name}?`, `Hỏi khách một mã đơn trước để chắc đúng người. Khách mất ${points(c.points)} và không xem lại được đơn cũ. Đơn đã bán giữ tên, số điện thoại, địa chỉ đủ 3 năm theo luật nhưng ẩn đi, tới hạn máy chủ tự xóa. Không hoàn tác được.`, 'Xóa dữ liệu', true))) return;
+    if (!(await ask(`Xóa dữ liệu của ${c.name}?`, `Hỏi khách một mã đơn trước để chắc đúng người. Khách mất ${points(c.points)}, mọi đánh giá đã viết và không xem lại được đơn cũ. Đơn đã bán giữ tên, số điện thoại, địa chỉ đủ 3 năm theo luật nhưng ẩn đi, tới hạn máy chủ tự xóa. Không hoàn tác được.`, 'Xóa dữ liệu', true))) return;
     const r = await api('POST', '/store/customers/erase', { buyer: c.buyer });
     dlg.close();
-    const reply = ['Cửa hàng đã xóa dữ liệu của bạn theo yêu cầu: liên kết với tài khoản Zalo, điểm và ghi chú trong đơn.',
+    const reply = ['Cửa hàng đã xóa dữ liệu của bạn theo yêu cầu: liên kết với tài khoản Zalo, điểm, đánh giá sản phẩm và ghi chú trong đơn.',
         r.held ? `Tên, số điện thoại, địa chỉ nhận hàng của ${r.held} đơn đã mua phải giữ 3 năm kể từ ngày đặt theo luật về dữ liệu giao dịch. Cửa hàng chỉ giữ cho mục đích đó, chậm nhất ${day(r.held_until)} sẽ xóa hết.` : 'Tên, số điện thoại, địa chỉ nhận hàng cũng đã xóa hết.',
         'Thông tin nhận hàng lưu trên điện thoại thì bạn xóa ở Tài khoản, mục Thông tin nhận hàng.'].join(' ');
     const done = dialog('Đã xóa dữ liệu khách', { note: 'Gửi khách câu trả lời dưới đây. Nếu bạn đã tải file Excel hay in phiếu giao có tên khách này thì xóa hoặc hủy các bản đó.' });
@@ -108,6 +112,32 @@ async function eraseBuyer(c, dlg) {
         toast('Đã chép tin trả lời');
     }, 'primary'));
     await open('store', 'khach-hang');
+}
+
+const reviewList = () => listBox({ path: '/store/reviews', filter: { q: '', status: '' }, search: 'Tìm chữ trong bình luận, mã sản phẩm, mã đơn', nested: true,
+    states: [['', 'Tất cả', 'total'], ['low', 'Từ 3 sao trở xuống', 'low'], ['hidden', 'Đang ẩn', 'hidden']],
+    heads: ['Đánh giá', 'Sản phẩm', 'Khách', 'Trạng thái'], empty: 'Chưa có đánh giá nào. Khách đánh giá được sau khi đơn chuyển sang Đã giao.',
+    row: (r, reload) => ({ open: () => reviewDialog(r, reload), cells: [h('td', {}, link(starText(r.stars), () => reviewDialog(r, reload)), r.comment && h('div', { className: 'review-text' }, r.comment)),
+        r.product, h('td', {}, r.name || 'Ẩn tên', sub(time(r.created_at))), h('td', {}, r.hidden_at ? tag('Đang ẩn', 'bad') : tag('Đang hiện', 'ok'), r.hidden_at && sub(r.hidden_reason))] }) });
+
+/** Xem trọn một đánh giá, ẩn khi vi phạm hoặc hiện lại. */
+function reviewDialog(r, reload) {
+    const dlg = dialog(r.product, { note: `${r.name || 'Khách ẩn tên'}, ${time(r.created_at)}` });
+    const save = async (change, text) => { await api('PATCH', `/store/reviews/${r.id}`, change); dlg.close(); toast(text); await reload(); };
+    dlg.body.append(h('p', {}, starText(r.stars)), h('p', { className: 'review-full' }, r.comment || 'Khách chỉ chấm sao, không bình luận.'),
+        h('div', { className: 'bar gap' }, button(`Xem đơn ${r.order_code}`, () => orderDialog(r.order_id, reload))));
+    if (r.hidden_at) {
+        dlg.body.append(h('p', { className: 'notice' }, `${r.hidden_by} đã ẩn lúc ${time(r.hidden_at)}. Lý do: ${r.hidden_reason}`),
+            h('div', { className: 'foot' }, h('div', { className: 'bar' }, button('Hiện lại đánh giá', () => save({ hidden: false }, 'Đã hiện lại đánh giá'), 'primary'))));
+        return;
+    }
+    const other = field('Lý do khác', 'other', '', { required: true, maxLength: 200 });
+    const input = other.querySelector('input');
+    const pick = (value) => { other.hidden = input.disabled = value !== 'other'; };
+    pick('');
+    dlg.body.append(h('h3', {}, 'Ẩn đánh giá'), form([h('p', { className: 'notice' }, 'Chỉ ẩn đánh giá vi phạm pháp luật hoặc trái đạo đức xã hội. Luật không cho ẩn đánh giá chỉ vì khách chê. Gặp đánh giá thấp thì mở đơn, gọi khách để xử lý, khách tự sửa được đánh giá.'),
+        field('Lý do', 'reason', '', { required: true, options: [['', 'Chọn lý do'], ...HIDE_REASONS.map((t) => [t, t]), ['other', 'Lý do khác']], onchange: (e) => pick(e.target.value), hint: 'Khách viết đánh giá thấy lý do này' }), other], 'Ẩn đánh giá',
+        async (d) => { await save({ hidden: true, reason: d.reason === 'other' ? d.other : d.reason }, 'Đã ẩn đánh giá'); }));
 }
 
 function rewardList(items, spend) {

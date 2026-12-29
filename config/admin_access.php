@@ -7,8 +7,8 @@ return [
     'any' => ['POST logout', 'GET settings', 'GET store/waiting', 'POST security/two-step', 'PUT security/two-step', 'DELETE security/two-step'],
 
     'permissions' => [
-        'orders' => ['name' => 'Đơn hàng', 'about' => 'Xem và xử lý đơn, xác nhận tiền, xem khách hàng bán lẻ',
-            'allow' => ['GET store/orders', 'GET store/orders/{order}', 'PATCH store/orders/{order}', 'GET store/customers']],
+        'orders' => ['name' => 'Đơn hàng', 'about' => 'Xem và xử lý đơn, xác nhận tiền, xem khách hàng bán lẻ, xem và ẩn đánh giá',
+            'allow' => ['GET store/orders', 'GET store/orders/{order}', 'PATCH store/orders/{order}', 'GET store/customers', 'GET store/reviews', 'PATCH store/reviews/{review}']],
         'catalog' => ['name' => 'Hàng bán lẻ', 'about' => 'Giá, tồn kho, danh mục, quà đổi điểm, banner trên Mini App',
             'allow' => ['GET store/products', 'PUT products/{product}/retail', '* store/rewards', '* store/rewards/{reward}',
                 '* store/categories', '* store/categories/{category}', '* store/banners', '* store/banners/{banner}']],

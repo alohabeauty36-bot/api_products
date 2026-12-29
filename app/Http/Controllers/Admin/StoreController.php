@@ -6,6 +6,7 @@ use App\Exceptions\ApiException;
 use App\Http\Controllers\StoreController as PublicStore;
 use App\Models\Product;
 use App\Models\StoreOrder;
+use App\Models\StoreReview;
 use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Payment;
@@ -57,6 +58,43 @@ class StoreController
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(), 'counts' => ['total' => $page->total()],
             'items' => collect($page->items())->map(fn ($c) => ['buyer' => $c->buyer, 'orders' => (int) $c->orders, 'spent' => (int) $c->spent, 'points' => (int) $c->balance,
                 'last_at' => $last[$c->buyer]->created_at->toIso8601String()] + $last[$c->buyer]->only(['name', 'phone']))->all()]);
+    }
+
+    /** Đánh giá của khách, mới nhất trước. status: low từ 3 sao trở xuống, hidden đang ẩn. Tìm theo mã đơn, mã sản phẩm hoặc chữ trong bình luận. */
+    public function reviews(Request $request): JsonResponse
+    {
+        $q = trim((string) $request->query('q'));
+        $like = '%'.addcslashes($q, '%_\\').'%';
+        $low = fn ($query) => $query->where('stars', '<=', 3);
+        $hidden = fn ($query) => $query->whereNotNull('hidden_at');
+        $page = StoreReview::query()->when($request->query('status') === 'low', $low)->when($request->query('status') === 'hidden', $hidden)
+            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereAny(['product_id', 'comment'], 'like', $like)->orWhereIn('order_id', StoreOrder::query()->search($q)->select('id'))))
+            ->orderByDesc('id')->paginate(self::PER_PAGE);
+
+        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(),
+            'counts' => ['total' => StoreReview::query()->count(), 'low' => $low(StoreReview::query())->count(), 'hidden' => $hidden(StoreReview::query())->count()],
+            'items' => $this->reviewRows(collect($page->items()))]);
+    }
+
+    /** Ẩn đánh giá vi phạm hoặc hiện lại. Bắt buộc có lý do, khách viết đánh giá thấy lý do này. */
+    public function updateReview(Request $request, int $review): JsonResponse
+    {
+        $data = $request->validate(['hidden' => 'required|boolean', 'reason' => 'required_if_accepted:hidden|nullable|string|max:200'],
+            ['reason.required_if_accepted' => 'Chọn lý do ẩn đánh giá này.'], ['reason' => 'lý do']);
+        $review = StoreReview::query()->find($review) ?? throw ApiException::notFound('Đánh giá này đã bị xóa. Tải lại trang để xem danh sách mới.');
+        $review->update($data['hidden'] ? ['hidden_at' => now(), 'hidden_by' => (string) $request->attributes->get('account')->username, 'hidden_reason' => $data['reason']]
+            : ['hidden_at' => null, 'hidden_by' => '', 'hidden_reason' => '']);
+
+        return response()->json($this->reviewRows(collect([$review]))[0]);
+    }
+
+    private function reviewRows(Collection $reviews): array
+    {
+        $orders = StoreOrder::query()->findMany($reviews->pluck('order_id'), ['id', 'code', 'items'])->keyBy('id');
+
+        return $reviews->map(fn (StoreReview $r) => $r->toApi() + ['product_id' => $r->product_id, 'order_id' => $r->order_id, 'order_code' => $orders[$r->order_id]->code,
+            'product' => collect($orders[$r->order_id]->items)->firstWhere('product_id', $r->product_id)['name'] ?? $r->product_id,
+            'hidden_at' => $r->hidden_at?->toIso8601String(), 'hidden_by' => $r->hidden_by, 'hidden_reason' => $r->hidden_reason])->values()->all();
     }
 
     /** Xóa dữ liệu của một khách theo yêu cầu. Mã Zalo gửi trong nội dung, không nằm trên địa chỉ, để nhật ký API không ghi lại. */

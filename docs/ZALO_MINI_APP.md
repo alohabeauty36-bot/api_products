@@ -57,11 +57,14 @@ Khách quét mã QR trên thẻ thì mở Mini App ở Trang chủ. Mọi thẻ 
 | `GET /store` | `getStore` | Không |
 | `GET /store/products?page=` | `getProducts` | Không |
 | `GET /store/products/{id}` | `getProduct` | Không |
+| `GET /store/products/{id}/reviews?page=&stars=` | `getReviews`, mới nhất trước | Không |
 | `GET /store/banners` | `getBanners` | Không |
 | `GET /store/categories` | `getCategories` | Không |
 | `GET /store/best-sellers` | `getBestSellers` | Không |
 | `POST /store/login` | `api.ts` tự gọi | Không |
 | `GET /store/points` | `getPoints` | Có |
+| `GET /store/reviews` | `getMyReviews` | Có |
+| `POST /store/reviews` | `sendReview` | Có |
 | `POST /store/orders` | `createOrder` | Có |
 | `GET /store/orders?page=&status=` | `getOrders`, mới nhất trước | Có |
 | `GET /store/orders/{code}` | `getOrder` | Có |
@@ -82,6 +85,10 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - `variants` khác trống là món bán theo phân loại (combo 1 hộp, 2 hộp...): khách phải chọn một loại, mỗi loại có `price`, `old_price`, `sale_until`, `in_stock` riêng. `variant_name` là tên nhóm, ghi phía trên các lựa chọn, trống thì ghi "Phân loại". Loại hết hàng vẫn hiện nhưng không bấm được.
 - Món có `variants` thì `price`, `old_price`, `sale_until` bên ngoài là của loại rẻ nhất còn hàng: ở danh sách ghi "Từ", nút thêm nhanh thì mở trang sản phẩm để chọn loại.
 - `items[].variant_id` khi đặt hàng là `id` của loại khách chọn. Không gửi thì máy chủ bán loại rẻ nhất còn hàng. Loại đã bị xóa hoặc không đủ hàng thì lỗi `OUT_OF_STOCK`. Trong đơn, `name` đã có sẵn tên loại, ví dụ `Trà hoa cúc (2 Hộp)`.
+- `rating` của sản phẩm là điểm trung bình và số đánh giá. `total` bằng 0 thì không hiện sao ở danh sách.
+- Đánh giá chỉ có sao (1 đến 5) và bình luận tối đa 500 ký tự, không có ảnh. Chỉ tài khoản có đơn `done` chứa sản phẩm mới gửi được, mỗi tài khoản một đánh giá cho mỗi sản phẩm, gửi lại là sửa. Hiện ngay, không chờ duyệt.
+- `name` của đánh giá là tên người nhận đã che (`L***n`), trống khi khách chọn ẩn tên. `comment` là chữ thường có xuống dòng, không dùng `dangerouslySetInnerHTML`.
+- `GET /store/reviews` trả món khách đã nhận và còn bán. `review` là `null` khi chưa đánh giá. `hidden` là cửa hàng đã ẩn vì vi phạm: vẫn hiện cho chính khách đó, kèm `hidden_reason`.
 - `sale_until` là lúc hết giảm giá, `null` là không giảm hoặc chưa định ngày.
 - `GET /store/best-sellers` trả tối đa 10 món còn hàng, bán nhiều nhất trước, tính từ đơn cửa hàng đã xác nhận trong 90 ngày. Dưới 3 món hoặc lỗi thì ẩn kệ Bán chạy.
 - Phí giao: tiền hàng sau khi trừ voucher đạt `free_ship_from` (lớn hơn 0) thì miễn phí. Không thì theo khu vực trong `shipping_zones` có tỉnh thành khách chọn, tỉnh thành không thuộc khu vực nào tính `shipping_fee`.
@@ -122,6 +129,7 @@ Mọi lỗi có dạng `{"error": {"code": "...", "message": "..."}}`. `api.ts` 
 | 0 | `OFFLINE` | Hiện nút Thử lại. Chạy trên máy tính mà lỗi mọi lượt gọi thì kiểm tra proxy ở mục 4 |
 | 401 | `TOKEN_INVALID` | `api.ts` tự đăng nhập lại một lần |
 | 401 | `ZALO_LOGIN_FAILED` | Hiện `message`, có nút Thử lại |
+| 403 | `REVIEW_NOT_ALLOWED` | Khách chưa nhận món này nên chưa đánh giá được. Hiện `message` |
 | 404 | `NOT_FOUND` | Sản phẩm hoặc đơn không còn, quay lại danh sách |
 | 409 | `OUT_OF_STOCK` | Hiện `message`, quay về giỏ. `extra.product_id` là sản phẩm hết hàng |
 | 409 | `REWARD_UNAVAILABLE` | Hết món, thiếu điểm, hoặc voucher lớn hơn tiền hàng. Hiện `message`, bỏ chọn món, gọi lại `getPoints` |
@@ -215,6 +223,13 @@ export const getBanners = () => call<{ items: Banner[] }>("GET", "/store/banners
 export const getCategories = () => call<{ items: Category[] }>("GET", "/store/categories");
 /** Món bán nhiều nhất, còn hàng. Máy chủ bản cũ chưa có API này thì trả lỗi, trang chủ tự ẩn kệ. */
 export const getBestSellers = () => call<{ items: ProductCard[] }>("GET", "/store/best-sellers");
+/** Đánh giá của một sản phẩm, mới nhất trước. stars: các mức sao cách nhau dấu phẩy, trống là tất cả. */
+export const getReviews = (productId: string, page = 1, stars = "") =>
+  call<Page<Review> & { summary: ReviewSummary }>("GET", `/store/products/${productId}/reviews?page=${page}${stars && `&stars=${stars}`}`);
+/** Món khách đã nhận, chưa đánh giá đứng trước. Máy chủ bản cũ chưa có API này thì trả lỗi, app tự ẩn phần viết đánh giá. */
+export const getMyReviews = () => callAsBuyer<{ items: MyReviewItem[] }>("GET", "/store/reviews");
+/** Gửi lại cho cùng sản phẩm thì sửa đánh giá cũ. */
+export const sendReview = (review: { product_id: string; stars: number; comment: string; hide_name: boolean }) => callAsBuyer<MyReview>("POST", "/store/reviews", review);
 export const getPoints = () => callAsBuyer<Points>("GET", "/store/points");
 /** status: các trạng thái cách nhau dấu phẩy, trống là mọi đơn. */
 export const getOrders = (page = 1, status = "") =>
@@ -242,13 +257,19 @@ export type Category = { id: number; name: string };
 /** Một phân loại (combo) của sản phẩm, giá riêng từng loại. */
 export type Variant = { id: number; name: string; price: number; old_price: number | null; sale_until: string | null; in_stock: boolean };
 /** product_line: tên danh mục, trống là chưa xếp. old_price: giá gốc khi đang giảm, null là không giảm. sale_until: lúc hết giảm, null là chưa định.
- * variants: các loại để khách chọn, trống là bán một loại; khi đó price là giá loại rẻ nhất còn hàng. variant_name: tên nhóm, ví dụ Combo. */
-export type ProductCard = { id: string; name: string; image: string; price: number; old_price?: number | null; sale_until?: string | null; in_stock: boolean; product_line: string; variant_name?: string; variants?: Variant[] };
+ * rating: điểm trung bình và số đánh giá, máy chủ bản cũ không có. variants: các loại để khách chọn, trống là bán một loại; khi đó price là giá loại rẻ nhất còn hàng. variant_name: tên nhóm, ví dụ Combo. */
+export type ProductCard = { id: string; name: string; image: string; price: number; old_price?: number | null; sale_until?: string | null; in_stock: boolean; product_line: string; variant_name?: string; variants?: Variant[]; rating?: { average: number; total: number } };
 export type ProductDetail = ProductCard & {
   description: string; images: string[];
   ingredients: string; pack_spec: string; weight: string; brand: string; origin: string;
   shelf_life: string; maker_name: string; maker_address: string;
 };
+/** name: tên đã che, trống là khách ẩn tên. variant: loại đã mua. */
+export type Review = { id: number; name: string; stars: number; comment: string; variant: string; created_at: string };
+export type ReviewSummary = { average: number; total: number; stars: Record<1 | 2 | 3 | 4 | 5, number> };
+/** hidden: cửa hàng đã ẩn vì vi phạm, hidden_reason là lý do. */
+export type MyReview = Review & { hide_name: boolean; hidden: boolean; hidden_reason: string };
+export type MyReviewItem = { product_id: string; name: string; image: string; variant: string; review: MyReview | null };
 export type Banner = {
   id: number; image: string; alt: string;
   link: { type: "product" | "line" | "points" | "none"; value: string };
@@ -318,6 +339,9 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 | Trang chủ | Ô tìm kiếm, banner chạy, biểu tượng danh mục, ưu đãi đơn đầu tiên, dải điểm, kệ Đang giảm giá (thành Flash Sale có đếm ngược khi mọi món giảm giá cùng hết hạn trong 3 ngày), kệ Bán chạy, lưới Gợi ý cho bạn. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getPoints` khi đã quan tâm |
 | Danh mục | Chọn danh mục hoặc Đang giảm giá, lưới sản phẩm | `getProducts`, `getCategories` |
 | Chi tiết | Ảnh, giá, tên, chọn combo (phân loại) kèm số tiền giảm so với giá gốc, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút Mua ngay (chỉ đặt món này, giỏ giữ nguyên), nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
+| Đánh giá | Điểm trung bình, số đánh giá từng mức sao, lọc theo sao, danh sách bình luận. Khách đã nhận món thì có nút viết hoặc sửa. Hai đánh giá mới nhất cũng hiện ở Chi tiết | `getReviews`, `getMyReviews` |
+| Viết đánh giá | Chấm sao (bắt buộc), bình luận, câu bấm nhanh chép vào ô bình luận, ẩn tên. Mở từ Tài khoản, Chi tiết đơn, Đánh giá | `getMyReviews`, `sendReview` |
+| Đánh giá của tôi | Món chờ đánh giá, đánh giá đã viết | `getMyReviews` |
 | Giỏ hàng | Tích chọn món muốn đặt, đổi số lượng, xóa, tạm tính, phí giao hàng, còn thiếu bao nhiêu thì được miễn phí giao, nút Đặt hàng | `getProduct`, `getStore` |
 | Đặt hàng | Tên, số điện thoại, tỉnh thành, xã phường, số nhà, khu vực giao hàng khi khu vực chưa xếp tỉnh thành, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
 | Đơn mua | Lọc theo trạng thái, danh sách đơn: mã, ngày, ảnh, tổng tiền, trạng thái, nút Mua lại. Mục Đã giao là Lịch sử mua hàng | `getOrders` |
@@ -362,6 +386,7 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 - [ ] Đơn đã giao và đã thu tiền: màn hình Điểm tăng đúng `points` của đơn
 - [ ] Bấm Nhắn tin: mở đúng khung chat Zalo OA, có tin soạn sẵn
 - [ ] Đóng app rồi mở lại: giỏ hàng, yêu thích và thông tin nhận hàng còn nguyên
+- [ ] Đơn chưa giao thì không thấy nút đánh giá. Chuyển đơn sang Đã giao: Tài khoản hiện món chờ đánh giá, gửi xong thấy ngay ở trang sản phẩm, sửa lại không thành hai đánh giá
 - [ ] Người mua này không mở được đơn của người khác
 - [ ] Hủy đơn đang chờ xác nhận: tồn kho đúng loại, điểm và ưu đãi trả lại. Đơn đã xác nhận không còn nút Hủy đơn
 - [ ] Đơn chuyển khoản: quét mã QR ra đúng số tiền và nội dung `DH...`

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Account;
 use App\Models\StoreOrder;
+use App\Models\StoreReview;
 use App\Models\Token;
 use App\Services\Store;
 use App\Services\StoreErasure;
@@ -316,6 +317,74 @@ class StoreAdminTest extends TestCase
         $this->getJson('/v1/admin/store/orders?status=debt', $this->admin)->assertJsonCount(1, 'items')->assertJsonPath('counts.debt', 1);
     }
 
+    public function test_danh_gia_chi_khach_da_nhan_hang(): void
+    {
+        $url = '/v1/store/products/tra-hoa-cuc/reviews';
+        $send = fn (array $with = []) => $this->postJson('/v1/store/reviews', $with + ['product_id' => 'tra-hoa-cuc', 'stars' => 5, 'comment' => ' Thơm, mịn '], $this->me);
+        $this->postJson('/v1/store/reviews', ['product_id' => 'tra-hoa-cuc', 'stars' => 5])->assertStatus(401);
+        $this->assertApiError($send(), 403, 'REVIEW_NOT_ALLOWED');
+        $id = $this->order(['receiver' => ['name' => 'Nguyễn Thị Lan', 'phone' => '0912345678', 'address' => '1 Phố Huế']]);
+        $this->change($id, ['status' => 'shipping'])->assertOk();
+        $this->assertApiError($send(), 403, 'REVIEW_NOT_ALLOWED');
+        $this->getJson('/v1/store/reviews', $this->me)->assertOk()->assertExactJson(['items' => []]);
+        $this->change($id, ['status' => 'done'])->assertOk();
+        $this->getJson('/v1/store/reviews', $this->me)->assertOk()->assertJsonCount(1, 'items')->assertJsonPath('items.0.product_id', 'tra-hoa-cuc')->assertJsonPath('items.0.review', null);
+
+        foreach ([['stars' => 0], ['stars' => 6], ['stars' => null], ['comment' => str_repeat('a', 501)]] as $bad) {
+            $this->assertApiError($send($bad), 422, 'INVALID_INPUT');
+        }
+        $this->assertApiError($send(['product_id' => 'mon-chua-mua']), 403, 'REVIEW_NOT_ALLOWED');
+        $review = $send()->assertOk()->assertJson(['name' => 'L***n', 'stars' => 5, 'comment' => 'Thơm, mịn', 'hide_name' => false, 'hidden' => false])->json('id');
+        $shown = $this->getJson($url)->assertOk()->assertJsonPath('summary.average', 5)->assertJsonPath('summary.total', 1);
+        $this->assertStringNotContainsString('Nguyễn', $shown->content());
+        $this->assertSame(['id', 'name', 'stars', 'comment', 'variant', 'created_at'], array_keys($shown->json('items.0')), 'Không lộ mã Zalo, mã đơn');
+
+        // Gửi lại là sửa, không thành hai đánh giá
+        $send(['stars' => 2, 'comment' => null, 'hide_name' => true])->assertOk()->assertJson(['id' => $review, 'name' => '', 'comment' => '', 'hide_name' => true]);
+        $this->getJson($url)->assertJsonCount(1, 'items')->assertJsonPath('summary.stars.2', 1)->assertJsonPath('summary.stars.5', 0);
+        $this->getJson("$url?stars=5,4")->assertJsonCount(0, 'items')->assertJsonPath('summary.total', 1);
+        $this->getJson("$url?stars=1,2,3")->assertJsonCount(1, 'items');
+        $this->getJson('/v1/store/products/tra-hoa-cuc')->assertJsonPath('rating', ['average' => 2, 'total' => 1]);
+        $this->getJson('/v1/store/products')->assertJsonPath('items.0.rating.total', 1);
+        $this->assertApiError($this->getJson('/v1/store/products/khong-co/reviews'), 404, 'NOT_FOUND');
+
+        // Khách khác chưa mua thì không đánh giá được, điểm trung bình tính cả hai khi đã mua
+        $lan = $this->me;
+        DB::table('store_orders')->insert(['buyer' => '222', 'ref' => 'don-khac-1', 'code' => 'DH9', 'status' => 'done', 'method' => 'cod', 'shipping_fee' => 0, 'total' => 0, 'done_at' => now(), 'created_at' => now(), 'updated_at' => now()]
+            + array_intersect_key((array) DB::table('store_orders')->find($id), array_flip(['items', 'name', 'phone', 'address', 'note'])));
+        DB::table('store_reviews')->insert(['product_id' => 'tra-hoa-cuc', 'buyer' => '222', 'order_id' => DB::table('store_orders')->where('code', 'DH9')->value('id'), 'stars' => 5, 'created_at' => now(), 'updated_at' => now()]);
+        $this->getJson($url)->assertJsonPath('summary.average', 3.5)->assertJsonPath('summary.total', 2);
+        $this->getJson('/v1/store/reviews', $lan)->assertJsonPath('items.0.review.id', $review);
+
+        // Trang quản trị: lọc, tìm, ẩn phải có lý do
+        $admin = '/v1/admin/store/reviews';
+        $this->getJson("$admin?status=low", $this->admin)->assertOk()->assertJson(['total' => 1, 'counts' => ['total' => 2, 'low' => 1, 'hidden' => 0], 'items' => [['id' => $review, 'order_code' => $this->code($id), 'product' => 'Trà hoa cúc số 0']]]);
+        $this->getJson("$admin?q=".$this->code($id), $this->admin)->assertJsonPath('total', 1);
+        $this->assertApiError($this->patchJson("$admin/$review", ['hidden' => true], $this->admin), 422, 'INVALID_INPUT');
+        $this->patchJson("$admin/$review", ['hidden' => true, 'reason' => 'Quảng cáo, spam'], $this->admin)->assertOk()->assertJsonPath('hidden_by', 'chu');
+        $this->getJson($url)->assertJsonCount(1, 'items')->assertJsonPath('summary.total', 1);
+        $this->getJson('/v1/store/products/tra-hoa-cuc')->assertJsonPath('rating.average', 5);
+        $this->getJson('/v1/store/reviews', $lan)->assertJsonPath('items.0.review.hidden_reason', 'Quảng cáo, spam');
+        $send(['stars' => 4])->assertOk()->assertJsonPath('hidden', true);      // sửa không làm đánh giá đang ẩn hiện lại
+        $this->patchJson("$admin/$review", ['hidden' => false], $this->admin)->assertOk()->assertJsonPath('hidden_reason', '');
+        $this->getJson($url)->assertJsonPath('summary.average', 4.5);
+        $this->assertApiError($this->patchJson("$admin/999999", ['hidden' => false], $this->admin), 404, 'NOT_FOUND');
+    }
+
+    public function test_danh_gia_ten_da_che_va_loai_da_mua(): void
+    {
+        $this->assertSame(['L***n', 'A***', '', 'Đ***c', 'M***ẹ'], array_map(StoreReview::mask(...), ['Nguyễn Thị Lan', 'A', '  ', 'đức', 'Chị  mẹ']));
+        $kinds = $this->retail(['variant_name' => 'Combo', 'variants' => [['name' => '1 Hộp', 'price' => 50000, 'stock' => 5], ['name' => '2 Hộp', 'price' => 90000, 'stock' => 5]]])->assertOk()->json('retail.variants');
+        $id = $this->order(['items' => [['product_id' => 'tra-hoa-cuc', 'variant_id' => $kinds[1]['id'], 'quantity' => 1]]]);
+        $this->change($id, ['status' => 'done'])->assertOk();
+        $this->getJson('/v1/store/reviews', $this->me)->assertJsonPath('items.0.variant', '2 Hộp');
+        $this->postJson('/v1/store/reviews', ['product_id' => 'tra-hoa-cuc', 'stars' => 3], $this->me)->assertOk()->assertJsonPath('variant', '2 Hộp');
+        // Thôi bán thì không hiện nữa
+        $this->retail(['price' => null])->assertOk();
+        $this->getJson('/v1/store/reviews', $this->me)->assertExactJson(['items' => []]);
+        $this->assertApiError($this->postJson('/v1/store/reviews', ['product_id' => 'tra-hoa-cuc', 'stars' => 3], $this->me), 404, 'NOT_FOUND');
+    }
+
     public function test_nhan_vien_chi_lam_duoc_viec_trong_quyen(): void
     {
         $new = ['username' => 'nv1', 'password' => 'mat-khau-dai', 'plan' => 'admin'];
@@ -365,7 +434,7 @@ class StoreAdminTest extends TestCase
         $this->change($dropped, ['status' => 'canceled', 'reason' => 'Chị Lan đổi ý'])->assertOk();
         $revenue = $this->getJson('/v1/admin/store/report', $this->admin)->json('totals');
 
-        $this->erase()->assertOk()->assertJson(['orders' => 2, 'held' => 1])->assertJsonPath('held_until', now()->addYears(3)->startOfSecond()->toIso8601String());
+        $this->erase()->assertOk()->assertJson(['orders' => 2, 'held' => 1])->assertJsonPath('held_until', StoreOrder::query()->find($sold)->created_at->addYears(3)->toIso8601String());
 
         // Khách không còn trong danh sách, đăng nhập lại như người mới
         $this->getJson('/v1/admin/store/customers', $this->admin)->assertJsonPath('total', 0);
@@ -398,6 +467,21 @@ class StoreAdminTest extends TestCase
         $this->assertSame(['', '', '', 320000], [$row->name, $row->phone, $row->address, $row->total]);
         $this->assertSame($row->code, DB::table('payments')->value('content'));
         $this->postJson("/v1/admin/store/orders/$sold/receiver", [], $this->adminHeaders())->assertStatus(404);
+    }
+
+    public function test_xoa_khach_thi_xoa_danh_gia_va_tinh_lai_diem_sao(): void
+    {
+        $id = $this->order();
+        $this->change($id, ['status' => 'done', 'payment' => 'paid'])->assertOk();
+        $this->postJson('/v1/store/reviews', ['product_id' => 'tra-hoa-cuc', 'stars' => 1, 'comment' => 'Chị Lan chê'], $this->me)->assertOk();
+        DB::table('store_reviews')->insert(['product_id' => 'tra-hoa-cuc', 'buyer' => '222', 'order_id' => $id, 'stars' => 5, 'created_at' => now(), 'updated_at' => now()]);
+        $this->getJson('/v1/store/products/tra-hoa-cuc')->assertJsonPath('rating', ['average' => 3, 'total' => 2]);
+
+        $this->erase()->assertOk();
+
+        $this->assertSame(['222'], DB::table('store_reviews')->pluck('buyer')->all());
+        $this->getJson('/v1/store/products/tra-hoa-cuc')->assertJsonPath('rating', ['average' => 5, 'total' => 1]);
+        $this->getJson('/v1/store/reviews', $this->me)->assertExactJson(['items' => []]);
     }
 
     public function test_chua_xoa_khach_khi_don_con_do_dang(): void

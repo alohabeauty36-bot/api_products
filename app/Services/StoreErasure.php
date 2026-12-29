@@ -4,13 +4,14 @@ namespace App\Services;
 
 use App\Exceptions\ApiException;
 use App\Models\StoreOrder;
+use App\Models\StoreReview;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
  * Xóa dữ liệu người mua lẻ khi khách yêu cầu, theo mục Quyền của bạn trong chính sách bảo mật của Mini App.
- * Xóa ngay: tài khoản Zalo, điểm, ghi chú, và người nhận ở đơn không thành. Đơn đã bán phải giữ người nhận đủ KEEP_YEARS nên ẩn đi,
+ * Xóa ngay: tài khoản Zalo, điểm, đánh giá, ghi chú, và người nhận ở đơn không thành. Đơn đã bán phải giữ người nhận đủ KEEP_YEARS nên ẩn đi,
  * tới hạn thì tự xóa. Mã đơn, sản phẩm, số tiền giữ lại cho kế toán, thuế vì không còn gắn với ai.
  */
 class StoreErasure
@@ -47,6 +48,8 @@ class StoreErasure
                     self::wipe($order);
                 }
             }
+
+            StoreReview::query()->where('buyer', $buyer)->delete();
 
             return ['orders' => $orders->count(), 'held' => count($held), 'held_until' => $held ? max($held)->toIso8601String() : null];
         }, 3);
