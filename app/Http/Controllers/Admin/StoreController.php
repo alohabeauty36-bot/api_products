@@ -12,7 +12,9 @@ use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Payment;
 use App\Services\Store;
+use App\Services\StoreCare;
 use App\Services\StoreErasure;
+use App\Services\StoreLoyalty;
 use App\Services\StoreWheel;
 use App\Services\Telegram;
 use App\Services\ZaloMessage;
@@ -49,19 +51,46 @@ class StoreController
             'items' => collect($page->items())->map($this->row(...))->all()]);
     }
 
-    /** Người mua lẻ, ai mua gần nhất đứng trước. Tên và số điện thoại lấy từ đơn mới nhất; tìm bằng mã đơn hoặc số điện thoại đầy đủ vì hai cột đó mã hóa. */
+    /**
+     * Người mua lẻ. status: loyal khách thân thiết, away lâu chưa quay lại (StoreCare), bỏ trống là mọi khách, ai mua gần nhất đứng trước.
+     * Tên và số điện thoại lấy từ đơn mới nhất; tìm bằng mã đơn hoặc số điện thoại đầy đủ vì hai cột đó mã hóa.
+     */
     public function customers(Request $request): JsonResponse
     {
         $q = trim((string) $request->query('q'));
-        $page = StoreOrder::query()->whereNull('erase_at')->when($q !== '', fn ($query) => $query->whereIn('buyer', StoreOrder::query()->search($q)->select('buyer')))
-            ->selectRaw("buyer, max(id) as last_id, count(*) as orders, sum(case when payment = 'paid' then total else 0 end) as spent, ".StoreOrder::BALANCE.' as balance')
-            ->groupBy('buyer')->orderByDesc('last_id')->toBase()->paginate(self::PER_PAGE);
-        $invited = StoreOrder::invited(collect($page->items())->pluck('buyer')->all());
+        $page = StoreCare::buyers((string) $request->query('status'), $q)->toBase()->paginate(self::PER_PAGE);
+        $buyers = collect($page->items())->pluck('buyer')->all();
+        $invited = StoreOrder::invited($buyers);
+        $contacts = StoreCare::contacts($buyers);
         $last = StoreOrder::query()->findMany(collect($page->items())->pluck('last_id'))->keyBy('buyer');
 
-        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(), 'counts' => ['total' => $page->total()],
+        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(),
+            'counts' => ['total' => StoreCare::count('', $q), 'loyal' => StoreCare::count('loyal', $q), 'away' => StoreCare::count('away', $q)],
             'items' => collect($page->items())->map(fn ($c) => ['buyer' => $c->buyer, 'orders' => (int) $c->orders, 'spent' => (int) $c->spent, 'points' => (int) $c->balance + (int) ($invited[$c->buyer] ?? 0),
-                'last_at' => $last[$c->buyer]->created_at->toIso8601String()] + $last[$c->buyer]->only(['name', 'phone']))->all()]);
+                'bought' => (int) $c->bought, 'goods' => (int) $c->goods, 'tier' => StoreLoyalty::name((int) $c->goods), 'last_at' => $last[$c->buyer]->created_at->toIso8601String()]
+                + $last[$c->buyer]->only(['name', 'phone']) + ($contacts[$c->buyer] ?? ['stopped' => false, 'contact' => null]))->all()]);
+    }
+
+    /** Ghi một lần nhắn khách; kind voucher thì tạo mã tặng riêng. Trang quản trị soạn sẵn tin, chủ cửa hàng tự gửi trên Zalo. Mã Zalo gửi trong nội dung như eraseCustomer. */
+    public function contactCustomer(Request $request): JsonResponse
+    {
+        $data = $request->validate(['buyer' => 'required|string|max:64', 'kind' => ['required', Rule::in(['thanks', 'voucher'])],
+            'discount' => 'required_if:kind,voucher|nullable|integer|min:1000|max:1000000000', 'min_goods' => 'required_if:kind,voucher|nullable|integer|gt:discount|max:1000000000',
+            'days' => 'required_if:kind,voucher|nullable|integer|min:1|max:365'],
+            ['min_goods.gt' => 'Đơn tối thiểu phải lớn hơn số tiền giảm.', 'required_if' => 'Tặng voucher thì cần điền :attribute.'],
+            ['buyer' => 'mã khách', 'kind' => 'loại tin', 'discount' => 'số tiền giảm', 'min_goods' => 'đơn tối thiểu', 'days' => 'số ngày dùng']);
+        $coupon = StoreCare::contact($data['buyer'], $data['kind'], (string) $request->attributes->get('account')->username, (int) ($data['discount'] ?? 0), (int) ($data['min_goods'] ?? 0), (int) ($data['days'] ?? 0));
+
+        return response()->json(['coupon' => $coupon?->toApi()]);
+    }
+
+    /** Khách báo không muốn nhận tin, hoặc đồng ý nhận lại. */
+    public function stopCustomer(Request $request): JsonResponse
+    {
+        $data = $request->validate(['buyer' => 'required|string|max:64', 'stopped' => 'required|boolean'], [], ['buyer' => 'mã khách', 'stopped' => 'lựa chọn']);
+        StoreCare::stop($data['buyer'], (bool) $data['stopped'], (string) $request->attributes->get('account')->username);
+
+        return response()->json(['stopped' => (bool) $data['stopped']]);
     }
 
     /** Đánh giá của khách, mới nhất trước. status: low từ 3 sao trở xuống, hidden đang ẩn. Tìm theo mã đơn, mã sản phẩm hoặc chữ trong bình luận. */
@@ -147,7 +176,7 @@ class StoreController
     public function coupons(): JsonResponse
     {
         $used = fn ($query) => StoreOrder::query()->where('status', '<>', 'canceled')->whereIn('coupon_id', $query->select('id'));
-        $gifts = fn (bool $wheel) => StoreCoupon::query()->whereNotNull('buyer')->whereIn('order_id', DB::table('store_spins')->select('order_id'), 'and', ! $wheel);
+        $gifts = fn (bool $wheel) => StoreCoupon::query()->whereNotNull('buyer')->whereNotNull('order_id')->whereIn('order_id', DB::table('store_spins')->select('order_id'), 'and', ! $wheel);
         $counts = $used(StoreCoupon::query()->whereNull('buyer'))->groupBy('coupon_id')->selectRaw('coupon_id, count(*) as n')->pluck('n', 'coupon_id');
 
         return response()->json(['items' => StoreCoupon::query()->whereNull('buyer')->orderByDesc('id')->get()->map(fn (StoreCoupon $c) => ['ends_on' => $c->ends_at?->format('Y-m-d'), 'used' => $n = (int) ($counts[$c->id] ?? 0),
@@ -158,6 +187,7 @@ class StoreController
                 default => 'running',
             }] + $c->only(['id', 'code', 'name', 'discount', 'min_goods', 'total_limit', 'buyer_limit', 'listed', 'active'])),
             'thanks' => ['given' => $gifts(false)->count(), 'used' => $used($gifts(false))->count()],
+            'care' => ['given' => ($care = StoreCoupon::query()->whereNotNull('buyer')->whereNull('order_id'))->count(), 'used' => $used($care)->count()],
             'wheel' => ['given' => DB::table('store_spins')->count(), 'used' => $used($gifts(true))->count(), 'spent' => StoreWheel::spent(), 'budget' => Store::config()['wheel_budget'], 'on' => Store::config()['wheel_on'], 'open' => StoreWheel::show() !== null]]);
     }
 
