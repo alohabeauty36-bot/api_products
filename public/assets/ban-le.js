@@ -86,7 +86,7 @@ async function showStore(main, tab) {
     const items = h('div', {}, !conf.enabled && h('div', { className: 'notice act' }, 'Cửa hàng chưa mở nên Mini App báo "Cửa hàng đang tạm nghỉ" và chưa hiện sản phẩm nào.', owner && button('Mở Cài đặt cửa hàng', () => view.show('cai-dat'))),
         h('div', { className: 'head' }, h('p', { className: 'muted' }, 'Bấm vào sản phẩm để đặt giá và tồn kho. Sản phẩm có giá, còn hàng thì hiện trên Mini App ngay.'),
             can('products') && button('Thêm sản phẩm', () => productDialog(null, goods.load, '', true), 'primary')), goods.nodes);
-    const people = h('div', {}, h('p', { className: 'muted' }, `Khách thân thiết là khách có từ 2 đơn đã giao và đã thu tiền, ai mua nhiều đứng trước. Lâu chưa quay lại là khách từng mua mà 60 ngày chưa đặt đơn mới.${owner ? ' Bấm vào khách để nhắn cảm ơn hoặc tặng voucher.' : ''}`), buyers.nodes);
+    const people = h('div', {}, h('p', { className: 'muted' }, `Khách thân thiết là khách có từ 2 đơn đã giao và đã thu tiền, ai mua nhiều đứng trước. Lâu chưa quay lại là khách từng mua mà 60 ngày chưa đặt đơn mới.${owner ? ' Bấm vào khách để nhắn cảm ơn hoặc tặng voucher. Voucher chỉ tặng được khách đã đồng ý nhận tin ưu đãi, khi đặt hàng hoặc ở mục Tài khoản của Mini App.' : ''}`), buyers.nodes);
     const opinions = h('div', {}, h('p', { className: 'muted' }, 'Chỉ khách có đơn Đã giao mới chấm sao và bình luận được, mỗi khách một đánh giá cho mỗi sản phẩm. Đánh giá hiện trên Mini App ngay, kèm tên đã che.'), reviews.nodes);
     const gifts = rewardList(rewards.items, conf.point_spend);
     const banners = h('div');
@@ -141,10 +141,15 @@ async function retailDialog(p, reload) {
 }
 
 const buyerList = () => listBox({ path: '/store/customers', filter: { q: '', status: '' }, search: 'Tìm khách bằng số điện thoại hoặc mã đơn', nested: true,
-    states: [['', 'Tất cả', 'total'], ['loyal', 'Khách thân thiết', 'loyal'], ['away', 'Lâu chưa quay lại', 'away']],
+    states: [['', 'Tất cả', 'total'], ['loyal', 'Khách thân thiết', 'loyal'], ['away', 'Lâu chưa quay lại', 'away'], ['agreed', 'Đồng ý nhận ưu đãi', 'agreed']],
     heads: ['Khách', 'Số đơn', 'Đã mua', 'Điểm còn lại', 'Mua gần nhất', 'Nhắn gần nhất'], empty: 'Chưa có khách nào mua hàng.',
     row: (c, reload) => ({ open: () => buyerDialog(c, reload), cells: [h('td', {}, link(c.name, () => buyerDialog(c, reload)), c.tier && [' ', tag(`Hạng ${c.tier}`, 'ok')], sub(c.phone)), num(c.orders), num(money(c.spent)), num(points(c.points)), time(c.last_at),
-        h('td', {}, c.stopped ? tag('Không nhận tin', 'warn') : c.contact ? day(c.contact.at) : '', c.contact && sub(contactText(c.contact)))] }) });
+        h('td', {}, c.stopped ? tag('Không nhận tin', 'warn') : c.agreed_at && tag('Nhận ưu đãi', 'ok'), ' ', c.contact && day(c.contact.at), c.contact && sub(contactText(c.contact)))] }) });
+
+/** Khách này nhận được tin gì, và làm sao để tặng được voucher. */
+const offersText = (c) => (c.stopped_self ? 'Khách đã tắt tin ưu đãi trong Mini App. Chỉ khách bật lại được, ở mục Tài khoản.' : c.stopped ? 'Khách đã báo không muốn nhận tin cảm ơn, voucher. Khách bật lại được ở mục Tài khoản của Mini App.'
+    : !c.agreed_at ? 'Chưa tặng voucher được vì khách chưa đồng ý nhận tin ưu đãi. Khách chọn khi đặt đơn tới, hoặc ở mục Tài khoản của Mini App.'
+        : `Khách đồng ý nhận tin ưu đãi ngày ${day(c.agreed_at)}. ${c.offers_left ? `Tháng này còn tặng được ${c.offers_left} voucher.` : 'Tháng này đã tặng đủ số voucher đã hứa với khách, sang tháng sau tặng tiếp.'}`);
 
 const contactText = (t) => (t.kind === 'voucher' ? `Tặng mã ${t.code}, ${t.used ? 'đã dùng' : 'chưa dùng'}` : 'Cảm ơn');
 
@@ -155,11 +160,12 @@ async function buyerDialog(c, reload) {
     const again = async () => { dlg.close(); await reload(); };
     const stop = async (stopped) => {
         await api('POST', '/store/customers/stop', { buyer: c.buyer, stopped });
-        toast(stopped ? 'Đã đánh dấu khách không nhận tin' : 'Đã bỏ đánh dấu, nhắn khách được rồi');
+        toast(stopped ? 'Đã đánh dấu khách không nhận tin' : 'Đã bỏ đánh dấu');
         await again();
     };
-    dlg.body.append(h('div', {}, owner && h('div', { className: 'bar gap' }, ...(c.stopped ? [h('span', { className: 'muted' }, 'Khách không muốn nhận tin cảm ơn, voucher.'), button('Khách đồng ý nhận lại', () => stop(false))]
-        : [button('Nhắn cảm ơn', () => contactBuyer(c, 'thanks', null, again), 'primary'), button('Tặng voucher', () => voucherDialog(c, again)), button('Khách không muốn nhận tin', () => stop(true))])),
+    dlg.body.append(h('div', {}, owner && h('div', { className: 'bar gap' }, ...clean(c.stopped ? [!c.stopped_self && button('Bỏ đánh dấu nhầm', () => stop(false))]
+        : [button('Nhắn cảm ơn', () => contactBuyer(c, 'thanks', null, again), 'primary'), c.agreed_at && c.offers_left > 0 && button('Tặng voucher', () => voucherDialog(c, again)), button('Khách không muốn nhận tin', () => stop(true))])),
+        owner && h('p', { className: 'muted' }, offersText(c)),
         h('div', {}, orders.nodes)), ...clean([owner && h('div', { className: 'foot' }, h('div', { className: 'bar' }, button('Xóa dữ liệu khách', () => eraseBuyer(c, dlg), 'danger')))]));
 }
 
@@ -181,9 +187,9 @@ async function contactBuyer(c, kind, data, again) {
     const { coupon } = await api('POST', '/store/customers/contact', { ...data, buyer: c.buyer, kind });
     try { await again(); } catch (err) { toast(err.message, true); }       // voucher đã tạo rồi, danh sách tải lại hỏng thì vẫn phải đưa tin
     const shop = settings.store.name || 'Cửa hàng';
-    const text = coupon ? `Chào ${c.name}, ${shop} cảm ơn bạn đã ủng hộ. Tặng riêng bạn mã ${coupon.code} giảm ${money(coupon.discount)} cho đơn từ ${money(coupon.min_goods)}, dùng đến hết ngày ${day(coupon.ends_at)}. Bạn mở Mini App ${shop}, chọn mã này khi đặt hàng nhé. Nếu không muốn nhận tin ưu đãi, bạn nhắn lại giúp shop.`
+    const text = coupon ? `Chào ${c.name}, ${shop} cảm ơn bạn đã ủng hộ. Tặng riêng bạn mã ${coupon.code} giảm ${money(coupon.discount)} cho đơn từ ${money(coupon.min_goods)}, dùng đến hết ngày ${day(coupon.ends_at)}. Bạn mở Mini App ${shop}, chọn mã này khi đặt hàng nhé. Không muốn nhận tin ưu đãi nữa, bạn trả lời Dừng hoặc tắt ở mục Tài khoản trong Mini App.`
         : `Chào ${c.name}, ${shop} cảm ơn bạn đã tin tưởng ủng hộ. Bạn dùng sản phẩm có hài lòng không? Cần góp ý hay hỗ trợ gì, bạn cứ nhắn shop nhé.`;
-    const dlg = dialog(coupon ? `Đã tạo voucher ${coupon.code}` : `Nhắn cảm ơn ${c.name}`, { note: 'Sửa tin nếu cần, bấm nút dưới đây để chép tin và mở Zalo của khách, rồi dán vào khung chat và gửi. Khách chặn tin từ người lạ thì gọi điện cho khách.' });
+    const dlg = dialog(coupon ? `Đã tạo voucher ${coupon.code}` : `Nhắn cảm ơn ${c.name}`, { note: 'Sửa tin nếu cần, bấm nút dưới đây để chép tin và mở Zalo của khách, rồi dán vào khung chat và gửi, trong khoảng 7 đến 22 giờ. Khách chặn tin từ người lạ thì gọi điện cho khách.' });
     const box = field('Tin gửi khách', '', text, { type: 'textarea', rows: 6 });
     const copy = () => {
         const area = box.querySelector('textarea');

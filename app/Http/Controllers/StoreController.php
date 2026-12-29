@@ -10,6 +10,7 @@ use App\Models\StoreReview;
 use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Store;
+use App\Services\StoreCare;
 use App\Services\StoreLoyalty;
 use App\Services\StoreErasure;
 use App\Services\StoreWheel;
@@ -63,7 +64,7 @@ class StoreController
         $config = Store::open();
 
         return response()->json(['logo' => MediaLink::imageUrl($config['logo'], self::LOGO_WIDTH)] + array_intersect_key($config, array_flip(['name', 'phone', 'shipping_fee', 'free_ship_from', 'shipping_zones']))
-            + ['first_order' => Store::firstOrder(), 'referral' => StoreLoyalty::referral(), 'wheel' => StoreWheel::show()]);
+            + ['first_order' => Store::firstOrder(), 'referral' => StoreLoyalty::referral(), 'wheel' => StoreWheel::show(), 'offers' => true]);
     }
 
     /** Banner đang bật. Trỏ tới sản phẩm đã thôi bán lẻ hoặc danh mục đã xóa thì vẫn hiện ảnh nhưng không mở gì. */
@@ -321,6 +322,20 @@ class StoreController
         return response()->json(StoreLoyalty::referralOf(Store::buyer($request->bearerToken())));
     }
 
+    /** Khách có đang đồng ý nhận tin ưu đãi không, null là chưa có đơn nào. Cửa hàng tạm nghỉ vẫn xem và tắt được. */
+    public function offers(Request $request): JsonResponse
+    {
+        return response()->json(['agreed' => StoreCare::agreed(Store::buyer($request->bearerToken()))]);
+    }
+
+    public function chooseOffers(Request $request): JsonResponse
+    {
+        $buyer = Store::buyer($request->bearerToken());
+        StoreCare::choose($buyer, (bool) $request->validate(['agreed' => 'required|boolean'], [], ['agreed' => 'lựa chọn'])['agreed']);
+
+        return $this->offers($request);
+    }
+
     /** Điểm của người mua và những thứ đổi được. */
     public function points(Request $request): JsonResponse
     {
@@ -352,6 +367,7 @@ class StoreController
             'coupon' => 'nullable|string|max:40|prohibits:reward_id',
             'coupon_discount' => 'nullable|integer|min:0',
             'referral' => 'nullable|string|max:20',
+            'offers' => 'nullable|boolean',
             'first_discount' => 'nullable|integer|min:0',
             'province' => 'nullable|string|max:10',
             'zone' => ['nullable', 'string', Rule::in(array_column(Store::config()['shipping_zones'], 'name'))],
@@ -444,6 +460,9 @@ class StoreController
             'reward' => $reward ? ['id' => $reward->id, 'name' => $reward->name, 'discount' => $reward->discount] + ($coupon ? ['coupon' => $coupon->code] : []) : null,
             'note' => (string) ($data['note'] ?? '')] + $data['receiver']);
         $order->log('Khách', 'Đặt đơn'.($referrer === null ? '' : ', được bạn bè giới thiệu. Mỗi bên thêm '.$config['referral_points'].' điểm khi đơn đã giao và đã thu tiền'));
+        if ($data['offers'] ?? false) {
+            StoreCare::choose($buyer, true);        // không tích thì giữ lựa chọn cũ, muốn tắt thì khách tắt ở mục Tài khoản
+        }
 
         return $order;
     }

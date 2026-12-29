@@ -52,7 +52,7 @@ class StoreController
     }
 
     /**
-     * Người mua lẻ. status: loyal khách thân thiết, away lâu chưa quay lại (StoreCare), bỏ trống là mọi khách, ai mua gần nhất đứng trước.
+     * Người mua lẻ. status: loyal khách thân thiết, away lâu chưa quay lại, agreed đồng ý nhận tin ưu đãi (StoreCare), bỏ trống là mọi khách, ai mua gần nhất đứng trước.
      * Tên và số điện thoại lấy từ đơn mới nhất; tìm bằng mã đơn hoặc số điện thoại đầy đủ vì hai cột đó mã hóa.
      */
     public function customers(Request $request): JsonResponse
@@ -65,10 +65,10 @@ class StoreController
         $last = StoreOrder::query()->findMany(collect($page->items())->pluck('last_id'))->keyBy('buyer');
 
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(),
-            'counts' => ['total' => StoreCare::count('', $q), 'loyal' => StoreCare::count('loyal', $q), 'away' => StoreCare::count('away', $q)],
+            'counts' => ['total' => StoreCare::count('', $q), 'loyal' => StoreCare::count('loyal', $q), 'away' => StoreCare::count('away', $q), 'agreed' => StoreCare::count('agreed', $q)],
             'items' => collect($page->items())->map(fn ($c) => ['buyer' => $c->buyer, 'orders' => (int) $c->orders, 'spent' => (int) $c->spent, 'points' => (int) $c->balance + (int) ($invited[$c->buyer] ?? 0),
                 'bought' => (int) $c->bought, 'goods' => (int) $c->goods, 'tier' => StoreLoyalty::name((int) $c->goods), 'last_at' => $last[$c->buyer]->created_at->toIso8601String()]
-                + $last[$c->buyer]->only(['name', 'phone']) + ($contacts[$c->buyer] ?? ['stopped' => false, 'contact' => null]))->all()]);
+                + $last[$c->buyer]->only(['name', 'phone']) + ($contacts[$c->buyer] ?? ['stopped' => false, 'stopped_self' => false, 'agreed_at' => null, 'offers_left' => StoreCare::OFFERS_PER_MONTH, 'contact' => null]))->all()]);
     }
 
     /** Ghi một lần nhắn khách; kind voucher thì tạo mã tặng riêng. Trang quản trị soạn sẵn tin, chủ cửa hàng tự gửi trên Zalo. Mã Zalo gửi trong nội dung như eraseCustomer. */
@@ -84,7 +84,7 @@ class StoreController
         return response()->json(['coupon' => $coupon?->toApi()]);
     }
 
-    /** Khách báo không muốn nhận tin, hoặc đồng ý nhận lại. */
+    /** Khách báo không muốn nhận tin, hoặc bỏ dấu đã đánh nhầm. */
     public function stopCustomer(Request $request): JsonResponse
     {
         $data = $request->validate(['buyer' => 'required|string|max:64', 'stopped' => 'required|boolean'], [], ['buyer' => 'mã khách', 'stopped' => 'lựa chọn']);
