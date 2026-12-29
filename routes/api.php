@@ -56,6 +56,7 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     Route::get('orders', [StoreController::class, 'orders']);
     Route::post('orders', [StoreController::class, 'store']);
     Route::get('orders/{code}', [StoreController::class, 'showOrder']);
+    Route::post('orders/{code}/cancel', [StoreController::class, 'cancelOrder']);
     Route::post('zalo/notify', [StoreController::class, 'notify']);
 });
 
