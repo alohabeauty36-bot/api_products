@@ -35,13 +35,13 @@ Tiền chưa chắc đã về ngay sau bước 7. Đừng ghi "Thanh toán thàn
 ### Quan tâm Zalo OA và đăng nhập
 
 - Mở app, xem hàng, thêm vào giỏ: không gọi API cần đăng nhập.
-- Tab Đơn hàng, tab Tài khoản, màn hình Điểm và phần đổi điểm ở màn hình đặt hàng hiện nút **Quan tâm Zalo OA**. Khách bấm thì gọi `followOA`, rồi `getUserInfo({ autoRequestPermission: true })` để lấy tên điền sẵn, sau đó mới gọi `getPoints`, `getOrders`. Khách không cho đọc tên vẫn đăng nhập.
+- Tab Tài khoản, màn hình Đơn mua, màn hình Điểm và phần đổi điểm ở màn hình đặt hàng hiện nút **Quan tâm Zalo OA**. Khách bấm thì gọi `followOA`, rồi `getUserInfo({ autoRequestPermission: true })` để lấy tên điền sẵn, sau đó mới gọi `getPoints`, `getOrders`. Khách không cho đọc tên vẫn đăng nhập.
 - Khách từ chối quan tâm (mã lỗi `-201`) vẫn đặt hàng được, và xem được đơn sau khi đặt.
 - Cần quyền Yêu cầu theo dõi Official Account và OA đã liên kết với ứng dụng Zalo.
 
 ### Thẻ khách hàng và điểm
 
-Khách quét mã QR trên thẻ thì mở Mini App ở trang Cửa hàng. Mọi thẻ dùng chung một mã, khách được nhận ra bằng tài khoản Zalo, nên Mini App không đọc mã thẻ. Mã QR in trên thẻ chứa link `https://zalo.me/s/<Mini App ID>/`.
+Khách quét mã QR trên thẻ thì mở Mini App ở Trang chủ. Mọi thẻ dùng chung một mã, khách được nhận ra bằng tài khoản Zalo, nên Mini App không đọc mã thẻ. Mã QR in trên thẻ chứa link `https://zalo.me/s/<Mini App ID>/`.
 
 - Đơn được cộng `points` điểm khi đã giao **và** đã thu tiền. Trước lúc đó ghi "Được N điểm khi hoàn tất đơn".
 - Đổi điểm ngay trong màn hình đặt hàng: khách chọn tối đa một món trong `rewards`, gửi `reward_id`. Điểm trừ khi đặt đơn thành công. Không có bước đổi riêng hay ví voucher.
@@ -125,7 +125,7 @@ Mọi lỗi có dạng `{"error": {"code": "...", "message": "..."}}`. `api.ts` 
 | 409 | `TOO_MANY_ORDERS` | Khách đang có 5 đơn chờ xác nhận. Hiện `message`, giữ giỏ |
 | 422 | `INVALID_INPUT` | `extra.fields` là lỗi từng ô (ví dụ `receiver.phone`), báo cạnh ô đó |
 | 429 | `RATE_LIMITED` | Hiện `message`, không tự gọi lại liên tục |
-| 503 | `STORE_CLOSED` | Cửa hàng tạm nghỉ: hiện `message` thay cho danh sách, tab Đơn hàng vẫn mở được |
+| 503 | `STORE_CLOSED` | Cửa hàng tạm nghỉ: hiện `message` thay cho danh sách, tab Tài khoản và màn hình Đơn mua vẫn mở được |
 | 503 | `API_DISABLED`, `MAINTENANCE`, `NEEDS_UPDATE` | Hiện `message` |
 | 5xx | khác | Hiện `message`, có nút Thử lại |
 
@@ -300,24 +300,25 @@ Trên trình duyệt máy tính, `getAccessToken`, thanh toán và `nativeStorag
 
 ## 5. Màn hình
 
-Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Tài khoản.
+Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đơn mua mở từ tab Tài khoản.
 
 | Màn hình | Nội dung | API |
 |---|---|---|
-| Cửa hàng | Ô tìm kiếm, banner chạy, ưu đãi đơn đầu tiên, dải điểm, kệ Đang giảm giá, kệ Bán chạy, menu và kệ theo danh mục. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getPoints` khi đã quan tâm |
-| Chi tiết | Ảnh, tên, giá, chọn phân loại, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
-| Giỏ hàng | Đổi số lượng, xóa, tạm tính, phí giao hàng, còn thiếu bao nhiêu thì được miễn phí giao, nút Đặt hàng | `getProduct`, `getStore` |
+| Trang chủ | Ô tìm kiếm, banner chạy, biểu tượng danh mục, ưu đãi đơn đầu tiên, dải điểm, kệ Đang giảm giá (thành Flash Sale có đếm ngược khi mọi món giảm giá cùng hết hạn trong 3 ngày), kệ Bán chạy, lưới Gợi ý cho bạn. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getPoints` khi đã quan tâm |
+| Danh mục | Chọn danh mục hoặc Đang giảm giá, lưới sản phẩm | `getProducts`, `getCategories` |
+| Chi tiết | Ảnh, giá, tên, chọn combo (phân loại) kèm số tiền giảm so với giá gốc, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút Mua ngay (chỉ đặt món này, giỏ giữ nguyên), nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
+| Giỏ hàng | Tích chọn món muốn đặt, đổi số lượng, xóa, tạm tính, phí giao hàng, còn thiếu bao nhiêu thì được miễn phí giao, nút Đặt hàng | `getProduct`, `getStore` |
 | Đặt hàng | Tên, số điện thoại, tỉnh thành, xã phường, số nhà, khu vực giao hàng khi khu vực chưa xếp tỉnh thành, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
-| Đơn hàng | Lọc theo trạng thái, danh sách đơn: mã, ngày, ảnh, tổng tiền, trạng thái, nút Mua lại. Mục Đã giao là Lịch sử mua hàng | `getOrders` |
+| Đơn mua | Lọc theo trạng thái, danh sách đơn: mã, ngày, ảnh, tổng tiền, trạng thái, nút Mua lại. Mục Đã giao là Lịch sử mua hàng | `getOrders` |
 | Chi tiết đơn | Tiến độ, vận đơn hoặc lý do hủy, thông tin chuyển khoản, sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, nút nhắn tin, gọi, mua lại | `getOrder`, `pay` |
 | Tài khoản | Tên, điểm, số đơn theo trạng thái, lối vào các màn hình dưới đây | `getPoints`, `getOrders` |
 | Điểm | Điểm đang có, cách tích điểm, danh sách quà và voucher. Đổi thì sang Giỏ hàng để đặt | `getPoints` |
 | Yêu thích | Các món đã bấm tim, lưu trên điện thoại | `getProduct` |
 | Thông tin nhận hàng | Tên, số điện thoại, địa chỉ (ba ô như màn hình Đặt hàng) điền sẵn khi đặt hàng, lưu trên điện thoại | Không |
 | Nhắn tin | Chọn chuyện cần hỏi, mở khung chat Zalo OA với tin soạn sẵn. Khách tự bấm gửi | `openChat`, `getOrders` |
-| Chính sách | Đơn vị bán, giao hàng, đổi trả, bảo mật | `getStore` |
+| Chính sách | Thông tin đơn vị bán và năm chính sách: bảo mật dữ liệu cá nhân, thanh toán, vận chuyển, kiểm hàng và đổi trả, giải quyết khiếu nại. Trang chủ cũng có danh sách này vì Nghị định 248/2026/NĐ-CP buộc đặt ở màn hình chính | `getStore` |
 
-- Khóa nút Đặt hàng khi đang gửi. Tạo đơn xong mới xóa giỏ.
+- Khóa nút Đặt hàng khi đang gửi. Tạo đơn xong mới xóa các món vừa đặt khỏi giỏ, món không tích thì giữ lại.
 - Khi mở giỏ, lấy lại giá mới của từng sản phẩm.
 - Ảnh dùng `loading="lazy"` và có kích thước cố định để trang không nhảy.
 - Danh sách sản phẩm giữ trong bộ nhớ khi chuyển tab, không tải lại.
@@ -327,7 +328,7 @@ Thanh dưới có 4 tab: Cửa hàng, Giỏ hàng, Đơn hàng, Tài khoản.
 - App có thanh toán **phải dùng Checkout SDK**, kể cả trả khi nhận hàng và chuyển khoản. Luôn mở `pay` trước, thông tin chuyển khoản trong chi tiết đơn chỉ để khách xem lại. Chuyển khoản trong Checkout SDK đang là bản Beta, nếu Zalo chưa cho dùng thì ẩn lựa chọn này, không bỏ qua `pay`.
 - Cho xem sản phẩm mà không bắt đăng nhập. Không làm form tên và mật khẩu.
 - Khách tự gõ số điện thoại. Ghi rõ ngay dưới ô: "Dùng để giao hàng và liên hệ về đơn". Không xin quyền lấy số điện thoại. Chỉ xin tên sau khi khách bấm Quan tâm Zalo OA.
-- Không dẫn ra trang ngoài. Phải có trang chính sách ghi đúng tên đơn vị bán, nội dung do chủ cửa hàng cung cấp.
+- Không dẫn ra trang ngoài. Phải có trang chính sách ghi đúng tên đơn vị bán, nội dung do chủ cửa hàng xác nhận. Cạnh nút Đặt hàng và nút Quan tâm Zalo OA có câu đồng ý dẫn tới chính sách.
 - Thực phẩm có thể phải nộp giấy tờ khi duyệt. Theo bài tổng hợp của bên thứ ba, ngành như thực phẩm chức năng bị xét kỹ hơn, nên hỏi Zalo trước. Không viết công dụng chữa bệnh.
 - Vùng bấm tối thiểu 44 x 44 pt, tối đa 4 tab dưới, việc lâu hơn 300 ms phải có dấu hiệu đang tải.
 - Gói tải lên tối đa 10 MB, mỗi file 3 MB.
