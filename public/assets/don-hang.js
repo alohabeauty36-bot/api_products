@@ -32,15 +32,15 @@ async function orderDialog(id, reload, tab = 'don') {
         !o.zalo_done && o.payment === 'unpaid' && alive && h('p', { className: 'notice' }, 'Zalo chưa báo khách xong bước thanh toán. Gọi khách hỏi lại trước khi xác nhận.'),
         o.method === 'bank' && o.payment === 'unpaid' && alive && h('p', { className: 'notice' }, `Chờ khoản ${money(o.total)} có nội dung ${o.code}. Thấy tiền trong app ngân hàng rồi mới bấm Đã nhận tiền.`),
         o.staff_note && h('p', { className: 'notice ok' }, `Ghi chú nội bộ: ${o.staff_note}`),
-        h('h3', {}, 'Người nhận'), h('p', {}, `${o.receiver.name}, `, h('a', { href: `tel:${o.receiver.phone}` }, o.receiver.phone), sub(o.receiver.address), o.zone && sub(`Khu vực: ${o.zone}`), o.note && sub(`Ghi chú của khách: ${o.note}`)),
+        h('h3', {}, 'Người nhận'), h('p', {}, o.receiver.name, o.receiver.phone && [', ', h('a', { href: `tel:${o.receiver.phone}` }, o.receiver.phone)], sub(o.receiver.address), o.erase_at && heldReceiver(o), o.zone && sub(`Khu vực: ${o.zone}`), o.note && sub(`Ghi chú của khách: ${o.note}`)),
         (o.carrier || o.tracking_code) && h('p', {}, 'Vận đơn: ', [o.carrier, o.tracking_code].filter(Boolean).join(', ')),
         table(['Sản phẩm', 'Giá', 'Số lượng', 'Thành tiền'], [...o.items.map((i) => [i.name, num(money(i.price)), num(i.quantity), num(money(i.price * i.quantity))]),
             ...(o.reward ? [[o.points_used ? `Đổi ${points(o.points_used)}: ${o.reward.name}` : o.reward.name, '', '', num(o.reward.discount ? `-${money(o.reward.discount)}` : 'Quà tặng')]] : []),
             ['Phí giao hàng', '', '', num(money(o.shipping_fee))], [h('b', {}, 'Tổng cộng'), '', '', num(h('b', {}, money(o.total)))]], ''),
-        o.points > 0 && alive && o.payment !== 'refunded' && h('p', { className: 'muted' }, `Khách được ${points(o.points)} khi đơn đã giao và đã thu tiền.`),
+        o.points > 0 && alive && !o.erase_at && o.payment !== 'refunded' && h('p', { className: 'muted' }, `Khách được ${points(o.points)} khi đơn đã giao và đã thu tiền.`),
         h('div', { className: 'foot' }, h('div', { className: 'bar' },
-            button('Lịch sử mua hàng', async () => buyerDialog((await api('GET', `/store/customers?q=${o.code}`)).items[0])),
-            alive && button('In phiếu giao', () => printSlip(o)),
+            !o.erase_at && button('Lịch sử mua hàng', async () => buyerDialog((await api('GET', `/store/customers?q=${o.code}`)).items[0])),
+            alive && !o.erase_at && button('In phiếu giao', () => printSlip(o)),
             alive && button(o.status === 'done' ? 'Khách trả hàng' : 'Hủy đơn', () => cancelDialog(o, save), 'danger'),
             o.payment === 'paid' && button('Đã hoàn tiền', async () => {
                 if (await ask('Đã trả tiền cho khách?', `Chỉ bấm sau khi đã chuyển trả ${money(o.total)}. Trang này không tự chuyển tiền.`, 'Đã hoàn tiền', true)) await save({ payment: 'refunded' });
@@ -61,6 +61,18 @@ async function orderDialog(id, reload, tab = 'don') {
     });
     const history = table(['Lúc', 'Người làm', 'Việc'], o.events.map((e) => [num(time(e.at)), e.by, h('td', { className: 'wide' }, e.text)]), 'Đơn cũ, đặt trước khi có lịch sử.');
     dlg.tabs([{ key: 'don', label: 'Đơn hàng', panel: main }, { key: 'sua', label: 'Sửa thông tin', panel: edit }, { key: 'lich-su', label: 'Lịch sử', panel: history }], tab);
+}
+
+/** Đơn của khách đã yêu cầu xóa: còn trong hạn giữ thì chủ xem lại được khi cần đối chiếu. */
+function heldReceiver(o) {
+    if (o.erased) return sub('Đã xóa hết thông tin người nhận.');
+    const box = h('div', { className: 'muted' }, `Đang giữ theo luật tới ${day(o.erase_at)}, sau đó tự xóa. `);
+    if (!settings.permissions) box.append(link('Xem người nhận', async () => {
+        if (!(await ask('Xem người nhận?', 'Chỉ xem khi cơ quan nhà nước yêu cầu hoặc có tranh chấp về đơn này. Lần xem được ghi vào lịch sử đơn.', 'Xem'))) return;
+        const r = await api('POST', `/store/orders/${o.id}/receiver`);
+        box.replaceChildren(`${r.name}, ${r.phone}, ${r.address}`);
+    }));
+    return box;
 }
 
 const deliveryFields = (o) => [h('div', { className: 'grid' }, field('Đơn vị giao', 'carrier', o.carrier, { options: [['', 'Chưa chọn'], ...new Set([...CARRIERS, o.carrier].filter(Boolean))].map((c) => (Array.isArray(c) ? c : [c, c])) }),

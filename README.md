@@ -170,6 +170,17 @@ Hủy đơn thì hàng tự trả về tồn kho, trừ khi bỏ tích. Hoàn ti
 
 **Khách hàng.** Tab **Khách hàng** có số đơn, tiền đã mua, điểm còn lại; bấm vào khách để xem lịch sử mua. Tên và số điện thoại lưu mã hóa nên chỉ tìm được bằng mã đơn.
 
+**Khách yêu cầu xóa dữ liệu.** Chính sách bảo mật hẹn trả lời trong 2 ngày làm việc và xóa xong trong 20 ngày. Hỏi khách một mã đơn, tìm mã đó ở tab **Khách hàng**, mở khách rồi bấm **Xóa dữ liệu khách** (chỉ chủ thấy nút này). Khách còn đơn chưa giao, chưa thu tiền hoặc chưa hoàn tiền thì phải xử lý xong trước. Xóa rồi không lấy lại được.
+
+| Dữ liệu | Khi bấm xóa |
+|---|---|
+| Liên kết với tài khoản Zalo, điểm, ghi chú của khách, ghi chú nội bộ | Xóa ngay. Khách mua lại thì là khách mới, có lại ưu đãi đơn đầu tiên |
+| Tên, số điện thoại, địa chỉ ở đơn hủy khi chưa giao, chưa thu tiền | Xóa ngay |
+| Tên, số điện thoại, địa chỉ ở đơn đã bán | Ẩn khỏi mọi danh sách và file Excel, giữ đủ 3 năm từ ngày đặt theo luật rồi tự xóa. Trong thời gian đó chủ xem lại được trong đơn, mỗi lần xem ghi vào lịch sử đơn |
+| Mã đơn, sản phẩm, số tiền, ngày | Giữ lại cho kế toán, thuế và báo cáo doanh thu |
+
+Máy chủ không xóa được bản đã ra ngoài: file Excel đã tải, phiếu giao đã in, tin nhắn Zalo OA, hóa đơn, và bản sao lưu database. Khôi phục database từ bản sao lưu cũ thì xóa lại các khách đã yêu cầu sau ngày sao lưu.
+
 ### Nhật ký
 
 Mục **Nhật ký** cho biết khách nào đang gọi API nào, gặp lỗi gì, và lỗi bên trong máy chủ.
@@ -252,6 +263,8 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `POST /payments/{id}/apply`, `DELETE /payments/{id}` | Gia hạn từ khoản không khớp: `{"account_id", "months"}`; bỏ qua khoản đó |
 | `POST /payments/{id}/restore`, `POST /payments/{id}/order` | Khôi phục khoản đã bỏ qua; ghi vào đơn bán lẻ: `{"order": "DH2612284731"}` |
 | `GET /store/orders?q=&status=&page=`, `GET`, `PATCH /store/orders/{id}` | Đơn bán lẻ; `status` có thêm `debt` là đã giao, chưa thu tiền |
+| `POST /store/customers/erase` | Xóa dữ liệu một khách theo yêu cầu: `{"buyer"}`; trả `orders`, `held` (số đơn còn giữ người nhận theo luật), `held_until` |
+| `POST /store/orders/{id}/receiver` | Người nhận của đơn đang giữ theo luật; ghi vào lịch sử đơn |
 | `GET /store/waiting` | Số đơn chờ, hàng sắp hết |
 | `GET /store/report?from=&to=`, `GET /store/report/orders?from=&to=` | Doanh thu bán lẻ, danh sách đơn để xuất Excel |
 | `POST /store/telegram` | Tìm Chat ID, gửi tin thử |

@@ -8,6 +8,7 @@ use App\Models\StoreOrder;
 use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Store;
+use App\Services\StoreErasure;
 use App\Services\Telegram;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -196,6 +197,7 @@ class StoreController
             defer(fn () => Telegram::send($this->announcement($order)))->always();
         }
         defer(Store::expireOrders(...))->always();
+        defer(StoreErasure::runDue(...))->always();
 
         return response()->json($this->order($order));
     }
