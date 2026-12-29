@@ -434,7 +434,7 @@ class StoreAdminTest extends TestCase
         $this->change($dropped, ['status' => 'canceled', 'reason' => 'Chị Lan đổi ý'])->assertOk();
         $revenue = $this->getJson('/v1/admin/store/report', $this->admin)->json('totals');
 
-        $this->erase()->assertOk()->assertJson(['orders' => 2, 'held' => 1])->assertJsonPath('held_until', now()->addYears(3)->startOfSecond()->toIso8601String());
+        $this->erase()->assertOk()->assertJson(['orders' => 2, 'held' => 1])->assertJsonPath('held_until', StoreOrder::query()->find($sold)->created_at->addYears(3)->toIso8601String());
 
         // Khách không còn trong danh sách, đăng nhập lại như người mới
         $this->getJson('/v1/admin/store/customers', $this->admin)->assertJsonPath('total', 0);
