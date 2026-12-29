@@ -293,7 +293,7 @@ class StoreAdminTest extends TestCase
         $this->postJson('/v1/admin/store/telegram', [], $this->admin)->assertOk()->assertJsonPath('telegram_chat', '-100123');
         $id = $this->order();
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'sendMessage') && str_contains((string) $r['text'], "Đơn mới {$this->code($id)}") && str_contains($r['text'], 'kho còn 8') && ! str_contains($r['text'], 'Lan'));
-        $this->getJson('/v1/admin/store/waiting', $this->admin)->assertExactJson(['new' => 1, 'latest' => $id, 'latest_code' => $this->code($id), 'low' => 1, 'out' => 0]);
+        $this->getJson('/v1/admin/store/waiting', $this->admin)->assertExactJson(['new' => 1, 'owed' => 0, 'latest' => $id, 'latest_code' => $this->code($id), 'low' => 1, 'out' => 0]);
         $this->getJson('/v1/admin/store/products?status=low', $this->admin)->assertJsonCount(1, 'items');
     }
 

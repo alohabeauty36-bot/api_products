@@ -79,6 +79,12 @@ class StoreOrder extends Model
             ->when($lock, fn ($query) => $query->lockForUpdate())->first('id');
     }
 
+    /** Đơn đã hủy mà chưa trả tiền khách. */
+    public function scopeOwed(Builder $query): void
+    {
+        $query->where(['status' => 'canceled', 'payment' => 'paid']);
+    }
+
     /** Số đơn theo từng trạng thái, luôn đủ mọi trạng thái. */
     public static function counts(Builder $orders): array
     {

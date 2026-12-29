@@ -33,13 +33,13 @@ class StoreController
         $q = trim((string) $request->query('q'));
         $orders = StoreOrder::query()->when($request->query('buyer'), fn ($query, $buyer) => $query->where('buyer', $buyer));
         $debt = fn ($query) => $query->where(['status' => 'done', 'payment' => 'unpaid']);        // đã giao mà chưa thu tiền
-        $page = $orders->clone()->when($status === 'debt', $debt)->when(isset(StoreOrder::STATUSES[$status]), fn ($query) => $query->where('status', $status))
+        $page = $orders->clone()->when($status === 'debt', $debt)->when($status === 'owed', fn ($query) => $query->owed())->when(isset(StoreOrder::STATUSES[$status]), fn ($query) => $query->where('status', $status))
             ->when($q !== '', fn ($query) => $query->search($q))
             ->orderByDesc('id')->paginate(self::PER_PAGE);
         $counts = StoreOrder::counts($orders);
 
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(),
-            'counts' => ['total' => array_sum($counts), 'debt' => $debt($orders->clone())->count()] + $counts,
+            'counts' => ['total' => array_sum($counts), 'debt' => $debt($orders->clone())->count(), 'owed' => $orders->clone()->owed()->count()] + $counts,
             'overdue' => Store::overdue(48)->count(), 'hold_hours' => Store::config()['hold_hours'],
             'items' => collect($page->items())->map($this->row(...))->all()]);
     }
@@ -272,7 +272,7 @@ class StoreController
 
         $latest = StoreOrder::query()->latest('id')->first(['id', 'code']);
 
-        return response()->json(['new' => StoreOrder::query()->where('status', 'new')->count(), 'latest' => $latest->id ?? 0, 'latest_code' => $latest->code ?? '',
+        return response()->json(['new' => StoreOrder::query()->where('status', 'new')->count(), 'owed' => StoreOrder::query()->owed()->count(), 'latest' => $latest->id ?? 0, 'latest_code' => $latest->code ?? '',
             'low' => $selling()->where(fn ($query) => $query->where('store_products.stock', '<=', $level)->orWhereHas('variants', fn ($v) => $v->where('stock', '<=', $level)))->count(),
             'out' => Product::query()->retail()->where('store_products.stock', 0)->count()]);
     }

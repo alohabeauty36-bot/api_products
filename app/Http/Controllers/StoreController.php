@@ -28,6 +28,10 @@ class StoreController
     /** Số đơn chờ xác nhận mỗi người mua, để không ai đặt ảo làm hết tồn kho. */
     private const MAX_WAITING = 5;
 
+    /** Lý do khách chọn khi tự hủy đơn. Không cho gõ tự do vì lý do được ghi vào lịch sử đơn và tin Telegram. */
+    private const CANCEL_REASONS = ['change_items' => 'Muốn đổi combo hoặc số lượng', 'change_address' => 'Muốn đổi địa chỉ nhận',
+        'mistake' => 'Đặt nhầm', 'not_needed' => 'Không còn nhu cầu'];
+
     /** Số banner chạy ở trang chủ. */
     public const MAX_BANNERS = 10;
 
@@ -145,6 +149,42 @@ class StoreController
     {
         $order = StoreOrder::query()->where('buyer', Store::buyer($request->bearerToken()))->firstWhere('code', $code)
             ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản Zalo của bạn.');
+
+        return response()->json($this->order($order));
+    }
+
+    /** Khách tự hủy khi đơn còn chờ xác nhận. Cửa hàng tạm nghỉ vẫn hủy được. Gửi lại khi đơn đã hủy thì nhận lại đơn đó. */
+    public function cancelOrder(Request $request, string $code): JsonResponse
+    {
+        $buyer = Store::buyer($request->bearerToken());
+        ['reason' => $reason] = $request->validate(['reason' => ['required', 'string', Rule::in(array_keys(self::CANCEL_REASONS))]], ['reason' => 'Bạn chọn một lý do hủy đơn trong danh sách nhé.']);
+        [$order, $fresh] = DB::transaction(function () use ($buyer, $code, $reason) {
+            // Khóa dòng: nhân viên bấm xác nhận hoặc tiền về cùng lúc thì bên sau thấy trạng thái mới
+            $order = StoreOrder::query()->where('buyer', $buyer)->lockForUpdate()->firstWhere('code', $code)
+                ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản Zalo của bạn.');
+            if ($order->status === 'canceled') {
+                return [$order, false];
+            }
+            if ($order->status !== 'new') {
+                throw new ApiException(409, 'ORDER_LOCKED', 'Cửa hàng đã xác nhận đơn này nên bạn không tự hủy được nữa. Nhắn tin hoặc gọi cửa hàng để được hỗ trợ.');
+            }
+            $order->cancel('Khách', self::CANCEL_REASONS[$reason]);
+            $order->save();
+
+            return [$order, true];
+        }, 3);
+        if ($fresh) {
+            defer(function () use ($order) {
+                if ($order->payment === 'unpaid' && $order->zalo_order_id !== '') {
+                    Store::tellZalo($order, -1);
+                }
+                Telegram::send("Khách đã hủy đơn {$order->code}. Lý do: {$order->cancel_reason}.".match (true) {
+                    $order->payment === 'paid' => ' Đơn đã thu tiền, cần chuyển trả khách '.number_format($order->total, 0, ',', '.').'đ rồi bấm Đã hoàn tiền: '.url('quan-tri#store/don-hang'),
+                    $order->method === 'bank' => ' Đơn chuyển khoản chưa ghi nhận tiền, kiểm tra app ngân hàng xem khách đã chuyển chưa.',
+                    default => '',
+                });
+            })->always();
+        }
 
         return response()->json($this->order($order));
     }
@@ -341,12 +381,12 @@ class StoreController
         return $p->media->sortBy('kind')->map(fn ($m) => MediaLink::imageUrl($m->url))->values()->all();
     }
 
-    /** checkout: khách chưa xong bước thanh toán của Zalo thì mở lại được. bank: chỉ khi còn chờ chuyển khoản. */
+    /** can_cancel: Mini App chỉ hiện nút Hủy đơn khi có trường này, nên chạy với máy chủ bản cũ không ra nút bấm bị lỗi. checkout: khách chưa xong bước thanh toán của Zalo thì mở lại được. bank: chỉ khi còn chờ chuyển khoản. */
     private function order(StoreOrder $order): array
     {
         $open = $order->payment === 'unpaid' && $order->status !== 'canceled';
 
-        return $order->toApi() + ['checkout' => $open && $order->zalo_order_id === '' ? Store::checkout($order) : null,
+        return $order->toApi() + ['can_cancel' => $order->status === 'new', 'checkout' => $open && $order->zalo_order_id === '' ? Store::checkout($order) : null,
             'bank' => $open && $order->method === 'bank' ? Store::bank($order) : null];
     }
 

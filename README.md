@@ -164,6 +164,8 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Nhân viên.** Tạo tài khoản gói **Quản trị**, chọn **Nhân viên, chỉ các việc được tích**: Đơn hàng, Hàng bán lẻ, Kho hàng, Doanh thu bán lẻ. Nhân viên không thấy khách App Shoppe, cài đặt, tài khoản nhận tiền, không xóa được sản phẩm và không đăng nhập được vào app Windows.
 
+**Khách tự hủy đơn.** Khách hủy được trong Mini App khi đơn còn **Chờ xác nhận**, phải chọn lý do. Hàng, quà, điểm và ưu đãi đơn đầu tiên tự trả lại; có Telegram thì cửa hàng nhận tin. Bấm **Xác nhận đơn** rồi thì khách phải nhắn hoặc gọi cửa hàng. Đơn đã thu tiền mà khách hủy: Tổng quan báo **đơn đã hủy, chưa hoàn tiền khách**, tự chuyển trả rồi mở đơn bấm **Đã hoàn tiền**. Khách chuyển khoản sau khi hủy thì khoản đó nằm ở **Doanh thu → Chuyển khoản → Cần xử lý** nếu có nối SePay. Muốn tắt thì vào **Quản lý API**, tắt **Khách tự hủy đơn**.
+
 Hủy đơn thì hàng tự trả về tồn kho, trừ khi bỏ tích. Hoàn tiền phải tự chuyển, trang quản trị chỉ ghi lại. Zalo không nhận được kết quả thì trang này báo để cập nhật tay ở trang quản lý Mini App.
 
 **Tích điểm.** Bật ở **Cài đặt cửa hàng → Số tiền được 1 điểm**; đổi mức chỉ áp dụng cho đơn mới. Khách được cộng điểm khi đơn đã giao và đã thu tiền, tính trên tiền hàng, không tính phí giao. Quà và voucher khách đổi được đặt ở tab **Quà đổi điểm**, mỗi đơn đổi một món. Đơn có quà thì trong đơn ghi tên quà để đóng gói kèm. Hủy đơn hoặc hoàn tiền thì điểm tự tính lại; quà chỉ tự trả về kho khi hủy đơn.

@@ -9,7 +9,7 @@ const points = (n) => `${n.toLocaleString('vi-VN')} điểm`;
 
 /** Danh sách đơn: mọi đơn ở trang Bán lẻ, hoặc đơn của một khách khi filter có buyer. */
 const orderList = (filter) => listBox({ path: '/store/orders', filter, search: 'Tìm mã đơn hoặc 4 số cuối', nested: true,
-    states: [['new', 'Chờ xác nhận', 'new'], ['confirmed', 'Đã xác nhận', 'confirmed'], ['shipping', 'Đang giao', 'shipping'], ['done', 'Đã giao', 'done'], ['canceled', 'Đã hủy', 'canceled'], ['debt', 'Giao rồi, chưa thu tiền', 'debt'], ['', 'Tất cả', 'total']],
+    states: [['new', 'Chờ xác nhận', 'new'], ['confirmed', 'Đã xác nhận', 'confirmed'], ['shipping', 'Đang giao', 'shipping'], ['done', 'Đã giao', 'done'], ['canceled', 'Đã hủy', 'canceled'], ['debt', 'Giao rồi, chưa thu tiền', 'debt'], ['owed', 'Hủy rồi, chưa hoàn tiền', 'owed'], ['', 'Tất cả', 'total']],
     heads: ['Đơn', 'Người nhận', 'Tổng tiền', 'Thanh toán', 'Trạng thái'], empty: 'Chưa có đơn nào.',
     row: (o, again) => ({ open: () => orderDialog(o.id, again), cells: [h('td', {}, link(o.code, () => orderDialog(o.id, again)), sub(time(o.created_at))),
         h('td', {}, o.receiver.name, sub(o.receiver.phone)), num(money(o.total)), h('td', {}, METHODS[o.method], ' ', tag(...PAID[o.payment])), h('td', {}, tag(...ORDER_STATES[o.status]), sub(o.tracking_code))] }) });

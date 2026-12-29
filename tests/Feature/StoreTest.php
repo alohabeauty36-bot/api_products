@@ -328,6 +328,62 @@ class StoreTest extends TestCase
         $this->assertApiError($this->patchJson("/v1/admin/store/orders/$id", ['payment' => 'refunded'], $admin), 422, 'INVALID_INPUT');
     }
 
+    public function test_khach_tu_huy_don_cho_xac_nhan(): void
+    {
+        $this->shop(['first_discount' => 20000, 'first_min' => 50000, 'telegram_token' => '123456:'.str_repeat('a', 35), 'telegram_chat' => '-100123']);
+        $this->onSale();
+        $two = $this->combo()->json('retail.variants.1.id');
+        $me = $this->buyer();
+        $other = $this->buyer('222');
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true])]);
+        $admin = $this->adminHeaders();
+        $cancel = fn (string $code, array $as, string $reason = 'mistake') => $this->postJson("/v1/store/orders/$code/cancel", ['reason' => $reason], $as);
+        $left = fn () => [...array_map(intval(...), DB::table('store_variants')->orderBy('position')->pluck('stock')->all()), $this->stock()];
+        $place = fn (string $ref, array $with = []) => $this->order($me, $with + ['ref' => $ref, 'items' => [['product_id' => 'tra-hoa-cuc', 'variant_id' => $two, 'quantity' => 3]]])->assertOk()->json('code');
+
+        // Đúng người, đúng lý do; hàng về đúng combo, ưu đãi đơn đầu dùng lại được, gửi lại không cộng kho hai lần
+        $code = $place('don-huy-01');
+        $this->assertSame([10, 1, 2, 13], $left());
+        $this->getJson("/v1/store/orders/$code", $me)->assertJsonPath('can_cancel', true);
+        $this->assertApiError($this->postJson("/v1/store/orders/$code/cancel", ['reason' => 'mistake']), 401, 'TOKEN_INVALID');
+        $this->assertApiError($cancel($code, $other), 404, 'NOT_FOUND');
+        $this->assertApiError($cancel($code, $me, 'gọi 0912345678'), 422, 'INVALID_INPUT');
+        $this->assertFalse($this->getJson('/v1/store/points', $me)->json('first_order'));
+        DB::table('store_orders')->where('code', $code)->update(['zalo_order_id' => 'z-1']);
+        foreach ([1, 2] as $_) {
+            $cancel($code, $me)->assertOk()->assertJson(['status' => 'canceled', 'cancel_reason' => 'Đặt nhầm', 'bank' => null, 'checkout' => null]);
+        }
+        $this->assertSame([10, 4, 2, 16], $left());
+        $this->assertTrue($this->getJson('/v1/store/points', $me)->json('first_order'));
+        $this->assertCount(1, Http::recorded(fn (Request $r) => str_contains($r->url(), 'bank-callback-payment') && $r['resultCode'] === -1));
+        $this->assertCount(1, Http::recorded(fn (Request $r) => str_contains($r->url(), 'sendMessage') && str_contains($r['text'], "Khách đã hủy đơn $code") && str_contains($r['text'], 'app ngân hàng')));
+        $this->getJson('/v1/admin/store/orders/'.$this->id($code), $admin)->assertJsonPath('events.0.by', 'Khách')->assertJsonPath('events.0.text', 'Hủy đơn, hàng về kho. Lý do: Đặt nhầm');
+
+        // Đã xác nhận thì không tự hủy được
+        $locked = $place('don-huy-02');
+        $this->patchJson('/v1/admin/store/orders/'.$this->id($locked), ['status' => 'confirmed'], $admin)->assertOk();
+        $this->getJson("/v1/store/orders/$locked", $me)->assertJsonPath('can_cancel', false);
+        $this->assertApiError($cancel($locked, $me), 409, 'ORDER_LOCKED');
+        $this->assertSame([10, 1, 2, 13], $left());
+        $this->patchJson('/v1/admin/store/orders/'.$this->id($locked), ['status' => 'canceled'], $admin)->assertOk();
+
+        // Đã chuyển khoản, có đổi quà: trả điểm, trả quà, nhắc hoàn tiền. Cửa hàng tạm nghỉ vẫn hủy được
+        $rich = $this->id($place('don-huy-03', ['method' => 'cod']));
+        DB::table('store_orders')->where('id', $rich)->update(['status' => 'done', 'payment' => 'paid', 'points' => 30]);
+        $gift = $this->postJson('/v1/admin/store/rewards', ['name' => 'Ly sứ', 'points' => 5, 'stock' => 1], $admin)->json('items.0.id');
+        $paid = $this->order($me, ['ref' => 'don-huy-04', 'reward_id' => $gift, 'items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 1]]])->assertOk()->json('code');
+        $this->patchJson('/v1/admin/store/orders/'.$this->id($paid), ['payment' => 'paid'], $admin)->assertOk();
+        $this->shop(['enabled' => false]);
+        $cancel($paid, $me, 'not_needed')->assertOk()->assertJson(['status' => 'canceled', 'payment' => 'paid']);
+        $this->assertSame(30, $this->getJson('/v1/store/points', $me)->json('points'));
+        $this->assertSame(1, (int) DB::table('store_rewards')->where('id', $gift)->value('stock'));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'sendMessage') && str_contains($r['text'], $paid) && str_contains($r['text'], 'cần chuyển trả khách'));
+        $this->getJson('/v1/admin/store/waiting', $admin)->assertJsonPath('owed', 1);
+        $this->getJson('/v1/admin/store/orders?status=owed', $admin)->assertJsonPath('counts.owed', 1)->assertJsonPath('items.0.code', $paid)->assertJsonCount(1, 'items');
+        $this->patchJson('/v1/admin/store/orders/'.$this->id($paid), ['payment' => 'refunded'], $admin)->assertOk();
+        $this->getJson('/v1/admin/store/waiting', $admin)->assertJsonPath('owed', 0);
+    }
+
     public function test_tich_diem_doi_voucher_va_qua(): void
     {
         $this->shop(['point_spend' => 10000]);

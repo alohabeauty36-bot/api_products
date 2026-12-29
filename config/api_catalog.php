@@ -49,6 +49,8 @@ return [
         'off_warning' => 'Người mua không xem được danh sách đơn.'],
     'GET v1/store/orders/{code}' => ['name' => 'Chi tiết đơn', 'about' => 'Trạng thái và thông tin chuyển khoản của một đơn', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 300, 'off' => true,
         'off_warning' => 'Người mua không xem được đơn và số tài khoản để chuyển khoản.'],
+    'POST v1/store/orders/{code}/cancel' => ['name' => 'Khách tự hủy đơn', 'about' => 'Hủy đơn còn chờ xác nhận, trả hàng về kho', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 30, 'off' => true,
+        'off_warning' => 'Người mua không tự hủy đơn được, phải nhắn hoặc gọi cửa hàng.'],
     'POST v1/store/zalo/notify' => ['name' => 'Zalo báo cách thanh toán', 'about' => 'Checkout SDK báo khách chọn trả khi nhận hàng hoặc chuyển khoản', 'auth' => 'none', 'per' => 'ip', 'limit' => 300, 'off' => true,
         'off_warning' => 'Người mua không hoàn tất được bước thanh toán trên Zalo.'],
     'POST v1/auth/logout' => ['name' => 'Đăng xuất', 'about' => 'Hủy phiên trên máy đó', 'auth' => 'none', 'per' => 'ip', 'limit' => 60, 'off' => false, 'off_warning' => ''],

@@ -65,6 +65,7 @@ Khách quét mã QR trên thẻ thì mở Mini App ở Trang chủ. Mọi thẻ 
 | `POST /store/orders` | `createOrder` | Có |
 | `GET /store/orders?page=&status=` | `getOrders`, mới nhất trước | Có |
 | `GET /store/orders/{code}` | `getOrder` | Có |
+| `POST /store/orders/{code}/cancel` | `cancelOrder` | Có |
 
 Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 
@@ -99,7 +100,9 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - `ref`: 8 đến 64 chữ, số, dấu `-`. Tạo bằng `crypto.randomUUID()` khi mở màn hình đặt hàng, đặt xong mới tạo mã khác. Gửi lại cùng `ref` thì nhận lại đúng đơn cũ.
 - `checkout` khác `null` nghĩa là Zalo chưa báo khách xong bước thanh toán. Hiện nút **Tiếp tục thanh toán**, gọi lại `pay`.
 - `bank` khác `null` khi đơn chuyển khoản còn chờ tiền. `content` là nội dung chuyển khoản, khách phải ghi đúng. `qr` là chuỗi VietQR đã có số tiền và nội dung.
-- Khách không tự hủy đơn được. Hiện nút nhắn tin (`openChat` với Zalo OA, tin soạn sẵn mã đơn) và nút gọi `phone` của `getStore`.
+- Khách tự hủy được khi `can_cancel` là `true` (đơn còn `new`; máy chủ bản cũ không có trường này thì ẩn nút): gửi `reason` là một trong `change_items` (đổi combo hoặc số lượng), `change_address` (đổi địa chỉ nhận), `mistake` (đặt nhầm), `not_needed` (không còn nhu cầu). Nhận lại đơn đã hủy; gửi lại lần nữa vẫn nhận đơn đó. Máy chủ tự trả hàng về kho, trả điểm, quà và ưu đãi đơn đầu tiên. Cửa hàng tạm nghỉ vẫn hủy được.
+- Hủy đơn có `payment` là `paid` thì tiền không tự về: báo khách cửa hàng sẽ chuyển trả. Trả xong `payment` thành `refunded`. Đơn chuyển khoản còn `unpaid` thì nhắc khách lỡ chuyển rồi phải nhắn cửa hàng.
+- Đơn từ `confirmed` trở đi: khách nhắn tin (`openChat` với Zalo OA, tin soạn sẵn mã đơn) hoặc gọi `phone` của `getStore`.
 
 | `status` | Hiện | `payment` | Hiện |
 |---|---|---|---|
@@ -122,6 +125,7 @@ Mọi lỗi có dạng `{"error": {"code": "...", "message": "..."}}`. `api.ts` 
 | 409 | `OUT_OF_STOCK` | Hiện `message`, quay về giỏ. `extra.product_id` là sản phẩm hết hàng |
 | 409 | `REWARD_UNAVAILABLE` | Hết món, thiếu điểm, hoặc voucher lớn hơn tiền hàng. Hiện `message`, bỏ chọn món, gọi lại `getPoints` |
 | 409 | `FIRST_ORDER_CHANGED` | Hiện `message`, tính lại tổng tiền với `extra.first_discount` (0 là không được giảm), khách bấm Đặt hàng lần nữa |
+| 409 | `ORDER_LOCKED` | Cửa hàng vừa xác nhận đơn nên không tự hủy được. Hiện `message`, gọi lại `getOrder` |
 | 409 | `TOO_MANY_ORDERS` | Khách đang có 5 đơn chờ xác nhận. Hiện `message`, giữ giỏ |
 | 422 | `INVALID_INPUT` | `extra.fields` là lỗi từng ô (ví dụ `receiver.phone`), báo cạnh ô đó |
 | 429 | `RATE_LIMITED` | Hiện `message`, không tự gọi lại liên tục |
@@ -219,9 +223,13 @@ export const getOrder = (code: string) => callAsBuyer<Order>("GET", `/store/orde
 /** ref: mã ngẫu nhiên tạo khi mở màn hình đặt hàng, bấm lại hay mất mạng vẫn gửi mã cũ để không thành hai đơn. */
 export const createOrder = (order: NewOrder) => callAsBuyer<Order>("POST", "/store/orders", order);
 
+/** Hủy đơn còn chờ xác nhận. Gửi lại khi đơn đã hủy thì nhận lại đơn đó. Chỉ gọi khi can_cancel của đơn là true. */
+export const cancelOrder = (code: string, reason: CancelReason) => callAsBuyer<Order>("POST", `/store/orders/${code}/cancel`, { reason });
+
 /** Mở màn hình thanh toán của Zalo. Truyền nguyên phần checkout của máy chủ: sửa một ký tự là sai mac. */
 export const pay = (checkout: Checkout) => CheckoutSDK.createOrder(checkout);
 
+export type CancelReason = "change_items" | "change_address" | "mistake" | "not_needed";
 export type Page<T> = { page: number; total_pages: number; items: T[] };
 /**
  * logo: link ảnh, trống là chưa đặt. free_ship_from: tiền hàng được miễn phí giao, 0 là không có.
@@ -270,6 +278,8 @@ export type Order = {
   points: number; points_used: number; reward: { id: number; name: string; discount: number } | null;
   receiver: { name: string; phone: string; address: string }; note: string;
   zone?: string; carrier?: string; tracking_code?: string; cancel_reason?: string;
+  /** Khách tự hủy được. Máy chủ bản cũ không có trường này. */
+  can_cancel?: boolean;
   checkout: Checkout | null;
   bank: { bank: string; account_no: string; account_name: string; content: string; qr: string } | null;
 };
@@ -310,7 +320,7 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 | Giỏ hàng | Tích chọn món muốn đặt, đổi số lượng, xóa, tạm tính, phí giao hàng, còn thiếu bao nhiêu thì được miễn phí giao, nút Đặt hàng | `getProduct`, `getStore` |
 | Đặt hàng | Tên, số điện thoại, tỉnh thành, xã phường, số nhà, khu vực giao hàng khi khu vực chưa xếp tỉnh thành, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
 | Đơn mua | Lọc theo trạng thái, danh sách đơn: mã, ngày, ảnh, tổng tiền, trạng thái, nút Mua lại. Mục Đã giao là Lịch sử mua hàng | `getOrders` |
-| Chi tiết đơn | Tiến độ, vận đơn hoặc lý do hủy, thông tin chuyển khoản, sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, nút nhắn tin, gọi, mua lại | `getOrder`, `pay` |
+| Chi tiết đơn | Tiến độ, vận đơn hoặc lý do hủy, thông tin chuyển khoản, sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, nút hủy đơn, nhắn tin, gọi, mua lại | `getOrder`, `pay`, `cancelOrder` |
 | Tài khoản | Tên, điểm, số đơn theo trạng thái, lối vào các màn hình dưới đây | `getPoints`, `getOrders` |
 | Điểm | Điểm đang có, cách tích điểm, danh sách quà và voucher. Đổi thì sang Giỏ hàng để đặt | `getPoints` |
 | Yêu thích | Các món đã bấm tim, lưu trên điện thoại | `getProduct` |
@@ -351,6 +361,7 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 - [ ] Bấm Nhắn tin: mở đúng khung chat Zalo OA, có tin soạn sẵn
 - [ ] Đóng app rồi mở lại: giỏ hàng, yêu thích và thông tin nhận hàng còn nguyên
 - [ ] Người mua này không mở được đơn của người khác
+- [ ] Hủy đơn đang chờ xác nhận: tồn kho đúng loại, điểm và ưu đãi trả lại. Đơn đã xác nhận không còn nút Hủy đơn
 - [ ] Đơn chuyển khoản: quét mã QR ra đúng số tiền và nội dung `DH...`
 - [ ] Nhân viên bấm Đã nhận tiền, Đã gửi hàng: khách mở lại đơn thấy đúng
 - [ ] Chạy thử với ô Chạy thử thanh toán đang bật ở trang quản trị, bán thật thì tắt
