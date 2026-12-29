@@ -168,6 +168,8 @@ Hủy đơn thì hàng tự trả về tồn kho, trừ khi bỏ tích. Hoàn ti
 
 **Tích điểm.** Bật ở **Cài đặt cửa hàng → Số tiền được 1 điểm**; đổi mức chỉ áp dụng cho đơn mới. Khách được cộng điểm khi đơn đã giao và đã thu tiền, tính trên tiền hàng, không tính phí giao. Quà và voucher khách đổi được đặt ở tab **Quà đổi điểm**, mỗi đơn đổi một món. Đơn có quà thì trong đơn ghi tên quà để đóng gói kèm. Hủy đơn hoặc hoàn tiền thì điểm tự tính lại; quà chỉ tự trả về kho khi hủy đơn.
 
+**Đánh giá.** Khách có đơn **Đã giao** chấm được 1 đến 5 sao và viết bình luận trên Mini App, không gửi được ảnh. Mỗi khách một đánh giá cho mỗi sản phẩm, sửa lại được. Đánh giá hiện ngay, kèm tên đã che như `L***n`. Tab **Đánh giá** của Bán lẻ có lọc từ 3 sao trở xuống, bấm vào để xem đơn. Chỉ ẩn đánh giá vi phạm pháp luật hoặc trái đạo đức xã hội và phải chọn lý do, khách thấy lý do này: khoản 3 Điều 10 Luật Bảo vệ quyền lợi người tiêu dùng 2023 cấm ngăn hiển thị đánh giá trong trường hợp khác. Nhân viên có quyền **Đơn hàng** xem và ẩn được. Khách trả hàng thì đánh giá vẫn giữ.
+
 **Khách hàng.** Tab **Khách hàng** có số đơn, tiền đã mua, điểm còn lại; bấm vào khách để xem lịch sử mua. Tên và số điện thoại lưu mã hóa nên chỉ tìm được bằng mã đơn.
 
 ### Nhật ký
@@ -252,6 +254,7 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `POST /payments/{id}/apply`, `DELETE /payments/{id}` | Gia hạn từ khoản không khớp: `{"account_id", "months"}`; bỏ qua khoản đó |
 | `POST /payments/{id}/restore`, `POST /payments/{id}/order` | Khôi phục khoản đã bỏ qua; ghi vào đơn bán lẻ: `{"order": "DH2612284731"}` |
 | `GET /store/orders?q=&status=&page=`, `GET`, `PATCH /store/orders/{id}` | Đơn bán lẻ; `status` có thêm `debt` là đã giao, chưa thu tiền |
+| `GET /store/reviews?q=&status=&page=`, `PATCH /store/reviews/{id}` | Đánh giá của khách; `status`: `low` từ 3 sao trở xuống, `hidden`; ẩn: `{"hidden": true, "reason": "..."}` |
 | `GET /store/waiting` | Số đơn chờ, hàng sắp hết |
 | `GET /store/report?from=&to=`, `GET /store/report/orders?from=&to=` | Doanh thu bán lẻ, danh sách đơn để xuất Excel |
 | `POST /store/telegram` | Tìm Chat ID, gửi tin thử |

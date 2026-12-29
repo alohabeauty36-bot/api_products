@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\ApiException;
 use App\Models\Product;
 use App\Models\StoreOrder;
+use App\Models\StoreReview;
 use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Store;
@@ -123,6 +124,68 @@ class StoreController
         return response()->json($this->card($p) + ['description' => Product::firstVariant($p->currentContents()->first()->description),
             'images' => $this->photos($p)]
             + array_map(strval(...), $p->only(['ingredients', 'pack_spec', 'weight', 'brand', 'origin', 'shelf_life', 'maker_name', 'maker_address'])));
+    }
+
+    /** Đánh giá của một sản phẩm, mới nhất trước. stars: các mức sao cần lọc, cách nhau dấu phẩy. */
+    public function reviews(Request $request, string $id): JsonResponse
+    {
+        Store::open();
+        if (! Product::query()->retail()->where('products.id', $id)->exists()) {
+            throw ApiException::notFound('Sản phẩm này không còn bán. Bạn xem sản phẩm khác nhé.');
+        }
+        $stars = $request->query('stars');
+        $stars = array_intersect(explode(',', is_string($stars) ? $stars : ''), ['1', '2', '3', '4', '5']);     // bỏ giá trị lạ
+        $page = StoreReview::query()->visible()->where('product_id', $id)->when($stars, fn ($query) => $query->whereIn('stars', $stars))->orderByDesc('id')->paginate(self::PER_PAGE);
+
+        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'items' => collect($page->items())->map->toApi()->all(),
+            'summary' => StoreReview::summary($id)]);
+    }
+
+    /** Món người mua đã nhận và còn bán, kèm đánh giá đã viết. Món chưa đánh giá đứng trước. */
+    public function myReviews(Request $request): JsonResponse
+    {
+        $buyer = Store::buyer($request->bearerToken());
+        $received = StoreReview::received($buyer);
+        $ids = array_map(strval(...), array_keys($received));
+        $products = $this->onSale()->whereIn('products.id', $ids)->get()->keyBy('id');
+        $written = StoreReview::query()->where('buyer', $buyer)->whereIn('product_id', $ids)->get()->keyBy('product_id');
+
+        return response()->json(['items' => collect($ids)->filter(fn ($id) => isset($products[$id]))->map(fn ($id) => ['product_id' => $id, 'name' => $this->name($products[$id]),
+            'image' => $this->photos($products[$id])[0] ?? '', 'variant' => $written[$id]->variant ?? $this->variantName($received[$id]['item']),
+            'review' => isset($written[$id]) ? $this->myReview($written[$id]) : null])->sortBy(fn ($i) => $i['review'] ? 1 : 0)->values()]);
+    }
+
+    /** Chấm sao và bình luận, gửi lại thì sửa đánh giá cũ. Chỉ khách có đơn đã giao chứa món này. */
+    public function saveReview(Request $request): JsonResponse
+    {
+        Store::open();
+        $buyer = Store::buyer($request->bearerToken());
+        $data = $request->validate(['product_id' => 'required|string|max:100', 'stars' => 'required|integer|between:1,5', 'comment' => 'nullable|string|max:500', 'hide_name' => 'nullable|boolean'],
+            ['stars' => 'Chọn từ 1 đến 5 sao rồi gửi lại.', 'comment.max' => 'Bình luận dài quá 500 ký tự. Rút gọn rồi gửi lại.']);
+        $bought = StoreReview::received($buyer)[$data['product_id']] ?? null;
+        if (! $bought) {
+            throw new ApiException(403, 'REVIEW_NOT_ALLOWED', 'Bạn đánh giá được sau khi đã nhận món này. Đã nhận hàng rồi thì nhắn cửa hàng cập nhật đơn giúp bạn.');
+        }
+        if (! Product::query()->retail()->where('products.id', $data['product_id'])->exists()) {
+            throw ApiException::notFound('Sản phẩm này không còn bán nên không đánh giá được nữa.');
+        }
+        // Bấm hai lần gần như cùng lúc vẫn chỉ có một đánh giá, nhờ cặp product_id, buyer là duy nhất
+        StoreReview::query()->upsert([['product_id' => $data['product_id'], 'buyer' => $buyer, 'order_id' => $bought['order_id'], 'variant' => $this->variantName($bought['item']),
+            'stars' => (int) $data['stars'], 'comment' => trim((string) ($data['comment'] ?? '')), 'name' => ($data['hide_name'] ?? false) ? '' : StoreReview::mask($bought['name'])]],
+            ['product_id', 'buyer'], ['stars', 'comment', 'name']);
+
+        return response()->json($this->myReview(StoreReview::query()->where(['product_id' => $data['product_id'], 'buyer' => $buyer])->firstOrFail()));
+    }
+
+    private function myReview(StoreReview $review): array
+    {
+        return $review->toApi() + ['hide_name' => $review->name === '', 'hidden' => $review->hidden_at !== null, 'hidden_reason' => $review->hidden_reason];
+    }
+
+    /** Tên loại khách đã mua. Loại đã xóa hoặc sản phẩm không chia loại thì trống. */
+    private function variantName(array $item): string
+    {
+        return isset($item['variant_id']) ? (string) StoreVariant::query()->whereKey($item['variant_id'])->value('name') : '';
     }
 
     public function login(Request $request): JsonResponse
@@ -297,6 +360,8 @@ class StoreController
         return Product::query()->retail()->leftJoin('store_categories', 'store_categories.id', '=', 'store_products.category_id')
             ->select('products.*', 'store_products.price as full_price', 'store_products.stock as store_stock', 'store_products.sale_until', 'store_products.variant_name', 'store_categories.name as store_category')
             ->selectRaw(self::PRICE.' as store_price', [now()])
+            ->selectSub(StoreReview::query()->visible()->whereColumn('product_id', 'products.id')->selectRaw('count(*)'), 'review_total')
+            ->selectSub(StoreReview::query()->visible()->whereColumn('product_id', 'products.id')->selectRaw('avg(stars)'), 'review_average')
             ->withCurrentContents()->with(['variants', 'media' => fn ($m) => $m->where('vip', false)->whereIn('kind', ['cover', 'image'])]);
     }
 
@@ -306,7 +371,8 @@ class StoreController
         $shown = self::cheapest($variants) ?? $this->price($p, (int) $p->store_price, (int) $p->full_price, (int) $p->store_stock);
 
         return ['id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? ''] + array_diff_key($shown, ['name' => 0])
-            + ['product_line' => (string) $p->store_category, 'variant_name' => $variants ? $p->variant_name : '', 'variants' => $variants];
+            + ['product_line' => (string) $p->store_category, 'variant_name' => $variants ? $p->variant_name : '', 'variants' => $variants,
+                'rating' => ['average' => round((float) $p->review_average, 1), 'total' => (int) $p->review_total]];
     }
 
     private function price(Product $p, int $price, int $full, int $stock): array

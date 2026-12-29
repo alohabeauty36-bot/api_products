@@ -48,11 +48,14 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     Route::get('/', [StoreController::class, 'show']);
     Route::get('products', [StoreController::class, 'products']);
     Route::get('products/{id}', [StoreController::class, 'product']);
+    Route::get('products/{id}/reviews', [StoreController::class, 'reviews']);
     Route::get('banners', [StoreController::class, 'banners']);
     Route::get('categories', [StoreController::class, 'categories']);
     Route::get('best-sellers', [StoreController::class, 'bestSellers']);
     Route::post('login', [StoreController::class, 'login']);
     Route::get('points', [StoreController::class, 'points']);
+    Route::get('reviews', [StoreController::class, 'myReviews']);
+    Route::post('reviews', [StoreController::class, 'saveReview']);
     Route::get('orders', [StoreController::class, 'orders']);
     Route::post('orders', [StoreController::class, 'store']);
     Route::get('orders/{code}', [StoreController::class, 'showOrder']);
@@ -99,6 +102,8 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::get('store/report/orders', [StoreReportController::class, 'orders']);
         Route::patch('store/orders/{order}', [AdminStoreController::class, 'updateOrder'])->whereNumber('order');
         Route::get('store/customers', [AdminStoreController::class, 'customers']);
+        Route::get('store/reviews', [AdminStoreController::class, 'reviews']);
+        Route::patch('store/reviews/{review}', [AdminStoreController::class, 'updateReview'])->whereNumber('review');
         Route::get('store/rewards', [AdminStoreController::class, 'rewards']);
         Route::post('store/rewards', [AdminStoreController::class, 'saveReward']);
         Route::put('store/rewards/{reward}', [AdminStoreController::class, 'saveReward'])->whereNumber('reward');
