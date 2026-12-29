@@ -154,6 +154,8 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Quà cảm ơn mua lại.** Ở **Cài đặt cửa hàng**: đơn giao xong thì khách tự có một mã giảm giá riêng cho đơn sau, mặc định dùng trong 30 ngày. Bỏ trống số tiền giảm là không tặng. Khách trả hàng thì mã chưa dùng bị thu lại.
 
+**Vòng quay trúng mã giảm giá.** Ở **Cài đặt cửa hàng**, mặc định tắt. Mỗi đơn đã giao được quay một lượt trong 14 ngày, lượt nào cũng trúng. Cửa hàng đặt từ 2 đến 6 giải: số tiền giảm, đơn tối thiểu, tỉ lệ trúng, tổng tỉ lệ phải là 100%. Mini App ghi rõ tỉ lệ cho khách. Tổng tiền các mã trúng trong tháng gần chạm **Mức chi mỗi tháng** thì vòng quay tự ẩn tới tháng sau. Lúc vòng quay mở thì mã trúng thay cho quà cảm ơn. Quay trúng thưởng có thể là khuyến mại may rủi phải đăng ký trước, nên hỏi Sở Công Thương rồi mới bật.
+
 **Giới thiệu bạn bè.** Ở **Cài đặt cửa hàng**: khách đã nhận ít nhất một đơn thì gửi được link giới thiệu, link chia sẻ sản phẩm của khách đó cũng được tính. Bạn mới đặt đơn đầu tiên, đơn đã giao và đã thu tiền thì cả hai được cộng điểm; trả hàng thì điểm tự trừ lại. Trùng tài khoản Zalo hoặc số điện thoại thì không tính. Người dùng nhiều số điện thoại vẫn lách được, nên để ý địa chỉ khi gọi xác nhận; lịch sử đơn có ghi đơn nào do bạn bè giới thiệu.
 
 **Hạng thành viên.** Ở **Cài đặt cửa hàng**: hạng Bạc và Vàng theo tiền hàng đã mua, mỗi hạng được cộng thêm phần trăm điểm cho các đơn sau.

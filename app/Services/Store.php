@@ -24,6 +24,7 @@ class Store
         'free_ship_from' => 0, 'shipping_zones' => [],      // [{name, fee, provinces: [mã tỉnh]}]; nơi khác tính theo shipping_fee
         'first_discount' => 0, 'first_min' => 0,            // giảm cho đơn đầu tiên khi tiền hàng đạt first_min, 0 = không có
         'thanks_discount' => 0, 'thanks_min' => 0, 'thanks_days' => 30,     // mã tặng khách sau khi nhận hàng, thanks_discount 0 = không tặng
+        'wheel_on' => false, 'wheel_prizes' => [], 'wheel_days' => 30, 'wheel_budget' => 0,     // vòng quay: [{discount, min_goods, rate}], hạn dùng mã, mức chi mỗi tháng
         'referral_points' => 0, 'referral_min' => 0,        // điểm cho cả người giới thiệu và bạn được giới thiệu, 0 = không có
         'silver_from' => 0, 'silver_bonus' => 0, 'gold_from' => 0, 'gold_bonus' => 0,     // hạng thành viên: tiền hàng đã mua, phần trăm điểm cộng thêm; 0 = không có hạng
         'hold_hours' => 0,                                  // đơn chuyển khoản chưa trả tiền quá số giờ này thì tự hủy, 0 = không

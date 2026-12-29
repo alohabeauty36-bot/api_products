@@ -12,6 +12,7 @@ use App\Services\MediaLink;
 use App\Services\Store;
 use App\Services\StoreLoyalty;
 use App\Services\StoreErasure;
+use App\Services\StoreWheel;
 use App\Services\Telegram;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -62,7 +63,7 @@ class StoreController
         $config = Store::open();
 
         return response()->json(['logo' => MediaLink::imageUrl($config['logo'], self::LOGO_WIDTH)] + array_intersect_key($config, array_flip(['name', 'phone', 'shipping_fee', 'free_ship_from', 'shipping_zones']))
-            + ['first_order' => Store::firstOrder(), 'referral' => StoreLoyalty::referral()]);
+            + ['first_order' => Store::firstOrder(), 'referral' => StoreLoyalty::referral(), 'wheel' => StoreWheel::show()]);
     }
 
     /** Banner đang bật. Trỏ tới sản phẩm đã thôi bán lẻ hoặc danh mục đã xóa thì vẫn hiện ảnh nhưng không mở gì. */
@@ -228,10 +229,26 @@ class StoreController
         $order = StoreOrder::query()->where('buyer', Store::buyer($request->bearerToken()))->firstWhere('code', $code)
             ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản Zalo của bạn.');
 
-        return response()->json($this->order($order) + ['thanks' => $this->thanks($order)]);
+        return response()->json($this->order($order) + ['thanks' => $this->thanks($order), 'spin' => in_array($order->code, StoreWheel::codes($order->buyer), true)]);
     }
 
-    /** Quà cảm ơn khách được tặng từ đơn này, null là không có hoặc đã dùng. */
+    /** Các đơn còn lượt quay của khách. */
+    public function wheel(Request $request): JsonResponse
+    {
+        Store::open();
+
+        return response()->json(['orders' => StoreWheel::codes(Store::buyer($request->bearerToken()))]);
+    }
+
+    /** Quay trúng mã giảm giá cho một đơn đã giao. */
+    public function spin(Request $request, string $code): JsonResponse
+    {
+        Store::open();
+
+        return response()->json(StoreWheel::spin(Store::buyer($request->bearerToken()), $code)->toApi());
+    }
+
+    /** Quà cảm ơn hoặc mã vòng quay khách được tặng từ đơn này, null là không có hoặc đã dùng. */
     private function thanks(StoreOrder $order): ?array
     {
         $coupon = StoreCoupon::query()->running()->where(['order_id' => $order->id, 'buyer' => $order->buyer])->first();

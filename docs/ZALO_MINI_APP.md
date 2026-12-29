@@ -66,6 +66,8 @@ Khách quét mã QR trên thẻ thì mở Mini App ở Trang chủ. Mọi thẻ 
 | `POST /store/login` | `api.ts` tự gọi | Không |
 | `GET /store/points` | `getPoints` | Có |
 | `GET /store/referral` | `getReferral` | Có |
+| `GET /store/wheel` | `getSpins` | Có |
+| `POST /store/orders/{code}/spin` | `spin` | Có |
 | `GET /store/reviews` | `getMyReviews` | Có |
 | `POST /store/reviews` | `sendReview` | Có |
 | `POST /store/orders` | `createOrder` | Có |
@@ -112,6 +114,7 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - Trong đơn, mã nằm ở `coupon`, và `reward` có `id` bằng 0, `name` là `Mã TET25`. Đơn hủy thì trả lại lượt dùng mã.
 - `thanks` của `GET /store/orders/{code}` là mã tặng cho đơn sau khi đơn này đã giao, `null` là không có hoặc đã dùng.
 - Giới thiệu bạn bè: `referral` của `GET /store` khác `null` là đang có chương trình. `GET /store/referral` trả `code`, trống khi khách chưa nhận đơn nào. Link chia sẻ gắn `?gt=<code>`. Người mở link: app nhớ mã trên điện thoại, gửi vào `referral` khi đặt đơn, đặt xong thì xóa. Mã sai, không phải đơn đầu tiên, trùng tài khoản hoặc số điện thoại thì máy chủ bỏ qua, đơn vẫn đặt được. Điểm của người được giới thiệu nằm trong `points` của đơn, phần đó ghi ở `referral_points`.
+- Vòng quay: `wheel` của `GET /store` khác `null` là đang mở. Mỗi đơn `done` quay được một lượt trong 14 ngày, `GET /store/wheel` trả mã các đơn còn lượt. `POST /store/orders/{code}/spin` do máy chủ rút giải và trả mã giảm giá đã trúng, gửi lại vẫn nhận đúng mã đó. App chỉ cho vòng quay dừng ở ô có cùng `discount`; không có ô đó thì báo thẳng mã, không quay. Phải hiện đủ tỉ lệ `rate` của từng giải. Khi vòng quay mở, mã trúng thay cho quà cảm ơn; `spin` của `GET /store/orders/{code}` là đơn đó còn lượt.
 - `tier` của `GET /store/points` là hạng thành viên, `null` là cửa hàng không bật. `bonus` đã được tính vào `points` của đơn, app không tự nhân.
 - Ưu đãi đơn đầu tiên nằm trong `reward` của đơn, `id` bằng 0 và `points_used` bằng 0: khi đó không ghi số điểm.
 - `reward` của đơn khác `null` thì hiện một dòng: tên món, số tiền giảm hoặc chữ "Quà tặng", và `points_used` điểm.
@@ -146,6 +149,7 @@ Mọi lỗi có dạng `{"error": {"code": "...", "message": "..."}}`. `api.ts` 
 | 409 | `REWARD_UNAVAILABLE` | Hết món, thiếu điểm, hoặc voucher lớn hơn tiền hàng. Hiện `message`, bỏ chọn món, gọi lại `getPoints` |
 | 409 | `FIRST_ORDER_CHANGED` | Hiện `message`, tính lại tổng tiền với `extra.first_discount` (0 là không được giảm), khách bấm Đặt hàng lần nữa |
 | 409, 404 | `COUPON_UNAVAILABLE` | Mã sai, hết hạn, hết lượt hoặc chưa đủ đơn tối thiểu (404 khi hỏi mã, 409 khi đặt hàng). Hiện `message`, bỏ mã, gọi lại `getCoupons` |
+| 409 | `WHEEL_UNAVAILABLE` | Đơn không còn lượt quay, hoặc vòng quay đã hết quà tháng này. Hiện `message`, gọi lại `getSpins` |
 | 409 | `ORDER_LOCKED` | Cửa hàng vừa xác nhận đơn nên không tự hủy được. Hiện `message`, gọi lại `getOrder` |
 | 409 | `TOO_MANY_ORDERS` | Khách đang có 5 đơn chờ xác nhận. Hiện `message`, giữ giỏ |
 | 422 | `INVALID_INPUT` | `extra.fields` là lỗi từng ô (ví dụ `receiver.phone`), báo cạnh ô đó |
@@ -249,6 +253,10 @@ export const getCoupons = (known: boolean) => callMaybe<{ items: Coupon[] }>(kno
 /** Mã khách gõ tay. Không dùng được thì báo lỗi COUPON_UNAVAILABLE. */
 export const getCoupon = (code: string, known: boolean) => callMaybe<Coupon>(known, `/store/coupons/${encodeURIComponent(code)}`);
 export const getReferral = () => callAsBuyer<Referral>("GET", "/store/referral");
+/** Mã các đơn đã giao còn lượt quay. Chỉ gọi khi wheel của cửa hàng khác null. */
+export const getSpins = () => callAsBuyer<{ orders: string[] }>("GET", "/store/wheel");
+/** Quay cho một đơn, nhận về mã đã trúng. Gửi lại cho cùng đơn thì nhận đúng mã đó, không quay lần hai. */
+export const spin = (code: string) => callAsBuyer<Coupon>("POST", `/store/orders/${code}/spin`);
 export const getPoints = () => callAsBuyer<Points>("GET", "/store/points");
 /** status: các trạng thái cách nhau dấu phẩy, trống là mọi đơn. */
 export const getOrders = (page = 1, status = "") =>
@@ -270,9 +278,10 @@ export type Page<T> = { page: number; total_pages: number; items: T[] };
  * logo: link ảnh, trống là chưa đặt. free_ship_from: tiền hàng được miễn phí giao, 0 là không có.
  * first_order: giảm cho đơn đầu tiên khi tiền hàng đạt min_goods, null là không có.
  * referral: điểm cho mỗi người khi giới thiệu bạn bè, đơn đầu của người bạn phải đạt min_goods, null là không có.
+ * wheel: vòng quay trúng mã giảm giá, null là không mở. rate: phần trăm trúng, cộng lại bằng 100. days: số ngày dùng mã.
  * shipping_fee là phí cho nơi không có trong shipping_zones. provinces: mã các tỉnh thành của khu vực. Máy chủ bản cũ không có các trường có dấu ?.
  */
-export type Store = { name: string; logo?: string; phone: string; shipping_fee: number; free_ship_from?: number; shipping_zones?: { name: string; fee: number; provinces?: string[] }[]; first_order?: { discount: number; min_goods: number } | null; referral?: { points: number; min_goods: number } | null };
+export type Store = { name: string; logo?: string; phone: string; shipping_fee: number; free_ship_from?: number; shipping_zones?: { name: string; fee: number; provinces?: string[] }[]; first_order?: { discount: number; min_goods: number } | null; referral?: { points: number; min_goods: number } | null; wheel?: { prizes: { discount: number; min_goods: number; rate: number }[]; days: number } | null };
 export type Category = { id: number; name: string };
 /** Một phân loại (combo) của sản phẩm, giá riêng từng loại. */
 export type Variant = { id: number; name: string; price: number; old_price: number | null; sale_until: string | null; in_stock: boolean; left?: number | null };
@@ -331,8 +340,8 @@ export type Order = {
   shipping_fee: number; total: number;
   points: number; points_used: number; reward: { id: number; name: string; discount: number } | null;
   receiver: { name: string; phone: string; address: string }; note: string;
-  /** coupon: mã giảm giá đã dùng, trống là không dùng. referral_points: phần điểm giới thiệu đã nằm trong points. thanks: mã tặng cho đơn sau, chỉ có ở getOrder. */
-  coupon?: string; referral_points?: number; thanks?: Coupon | null;
+  /** coupon: mã giảm giá đã dùng, trống là không dùng. referral_points: phần điểm giới thiệu đã nằm trong points. thanks: mã tặng cho đơn sau, spin: còn lượt quay, hai trường này chỉ có ở getOrder. */
+  coupon?: string; referral_points?: number; thanks?: Coupon | null; spin?: boolean;
   zone?: string; carrier?: string; tracking_code?: string; cancel_reason?: string;
   /** Khách tự hủy được. Máy chủ bản cũ không có trường này. */
   can_cancel?: boolean;
@@ -383,6 +392,7 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 | Tài khoản | Tên, điểm, số đơn theo trạng thái, lối vào các màn hình dưới đây | `getPoints`, `getOrders` |
 | Điểm | Điểm đang có, cách tích điểm, hạng thành viên, mã giảm giá, danh sách quà và voucher. Đổi thì sang Giỏ hàng để đặt | `getPoints`, `getCoupons` |
 | Giới thiệu bạn bè | Điểm mỗi người được, cách nhận, nút gửi link, số bạn đã mua và điểm đã được cộng. Mở từ Tài khoản khi cửa hàng có chương trình | `getStore`, `getReferral`, `openShareSheet` |
+| Vòng quay | Vòng quay, nút quay kèm số lượt, bảng giải và tỉ lệ, mã vừa trúng. Mở từ Tài khoản khi cửa hàng mở vòng quay, từ Trang chủ và Chi tiết đơn khi còn lượt | `getStore`, `getSpins`, `spin` |
 | Yêu thích | Các món đã bấm tim, lưu trên điện thoại | `getProduct` |
 | Thông tin nhận hàng | Tên, số điện thoại, địa chỉ (ba ô như màn hình Đặt hàng) điền sẵn khi đặt hàng, lưu trên điện thoại | Không |
 | Nhắn tin | Chọn chuyện cần hỏi, mở khung chat Zalo OA với tin soạn sẵn. Khách tự bấm gửi | `openChat`, `getOrders` |
@@ -420,6 +430,7 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 - [ ] Đổi voucher: `total` của đơn và số tiền trong màn hình thanh toán Zalo khớp nhau, điểm chỉ trừ một lần dù bấm lại
 - [ ] Mã giảm giá: đơn đủ mức thì mã tốt nhất được chọn sẵn, chọn quà đổi điểm thì mã tự bỏ. Gõ mã sai, mã hết hạn: báo rõ dưới ô. Tổng tiền trước khi đặt khớp với đơn
 - [ ] Đơn chuyển sang Đã giao: mở đơn thấy mã tặng cho đơn sau, tài khoản khác gõ mã đó không dùng được
+- [ ] Mở vòng quay ở trang quản trị: đơn chuyển sang Đã giao thì có một lượt, quay xong mã có sẵn ở màn hình Đặt hàng, đơn đó không quay lại được. Tắt vòng quay thì lối vào biến mất
 - [ ] Gửi link giới thiệu cho tài khoản Zalo khác: người đó đặt đơn đầu tiên, đơn đã giao và đã thu tiền thì cả hai được cộng điểm
 - [ ] Giỏ chưa đủ mức miễn phí giao: có gợi ý món, bấm dấu cộng là thêm vào giỏ và số còn thiếu giảm theo
 - [ ] Đơn đã giao và đã thu tiền: màn hình Điểm tăng đúng `points` của đơn

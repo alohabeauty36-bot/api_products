@@ -13,6 +13,7 @@ use App\Services\MediaLink;
 use App\Services\Payment;
 use App\Services\Store;
 use App\Services\StoreErasure;
+use App\Services\StoreWheel;
 use App\Services\Telegram;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -145,6 +146,7 @@ class StoreController
     public function coupons(): JsonResponse
     {
         $used = fn ($query) => StoreOrder::query()->where('status', '<>', 'canceled')->whereIn('coupon_id', $query->select('id'));
+        $gifts = fn (bool $wheel) => StoreCoupon::query()->whereNotNull('buyer')->whereIn('order_id', DB::table('store_spins')->select('order_id'), 'and', ! $wheel);
         $counts = $used(StoreCoupon::query()->whereNull('buyer'))->groupBy('coupon_id')->selectRaw('coupon_id, count(*) as n')->pluck('n', 'coupon_id');
 
         return response()->json(['items' => StoreCoupon::query()->whereNull('buyer')->orderByDesc('id')->get()->map(fn (StoreCoupon $c) => ['ends_on' => $c->ends_at?->format('Y-m-d'), 'used' => $n = (int) ($counts[$c->id] ?? 0),
@@ -154,7 +156,8 @@ class StoreController
                 $c->total_limit !== null && $n >= $c->total_limit => 'out',
                 default => 'running',
             }] + $c->only(['id', 'code', 'name', 'discount', 'min_goods', 'total_limit', 'buyer_limit', 'listed', 'active'])),
-            'thanks' => ['given' => StoreCoupon::query()->whereNotNull('buyer')->count(), 'used' => $used(StoreCoupon::query()->whereNotNull('buyer'))->count()]]);
+            'thanks' => ['given' => $gifts(false)->count(), 'used' => $used($gifts(false))->count()],
+            'wheel' => ['given' => DB::table('store_spins')->count(), 'used' => $used($gifts(true))->count(), 'spent' => StoreWheel::spent(), 'budget' => Store::config()['wheel_budget'], 'on' => Store::config()['wheel_on'], 'open' => StoreWheel::show() !== null]]);
     }
 
     /** Thêm hoặc sửa mã giảm giá. Đơn đã dùng mã giữ nguyên như lúc đặt. */
@@ -548,7 +551,8 @@ class StoreController
     {
         $names = ['name' => 'tên cửa hàng', 'logo' => 'link logo', 'phone' => 'số điện thoại', 'shipping_fee' => 'phí giao hàng', 'point_spend' => 'số tiền được 1 điểm', 'bank_bin' => 'ngân hàng', 'account_no' => 'số tài khoản',
             'account_name' => 'tên chủ tài khoản', 'app_id' => 'Mini App ID', 'app_secret' => 'App Secret', 'private_key' => 'Private Key',
-            'free_ship_from' => 'mức miễn phí giao', 'first_discount' => 'số tiền giảm cho đơn đầu tiên', 'first_min' => 'đơn tối thiểu', 'thanks_discount' => 'số tiền giảm của quà cảm ơn', 'thanks_min' => 'đơn tối thiểu của quà cảm ơn', 'thanks_days' => 'hạn dùng quà cảm ơn', 'referral_points' => 'điểm giới thiệu', 'referral_min' => 'đơn tối thiểu của bạn được giới thiệu',
+            'free_ship_from' => 'mức miễn phí giao', 'first_discount' => 'số tiền giảm cho đơn đầu tiên', 'first_min' => 'đơn tối thiểu', 'thanks_discount' => 'số tiền giảm của quà cảm ơn', 'thanks_min' => 'đơn tối thiểu của quà cảm ơn', 'thanks_days' => 'hạn dùng quà cảm ơn', 'wheel_days' => 'hạn dùng mã vòng quay', 'wheel_budget' => 'mức chi mỗi tháng của vòng quay', 'wheel_prizes' => 'các giải của vòng quay',
+            'wheel_prizes.*.discount' => 'số tiền giảm của giải', 'wheel_prizes.*.min_goods' => 'đơn tối thiểu của giải', 'wheel_prizes.*.rate' => 'tỉ lệ trúng', 'referral_points' => 'điểm giới thiệu', 'referral_min' => 'đơn tối thiểu của bạn được giới thiệu',
             'silver_from' => 'mức hạng Bạc', 'silver_bonus' => 'điểm cộng thêm hạng Bạc', 'gold_from' => 'mức hạng Vàng', 'gold_bonus' => 'điểm cộng thêm hạng Vàng', 'hold_hours' => 'số giờ giữ hàng', 'low_stock' => 'mức sắp hết hàng', 'telegram_token' => 'Bot token', 'telegram_chat' => 'Chat ID',
             'shipping_zones.*.name' => 'tên khu vực', 'shipping_zones.*.fee' => 'phí giao của khu vực', 'shipping_zones.*.provinces' => 'tỉnh thành của khu vực', 'shipping_zones.*.provinces.*' => 'tỉnh thành'];
         $data = $request->validate(['enabled' => 'required|boolean', 'sandbox' => 'required|boolean', 'name' => 'nullable|string|max:100', 'logo' => 'nullable|string|max:500',
@@ -560,6 +564,8 @@ class StoreController
             'free_ship_from' => 'sometimes|nullable|integer|min:0|max:1000000000', 'hold_hours' => 'sometimes|nullable|integer|min:0|max:720', 'low_stock' => 'sometimes|nullable|integer|min:0|max:100000',
             'first_discount' => 'sometimes|nullable|integer|min:0|max:1000000000', 'first_min' => 'sometimes|nullable|integer|min:0|max:1000000000',
             'thanks_discount' => 'sometimes|nullable|integer|min:0|max:1000000000', 'thanks_min' => 'sometimes|nullable|integer|min:0|max:1000000000', 'thanks_days' => 'sometimes|nullable|integer|min:1|max:365',
+            'wheel_on' => 'sometimes|boolean', 'wheel_days' => 'sometimes|nullable|integer|min:1|max:365', 'wheel_budget' => 'sometimes|nullable|integer|min:0|max:1000000000',
+            'wheel_prizes' => 'sometimes|nullable|list|max:8', 'wheel_prizes.*.discount' => 'required|integer|min:1000|max:1000000000|distinct', 'wheel_prizes.*.min_goods' => 'required|integer|gt:wheel_prizes.*.discount|max:1000000000', 'wheel_prizes.*.rate' => 'required|integer|min:1|max:99',
             'referral_points' => 'sometimes|nullable|integer|min:0|max:1000000', 'referral_min' => 'sometimes|nullable|integer|min:0|max:1000000000',
             'silver_from' => 'sometimes|nullable|integer|min:0|max:1000000000', 'silver_bonus' => 'sometimes|nullable|integer|min:0|max:1000',
             'gold_from' => 'sometimes|nullable|integer|min:0|max:1000000000', 'gold_bonus' => 'sometimes|nullable|integer|min:0|max:1000',
@@ -567,6 +573,7 @@ class StoreController
             'shipping_zones.*.provinces' => 'required|list', 'shipping_zones.*.provinces.*' => ['string', 'distinct:strict', Rule::in(array_column(array_merge(...array_values(config('provinces'))), 0))],
             'auto_confirm' => 'sometimes|boolean', 'telegram_token' => ['nullable', 'string', 'max:200', 'regex:/^\d+:[A-Za-z0-9_-]{20,}$/'], 'telegram_chat' => ['sometimes', 'nullable', 'string', 'regex:/^-?\d{1,20}$/']],
             ['telegram_token.regex' => 'Bot token không đúng dạng. Chép nguyên dòng token @BotFather gửi, ví dụ 123456:ABC...', 'shipping_zones.*.name.distinct' => 'Có hai khu vực trùng tên. Đặt tên khác nhau.',
+                'wheel_prizes.*.discount.distinct' => 'Có hai giải vòng quay giảm số tiền bằng nhau. Gộp lại thành một giải.', 'wheel_prizes.*.min_goods.gt' => 'Đơn tối thiểu của mỗi giải vòng quay phải lớn hơn số tiền giảm.',
                 'shipping_zones.*.provinces.required' => 'Có khu vực chưa chọn tỉnh thành. Chọn ít nhất một tỉnh thành, hoặc xóa khu vực đó.',
                 'shipping_zones.*.provinces.*.distinct' => 'Có tỉnh thành nằm ở hai khu vực. Bỏ tỉnh thành đó ở một khu vực.'], $names);
         // Ô khóa để trống là giữ khóa cũ
@@ -584,10 +591,16 @@ class StoreController
         if (array_key_exists('thanks_days', $data)) {
             $data['thanks_days'] ??= Store::DEFAULTS['thanks_days'];
         }
-        foreach (['free_ship_from', 'first_discount', 'first_min', 'thanks_discount', 'thanks_min', 'thanks_days', 'referral_points', 'referral_min', 'silver_from', 'silver_bonus', 'gold_from', 'gold_bonus', 'hold_hours', 'low_stock'] as $key) {
+        if (array_key_exists('wheel_days', $data)) {
+            $data['wheel_days'] ??= Store::DEFAULTS['wheel_days'];
+        }
+        foreach (['wheel_days', 'wheel_budget', 'free_ship_from', 'first_discount', 'first_min', 'thanks_discount', 'thanks_min', 'thanks_days', 'referral_points', 'referral_min', 'silver_from', 'silver_bonus', 'gold_from', 'gold_bonus', 'hold_hours', 'low_stock'] as $key) {
             if (array_key_exists($key, $data)) {
                 $data[$key] = (int) $data[$key];
             }
+        }
+        if (array_key_exists('wheel_prizes', $data)) {
+            $data['wheel_prizes'] = array_map(fn ($p) => array_map(intval(...), ['discount' => $p['discount'], 'min_goods' => $p['min_goods'], 'rate' => $p['rate']]), $data['wheel_prizes'] ?? []);
         }
         if (array_key_exists('shipping_zones', $data)) {
             $data['shipping_zones'] = array_map(fn ($z) => ['name' => $z['name'], 'fee' => (int) $z['fee'], 'provinces' => $z['provinces']], $data['shipping_zones'] ?? []);
@@ -603,6 +616,15 @@ class StoreController
         }
         if ($config['thanks_discount'] > 0 && $config['thanks_min'] <= $config['thanks_discount']) {
             throw ValidationException::withMessages(['thanks_min' => 'Đơn tối thiểu phải lớn hơn số tiền giảm. Tăng đơn tối thiểu, hoặc bỏ trống số tiền giảm để thôi tặng quà cảm ơn.']);
+        }
+        if ($config['wheel_on']) {
+            $prizes = $config['wheel_prizes'];
+            if (count($prizes) < 2 || ($sum = array_sum(array_column($prizes, 'rate'))) !== 100) {
+                throw ValidationException::withMessages(['wheel_on' => count($prizes) < 2 ? 'Vòng quay cần ít nhất 2 giải.' : "Tổng tỉ lệ trúng của các giải phải là 100%, đang là $sum%."]);
+            }
+            if ($config['wheel_budget'] < max(array_column($prizes, 'discount'))) {
+                throw ValidationException::withMessages(['wheel_budget' => 'Mức chi mỗi tháng phải từ bằng giải lớn nhất trở lên, không thì vòng quay không mở.']);
+            }
         }
         foreach (['silver' => 'Bạc', 'gold' => 'Vàng'] as $key => $name) {
             if (($config["{$key}_from"] > 0) !== ($config["{$key}_bonus"] > 0)) {
