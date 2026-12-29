@@ -202,6 +202,8 @@ Hủy đơn thì hàng tự trả về tồn kho, trừ khi bỏ tích. Hoàn ti
 
 **Khách hàng.** Tab **Khách hàng** có số đơn, tiền đã mua, điểm còn lại; bấm vào khách để xem lịch sử mua. Tìm bằng mã đơn hoặc số điện thoại, phải gõ đủ số vì số lưu mã hóa. Tên cũng lưu mã hóa nên không tìm được.
 
+**Khách thân thiết.** Trong tab **Khách hàng**, mục **Khách thân thiết** là khách có từ 2 đơn đã giao và đã thu tiền, xếp theo tiền hàng đã mua; mục **Lâu chưa quay lại** là khách từng mua mà 60 ngày chưa đặt đơn mới. Bấm vào khách rồi chọn **Nhắn cảm ơn** hoặc **Tặng voucher** (chỉ chủ thấy hai nút này). Tặng voucher thì máy chủ tạo mã `TRIAN...` chỉ khách đó dùng được, một lần, và mã hiện ngay trong Mini App của khách. Phần mềm soạn sẵn tin, bấm **Chép tin và mở Zalo** rồi dán vào khung chat; tin gửi từ Zalo của bạn nên không mất phí, và phần mềm không tự gửi. Cột **Nhắn gần nhất** ghi ngày soạn tin và voucher đã dùng chưa. Khách nói không muốn nhận tin thì bấm **Khách không muốn nhận tin**, sau đó không soạn tin cho khách này được nữa.
+
 **Khách yêu cầu xóa dữ liệu.** Chính sách bảo mật hẹn trả lời trong 2 ngày làm việc và xóa xong trong 20 ngày. Hỏi khách một mã đơn hoặc số điện thoại đã đặt, tìm ở tab **Khách hàng**, mở khách rồi bấm **Xóa dữ liệu khách** (chỉ chủ thấy nút này). Khách còn đơn chưa giao, chưa thu tiền hoặc chưa hoàn tiền thì phải xử lý xong trước. Xóa rồi không lấy lại được.
 
 | Dữ liệu | Khi bấm xóa |
@@ -296,6 +298,9 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `POST /payments/{id}/restore`, `POST /payments/{id}/order` | Khôi phục khoản đã bỏ qua; ghi vào đơn bán lẻ: `{"order": "DH2612284731"}` |
 | `GET /store/orders?q=&status=&page=`, `GET`, `PATCH /store/orders/{id}` | Đơn bán lẻ; `status` có thêm `debt` là đã giao, chưa thu tiền |
 | `GET /store/reviews?q=&status=&page=`, `PATCH /store/reviews/{id}` | Đánh giá của khách; `status`: `low` từ 3 sao trở xuống, `hidden`; ẩn: `{"hidden": true, "reason": "..."}` |
+| `GET /store/customers?q=&status=&page=` | Khách bán lẻ; `status`: `loyal` khách thân thiết, `away` lâu chưa quay lại |
+| `POST /store/customers/contact` | Ghi một lần nhắn khách: `{"buyer", "kind": "thanks"}`, hoặc `"voucher"` kèm `discount`, `min_goods`, `days` để tạo mã tặng riêng; trả `coupon`. Không gửi tin |
+| `POST /store/customers/stop` | Đánh dấu khách không muốn nhận tin: `{"buyer", "stopped": true}` |
 | `POST /store/customers/erase` | Xóa dữ liệu một khách theo yêu cầu: `{"buyer"}`; trả `orders`, `held` (số đơn còn giữ người nhận theo luật), `held_until` |
 | `POST /store/orders/confirm` | Xác nhận nhiều đơn: `{"ids": [1, 2]}`; trả số đơn đã xác nhận và các đơn bỏ qua kèm lý do |
 | `POST /store/zalo-messages` | Kiểm tra kết nối và mẫu tin Zalo, không gửi tin |

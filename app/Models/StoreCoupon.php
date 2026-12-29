@@ -84,12 +84,18 @@ class StoreCoupon extends Model
     /** Tặng riêng khách của đơn này một mã cho đơn sau. Mỗi đơn một mã. */
     public static function give(StoreOrder $order, string $prefix, string $name, int $discount, int $min, int $days): self
     {
+        return self::giveBuyer($order->buyer, $prefix, $name, $discount, $min, $days, $order->id);
+    }
+
+    /** Tặng riêng một khách, dùng một lần. order: đơn được tặng quà, trống là chủ cửa hàng tự tặng (StoreCare). */
+    public static function giveBuyer(string $buyer, string $prefix, string $name, int $discount, int $min, int $days, ?int $order = null): self
+    {
         do {
             $code = $prefix.Store::randomCode(6);
         } while (self::query()->where('code', $code)->exists());
 
         return self::query()->create(['code' => $code, 'name' => $name, 'discount' => $discount, 'min_goods' => $min, 'ends_at' => now()->addDays($days)->endOfDay(),
-            'buyer_limit' => 1, 'listed' => false, 'active' => true, 'buyer' => $order->buyer, 'order_id' => $order->id]);
+            'buyer_limit' => 1, 'listed' => false, 'active' => true, 'buyer' => $buyer, 'order_id' => $order]);
     }
 
     /** mine: quà tặng riêng khách này. */

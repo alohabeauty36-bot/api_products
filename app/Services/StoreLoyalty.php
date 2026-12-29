@@ -40,6 +40,12 @@ class StoreLoyalty
         return $tier ? self::reached($tier['levels'], $tier['spent'])['bonus'] ?? 0 : 0;
     }
 
+    /** Tên hạng theo tiền hàng đã mua, '' là chưa có hạng. */
+    public static function name(int $spent): string
+    {
+        return self::reached(self::levels(), $spent)['name'] ?? '';
+    }
+
     private static function reached(array $levels, int $spent): ?array
     {
         return collect($levels)->last(fn ($l) => $spent >= $l['from']);

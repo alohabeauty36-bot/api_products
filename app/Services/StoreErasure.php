@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
 
 /**
  * Xóa dữ liệu người mua lẻ khi khách yêu cầu, theo mục Quyền của bạn trong chính sách bảo mật của Mini App.
- * Xóa ngay: tài khoản Zalo, điểm, đánh giá, quà cảm ơn, mã giới thiệu, ghi chú, và người nhận ở đơn không thành. Đơn đã bán phải giữ người nhận đủ KEEP_YEARS nên ẩn đi,
+ * Xóa ngay: tài khoản Zalo, điểm, đánh giá, quà cảm ơn, mã giới thiệu, lịch sử nhắn tin, ghi chú, và người nhận ở đơn không thành. Đơn đã bán phải giữ người nhận đủ KEEP_YEARS nên ẩn đi,
  * tới hạn thì tự xóa. Mã đơn, sản phẩm, số tiền giữ lại cho kế toán, thuế vì không còn gắn với ai.
  */
 class StoreErasure
@@ -53,6 +53,7 @@ class StoreErasure
             StoreReview::query()->where('buyer', $buyer)->delete();
             StoreCoupon::query()->where('buyer', $buyer)->delete();
             DB::table('store_referrals')->where('buyer', $buyer)->delete();
+            DB::table('store_contacts')->where('buyer', $buyer)->delete();
             StoreOrder::query()->where('referrer', $buyer)->update(['referrer' => null]);       // bạn bè vẫn giữ điểm của họ
 
             return ['orders' => $orders->count(), 'held' => count($held), 'held_until' => $held ? max($held)->toIso8601String() : null];
