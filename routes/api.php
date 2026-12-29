@@ -54,6 +54,9 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     Route::get('best-sellers', [StoreController::class, 'bestSellers']);
     Route::post('login', [StoreController::class, 'login']);
     Route::get('points', [StoreController::class, 'points']);
+    Route::get('coupons', [StoreController::class, 'coupons']);
+    Route::get('coupons/{code}', [StoreController::class, 'coupon']);
+    Route::get('referral', [StoreController::class, 'referral']);
     Route::get('reviews', [StoreController::class, 'myReviews']);
     Route::post('reviews', [StoreController::class, 'saveReview']);
     Route::get('orders', [StoreController::class, 'orders']);
@@ -111,6 +114,10 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::post('store/rewards', [AdminStoreController::class, 'saveReward']);
         Route::put('store/rewards/{reward}', [AdminStoreController::class, 'saveReward'])->whereNumber('reward');
         Route::delete('store/rewards/{reward}', [AdminStoreController::class, 'deleteReward'])->whereNumber('reward');
+        Route::get('store/coupons', [AdminStoreController::class, 'coupons']);
+        Route::post('store/coupons', [AdminStoreController::class, 'saveCoupon']);
+        Route::put('store/coupons/{coupon}', [AdminStoreController::class, 'saveCoupon'])->whereNumber('coupon');
+        Route::delete('store/coupons/{coupon}', [AdminStoreController::class, 'deleteCoupon'])->whereNumber('coupon');
         Route::get('store/categories', [AdminStoreController::class, 'categories']);
         Route::post('store/categories', [AdminStoreController::class, 'saveCategory']);
         Route::put('store/categories/{category}', [AdminStoreController::class, 'saveCategory'])->whereNumber('category');

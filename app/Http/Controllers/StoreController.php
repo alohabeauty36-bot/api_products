@@ -4,11 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\ApiException;
 use App\Models\Product;
+use App\Models\StoreCoupon;
 use App\Models\StoreOrder;
 use App\Models\StoreReview;
 use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Store;
+use App\Services\StoreLoyalty;
 use App\Services\StoreErasure;
 use App\Services\Telegram;
 use Illuminate\Database\Eloquent\Builder;
@@ -37,6 +39,9 @@ class StoreController
     /** Số banner chạy ở trang chủ. */
     public const MAX_BANNERS = 10;
 
+    /** Còn từ số này trở xuống thì mới báo khách "Chỉ còn", cửa hàng đặt mức sắp hết thấp hơn thì theo cửa hàng. */
+    private const FEW = 10;
+
     /** Kệ Bán chạy: số món nhiều nhất, và số ngày gần đây được tính. */
     private const BEST_SELLERS = 10;
 
@@ -49,12 +54,15 @@ class StoreController
 
     public const LOGO_WIDTH = 400;
 
+    /** Giữ lại trong một lượt gọi, để danh sách sản phẩm không đọc bộ nhớ đệm từng món một. */
+    private ?array $soldAll = null;
+
     public function show(): JsonResponse
     {
         $config = Store::open();
 
         return response()->json(['logo' => MediaLink::imageUrl($config['logo'], self::LOGO_WIDTH)] + array_intersect_key($config, array_flip(['name', 'phone', 'shipping_fee', 'free_ship_from', 'shipping_zones']))
-            + ['first_order' => Store::firstOrder()]);
+            + ['first_order' => Store::firstOrder(), 'referral' => StoreLoyalty::referral()]);
     }
 
     /** Banner đang bật. Trỏ tới sản phẩm đã thôi bán lẻ hoặc danh mục đã xóa thì vẫn hiện ảnh nhưng không mở gì. */
@@ -100,10 +108,22 @@ class StoreController
     public function bestSellers(): JsonResponse
     {
         Store::open();
-        $sold = Cache::remember('store-best-sellers', 600, function () {
+        $sold = $this->sold(self::BEST_SELLER_DAYS);
+        $ids = array_map(strval(...), array_keys($sold));
+        $selling = Product::query()->retail()->whereIn('products.id', $ids)->where('store_products.stock', '>', 0)->pluck('products.id')->all();
+        $top = array_slice(array_values(array_intersect($ids, $selling)), 0, self::BEST_SELLERS);
+        $products = $this->onSale()->whereIn('products.id', $top)->get()->keyBy('id');
+
+        return response()->json(['items' => collect($top)->map(fn ($id) => $products[$id] ?? null)->filter()->map($this->card(...))->values()]);
+    }
+
+    /** Số lượng đã bán của từng món, nhiều nhất trước, chỉ tính đơn cửa hàng đã xác nhận. days trống là từ trước tới nay. */
+    private function sold(?int $days = null): array
+    {
+        return Cache::remember('store-sold-'.($days ?? 'all'), 600, function () use ($days) {
             $sold = [];
             $orders = StoreOrder::query()->whereIn('status', ['confirmed', 'shipping', 'done'])->where('payment', '<>', 'refunded')
-                ->where('created_at', '>', now()->subDays(self::BEST_SELLER_DAYS))->select(['id', 'items']);
+                ->when($days, fn ($query) => $query->where('created_at', '>', now()->subDays($days)))->select(['id', 'items']);
             foreach ($orders->lazyById(500) as $order) {
                 foreach ($order->items as $i) {
                     $sold[$i['product_id']] = ($sold[$i['product_id']] ?? 0) + $i['quantity'];
@@ -113,12 +133,6 @@ class StoreController
 
             return $sold;
         });
-        $ids = array_map(strval(...), array_keys($sold));
-        $selling = Product::query()->retail()->whereIn('products.id', $ids)->where('store_products.stock', '>', 0)->pluck('products.id')->all();
-        $top = array_slice(array_values(array_intersect($ids, $selling)), 0, self::BEST_SELLERS);
-        $products = $this->onSale()->whereIn('products.id', $top)->get()->keyBy('id');
-
-        return response()->json(['items' => collect($top)->map(fn ($id) => $products[$id] ?? null)->filter()->map($this->card(...))->values()]);
     }
 
     public function product(string $id): JsonResponse
@@ -214,7 +228,15 @@ class StoreController
         $order = StoreOrder::query()->where('buyer', Store::buyer($request->bearerToken()))->firstWhere('code', $code)
             ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản Zalo của bạn.');
 
-        return response()->json($this->order($order));
+        return response()->json($this->order($order) + ['thanks' => $this->thanks($order)]);
+    }
+
+    /** Quà cảm ơn khách được tặng từ đơn này, null là không có hoặc đã dùng. */
+    private function thanks(StoreOrder $order): ?array
+    {
+        $coupon = StoreCoupon::query()->running()->where(['order_id' => $order->id, 'buyer' => $order->buyer])->first();
+
+        return $coupon && $coupon->problem($order->buyer) === '' ? $coupon->toApi() : null;
     }
 
     /** Khách tự hủy khi đơn còn chờ xác nhận. Cửa hàng tạm nghỉ vẫn hủy được. Gửi lại khi đơn đã hủy thì nhận lại đơn đó. */
@@ -253,13 +275,42 @@ class StoreController
         return response()->json($this->order($order));
     }
 
+    /** Mã giảm giá khách chọn được. Chưa đăng nhập thì chỉ có mã công khai; phiên hết hạn thì báo lỗi để Mini App đăng nhập lại. */
+    public function coupons(Request $request): JsonResponse
+    {
+        Store::open();
+
+        return response()->json(['items' => StoreCoupon::forBuyer($this->maybeBuyer($request))->map->toApi()]);
+    }
+
+    /** Khách gõ mã. Đơn tối thiểu do Mini App và lúc đặt hàng kiểm tra. */
+    public function coupon(Request $request, string $code): JsonResponse
+    {
+        Store::open();
+        $coupon = StoreCoupon::query()->where('code', StoreCoupon::clean($code))->first();
+        $problem = $coupon ? $coupon->problem($this->maybeBuyer($request)) : 'Không có mã này. Kiểm tra lại mã hoặc chọn mã khác.';
+
+        return $problem === '' ? response()->json($coupon->toApi()) : throw new ApiException(404, 'COUPON_UNAVAILABLE', $problem);
+    }
+
+    private function maybeBuyer(Request $request): string
+    {
+        return $request->bearerToken() ? Store::buyer($request->bearerToken()) : '';
+    }
+
+    /** Mã giới thiệu của người mua, số bạn đã mua và điểm đã được cộng. */
+    public function referral(Request $request): JsonResponse
+    {
+        return response()->json(StoreLoyalty::referralOf(Store::buyer($request->bearerToken())));
+    }
+
     /** Điểm của người mua và những thứ đổi được. */
     public function points(Request $request): JsonResponse
     {
         $buyer = Store::buyer($request->bearerToken());
 
         return response()->json(['points' => StoreOrder::balance($buyer), 'point_spend' => Store::config()['point_spend'],
-            'first_order' => Store::firstOrder() && StoreOrder::isFirst($buyer),
+            'first_order' => Store::firstOrder() && StoreOrder::isFirst($buyer), 'tier' => StoreLoyalty::tier($buyer),
             'rewards' => DB::table('store_rewards')->orderBy('points')->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->name,
                 'points' => $r->points, 'discount' => $r->discount, 'in_stock' => $r->stock !== 0])]);
     }
@@ -281,10 +332,13 @@ class StoreController
             'receiver.address' => 'required|string|max:300',
             'note' => 'nullable|string|max:300',
             'reward_id' => 'nullable|integer',
+            'coupon' => 'nullable|string|max:40|prohibits:reward_id',
+            'coupon_discount' => 'nullable|integer|min:0',
+            'referral' => 'nullable|string|max:20',
             'first_discount' => 'nullable|integer|min:0',
             'province' => 'nullable|string|max:10',
             'zone' => ['nullable', 'string', Rule::in(array_column(Store::config()['shipping_zones'], 'name'))],
-        ], ['zone' => 'Cửa hàng vừa đổi khu vực giao hàng. Đóng ứng dụng, mở lại rồi chọn khu vực mới.', 'receiver.phone.regex' => 'Số điện thoại cần đủ 10 chữ số, bắt đầu bằng 0.'],
+        ], ['coupon.prohibits' => 'Mỗi đơn chỉ dùng một mã giảm giá hoặc một quà đổi điểm. Bỏ bớt một thứ rồi đặt lại.', 'zone' => 'Cửa hàng vừa đổi khu vực giao hàng. Đóng ứng dụng, mở lại rồi chọn khu vực mới.', 'receiver.phone.regex' => 'Số điện thoại cần đủ 10 chữ số, bắt đầu bằng 0.'],
             ['receiver.name' => 'tên người nhận', 'receiver.phone' => 'số điện thoại', 'receiver.address' => 'địa chỉ', 'note' => 'ghi chú']);
         $old = fn () => StoreOrder::query()->where(['buyer' => $buyer, 'ref' => $data['ref']])->first();
         $create = fn () => DB::transaction(fn () => $this->create($buyer, $data), 3);
@@ -351,21 +405,28 @@ class StoreController
         $config = Store::config();
         $spend = $config['point_spend'];
         $goods = array_sum(array_map(fn ($i) => $i['price'] * $i['quantity'], $items));
-        $reward = isset($data['reward_id']) ? $this->redeem($buyer, (int) $data['reward_id'], $goods) : $this->firstOrder($buyer, $goods);
-        if (($data['first_discount'] ?? 0) > ($first = isset($data['reward_id']) ? 0 : $reward->discount ?? 0)) {
+        $coupon = isset($data['coupon']) ? StoreCoupon::redeem($data['coupon'], $buyer, $goods, (int) ($data['coupon_discount'] ?? 0)) : null;
+        $reward = match (true) {
+            $coupon !== null => (object) ['id' => 0, 'name' => "Mã {$coupon->code}", 'points' => 0, 'discount' => $coupon->discount],
+            isset($data['reward_id']) => $this->redeem($buyer, (int) $data['reward_id'], $goods),
+            default => $this->firstOrder($buyer, $goods),
+        };
+        if (($data['first_discount'] ?? 0) > ($first = $coupon || isset($data['reward_id']) ? 0 : $reward->discount ?? 0)) {
             throw new ApiException(409, 'FIRST_ORDER_CHANGED', $first ? 'Mức giảm cho đơn đầu tiên vừa thay đổi. Xem lại tổng tiền rồi bấm Đặt hàng lần nữa.'
                 : 'Đơn này không dùng được ưu đãi đơn đầu tiên, vì tài khoản Zalo này đã từng đặt hàng hoặc ưu đãi vừa thay đổi. Xem lại tổng tiền rồi bấm Đặt hàng lần nữa.', ['first_discount' => $first]);
         }
+        $referrer = StoreLoyalty::referrerFor($buyer, (string) ($data['referral'] ?? ''), $data['receiver']['phone'], $goods);
         $goods -= $reward->discount ?? 0;
         // Mini App bản cũ không gửi tỉnh thành mà gửi khu vực khách tự chọn
         $zone = (isset($data['province']) ? Store::zoneOf($config, $data['province']) : null) ?? (string) ($data['zone'] ?? '');
         $fee = Store::shippingFee($config, $goods, $zone);
 
         $order = StoreOrder::query()->create(['buyer' => $buyer, 'zone' => $zone, 'ref' => $data['ref'], 'method' => $data['method'], 'items' => $items, 'shipping_fee' => $fee,
-            'total' => $fee + $goods, 'points' => $spend ? intdiv($goods, $spend) : 0, 'points_used' => $reward->points ?? 0,
-            'reward' => $reward ? ['id' => $reward->id, 'name' => $reward->name, 'discount' => $reward->discount] : null,
+            'total' => $fee + $goods, 'points' => $spend ? intdiv(intdiv($goods, $spend) * (100 + StoreLoyalty::bonus($buyer)), 100) : 0,
+            'coupon_id' => $coupon?->id, 'referrer' => $referrer, 'referral_points' => $referrer === null ? 0 : $config['referral_points'], 'points_used' => $reward->points ?? 0,
+            'reward' => $reward ? ['id' => $reward->id, 'name' => $reward->name, 'discount' => $reward->discount] + ($coupon ? ['coupon' => $coupon->code] : []) : null,
             'note' => (string) ($data['note'] ?? '')] + $data['receiver']);
-        $order->log('Khách', 'Đặt đơn');
+        $order->log('Khách', 'Đặt đơn'.($referrer === null ? '' : ', được bạn bè giới thiệu. Mỗi bên thêm '.$config['referral_points'].' điểm khi đơn đã giao và đã thu tiền'));
 
         return $order;
     }
@@ -414,13 +475,14 @@ class StoreController
 
         return ['id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? ''] + array_diff_key($shown, ['name' => 0])
             + ['product_line' => (string) $p->store_category, 'variant_name' => $variants ? $p->variant_name : '', 'variants' => $variants,
-                'rating' => ['average' => round((float) $p->review_average, 1), 'total' => (int) $p->review_total]];
+                'sold' => ($this->soldAll ??= $this->sold())[$p->id] ?? 0, 'rating' => ['average' => round((float) $p->review_average, 1), 'total' => (int) $p->review_total]];
     }
 
     private function price(Product $p, int $price, int $full, int $stock): array
     {
         return ['price' => $price, 'old_price' => $price < $full ? $full : null,
-            'sale_until' => $price < $full && $p->sale_until ? Carbon::parse($p->sale_until)->toIso8601String() : null, 'in_stock' => $stock > 0];
+            'sale_until' => $price < $full && $p->sale_until ? Carbon::parse($p->sale_until)->toIso8601String() : null, 'in_stock' => $stock > 0,
+            'left' => $stock > 0 && $stock <= min(self::FEW, Store::config()['low_stock']) ? $stock : null];
     }
 
     /** Các phân loại kèm giá đang bán, đúng thứ tự cửa hàng đặt. */

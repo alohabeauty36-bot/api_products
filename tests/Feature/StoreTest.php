@@ -71,7 +71,7 @@ class StoreTest extends TestCase
         $this->getJson('/v1/admin/settings', $this->adminHeaders())->assertOk()->assertJsonMissingPath('store_json');
         $this->shop(['app_secret' => null, 'private_key' => null]);
         $this->assertSame('khoa-rieng', Store::config()['private_key'], 'Bỏ trống ô khóa là giữ khóa cũ');
-        $this->getJson('/v1/store')->assertExactJson(['logo' => '', 'name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000, 'free_ship_from' => 0, 'shipping_zones' => [], 'first_order' => null]);
+        $this->getJson('/v1/store')->assertExactJson(['logo' => '', 'name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000, 'free_ship_from' => 0, 'shipping_zones' => [], 'first_order' => null, 'referral' => null]);
     }
 
     public function test_doi_logo_cua_hang(): void
@@ -397,7 +397,7 @@ class StoreTest extends TestCase
         $this->postJson('/v1/admin/store/rewards', ['name' => 'Giảm 50.000đ', 'points' => 20, 'discount' => 50000], $admin)->assertOk();
         $items = $this->postJson('/v1/admin/store/rewards', ['name' => 'Ly sứ', 'points' => 5, 'stock' => 1], $admin)->assertOk()->assertJsonCount(2, 'items')->json('items');
         [$cup, $voucher] = array_column($items, 'id');
-        $this->getJson('/v1/store/points', $me)->assertExactJson(['points' => 0, 'point_spend' => 10000, 'first_order' => false, 'rewards' => [
+        $this->getJson('/v1/store/points', $me)->assertExactJson(['points' => 0, 'point_spend' => 10000, 'first_order' => false, 'tier' => null, 'rewards' => [
             ['id' => $cup, 'name' => 'Ly sứ', 'points' => 5, 'discount' => 0, 'in_stock' => true], ['id' => $voucher, 'name' => 'Giảm 50.000đ', 'points' => 20, 'discount' => 50000, 'in_stock' => true]]]);
 
         // Đơn 300.000đ tiền hàng được 30 điểm, chỉ khi đã giao và đã thu tiền

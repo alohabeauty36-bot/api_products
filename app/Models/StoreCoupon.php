@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Models;
+
+use App\Exceptions\ApiException;
+use App\Services\Store;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+
+/** Mã giảm giá bán lẻ: mã của cửa hàng (buyer trống) và quà cảm ơn tặng riêng một khách. Mỗi đơn chỉ dùng một: mã, quà đổi điểm hoặc ưu đãi đơn đầu tiên. */
+class StoreCoupon extends Model
+{
+    public $timestamps = false;
+
+    protected $guarded = ['id'];
+
+    protected $casts = ['discount' => 'integer', 'min_goods' => 'integer', 'ends_at' => 'datetime', 'total_limit' => 'integer', 'buyer_limit' => 'integer',
+        'listed' => 'boolean', 'active' => 'boolean'];
+
+    /** Bỏ dấu cách, viết hoa, để khách gõ thế nào cũng nhận. */
+    public static function clean(string $code): string
+    {
+        return mb_strtoupper(preg_replace('/\s+/u', '', $code));
+    }
+
+    /** Lượt đã dùng, đơn hủy thì trả lại lượt. */
+    public function orders(): Builder
+    {
+        return StoreOrder::query()->where('coupon_id', $this->id)->where('status', '<>', 'canceled');
+    }
+
+    /** Mã còn hiệu lực, chưa xét số lượt. */
+    public function scopeRunning(Builder $query): void
+    {
+        $query->where('active', true)->where(fn ($w) => $w->whereNull('ends_at')->orWhere('ends_at', '>', now()));
+    }
+
+    /** Lý do khách này không dùng được mã, '' là dùng được. buyer trống: khách chưa đăng nhập nên chỉ xét phần chung. */
+    public function problem(string $buyer): string
+    {
+        return match (true) {
+            ! $this->active || ($this->buyer !== null && $this->buyer !== $buyer) => 'Mã này không dùng được. Kiểm tra lại mã hoặc chọn mã khác.',
+            $this->ends_at?->isPast() ?? false => 'Mã này đã hết hạn. Bạn chọn mã khác nhé.',
+            $this->total_limit !== null && $this->orders()->count() >= $this->total_limit => 'Mã này đã hết lượt. Bạn chọn mã khác nhé.',
+            $buyer !== '' && $this->orders()->where('buyer', $buyer)->count() >= $this->buyer_limit => 'Bạn đã dùng hết lượt của mã này. Bạn chọn mã khác nhé.',
+            default => '',
+        };
+    }
+
+    /** Mã để khách chọn: quà của riêng khách trước, rồi mã cửa hàng công khai, giảm nhiều đứng trước. */
+    public static function forBuyer(string $buyer): Collection
+    {
+        return self::query()->running()->where(fn ($w) => $w->where(fn ($q) => $q->whereNull('buyer')->where('listed', true))->when($buyer !== '', fn ($q) => $q->orWhere('buyer', $buyer)))
+            ->orderByRaw('buyer is null')->orderByDesc('discount')->orderBy('id')->limit(50)->get()->filter(fn (self $c) => $c->problem($buyer) === '')->values();
+    }
+
+    /** Dùng mã cho đơn đang đặt, trong transaction. Khóa dòng để hai đơn cùng lúc không vượt số lượt. shown: số tiền giảm khách đang thấy. */
+    public static function redeem(string $code, string $buyer, int $goods, int $shown): self
+    {
+        $coupon = self::query()->where('code', self::clean($code))->lockForUpdate()->first();
+        $problem = match (true) {
+            ! $coupon => 'Không có mã này. Kiểm tra lại mã hoặc chọn mã khác.',
+            ($text = $coupon->problem($buyer)) !== '' => $text,
+            $goods < $coupon->min_goods || $goods <= $coupon->discount => 'Mã này cần đơn từ '.number_format(max($coupon->min_goods, $coupon->discount + 1), 0, ',', '.').'đ tiền hàng. Mua thêm hoặc bỏ mã.',
+            $coupon->discount < $shown => 'Mức giảm của mã này vừa thay đổi. Chọn lại mã rồi xem lại tổng tiền.',
+            default => '',
+        };
+        if ($problem !== '') {
+            throw new ApiException(409, 'COUPON_UNAVAILABLE', $problem);
+        }
+
+        return $coupon;
+    }
+
+    /** Tặng khách mã cho đơn sau khi đơn này giao xong. Mỗi đơn một mã. */
+    public static function thank(StoreOrder $order): void
+    {
+        ['thanks_discount' => $discount, 'thanks_min' => $min, 'thanks_days' => $days] = Store::config();
+        if ($discount <= 0 || self::query()->where('order_id', $order->id)->exists()) {
+            return;
+        }
+        do {
+            $code = 'CAMON'.Store::randomCode(6);
+        } while (self::query()->where('code', $code)->exists());
+        self::query()->create(['code' => $code, 'name' => 'Quà cảm ơn mua lại', 'discount' => $discount, 'min_goods' => $min, 'ends_at' => now()->addDays($days)->endOfDay(),
+            'listed' => false, 'buyer' => $order->buyer, 'order_id' => $order->id]);
+    }
+
+    /** mine: quà tặng riêng khách này. */
+    public function toApi(): array
+    {
+        return ['code' => $this->code, 'name' => $this->name, 'discount' => $this->discount, 'min_goods' => $this->min_goods, 'ends_at' => $this->ends_at?->toIso8601String(), 'mine' => $this->buyer !== null];
+    }
+}

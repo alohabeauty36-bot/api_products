@@ -61,8 +61,11 @@ Khách quét mã QR trên thẻ thì mở Mini App ở Trang chủ. Mọi thẻ 
 | `GET /store/banners` | `getBanners` | Không |
 | `GET /store/categories` | `getCategories` | Không |
 | `GET /store/best-sellers` | `getBestSellers` | Không |
+| `GET /store/coupons` | `getCoupons` | Tùy: có phiên thì thêm mã tặng riêng |
+| `GET /store/coupons/{code}` | `getCoupon`, khách gõ mã | Tùy |
 | `POST /store/login` | `api.ts` tự gọi | Không |
 | `GET /store/points` | `getPoints` | Có |
+| `GET /store/referral` | `getReferral` | Có |
 | `GET /store/reviews` | `getMyReviews` | Có |
 | `POST /store/reviews` | `sendReview` | Có |
 | `POST /store/orders` | `createOrder` | Có |
@@ -102,6 +105,14 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - Món đổi được khi `in_stock`, `points` của món không quá điểm đang có, và `discount` nhỏ hơn tiền hàng. Món chưa đổi được vẫn hiện, nhưng mờ và không bấm được.
 - `first_order` của `GET /store` là ưu đãi đơn đầu tiên, `null` là không có. Máy chủ tự trừ `discount` vào đơn đầu tiên của mỗi tài khoản Zalo khi tiền hàng đạt `min_goods` và đơn không đổi điểm; phí giao tính trên tiền hàng sau khi giảm. `first_order` của `GET /store/points` cho biết tài khoản này còn được ưu đãi không. Khách chưa quan tâm OA và chưa đặt đơn nào trên máy thì coi là còn.
 - `first_discount` khi đặt hàng là số tiền giảm đang hiện cho khách. Máy chủ giảm được ít hơn số đó thì không tạo đơn mà báo `FIRST_ORDER_CHANGED`, để khách không phải trả nhiều hơn số đã thấy.
+- `sold` là số đã bán từ đơn cửa hàng đã xác nhận, cập nhật 10 phút một lần. Dưới 10 thì không hiện. `left` là số còn lại khi sắp hết (tối đa 10), `null` thì không hiện; món có `variants` thì xem `left` của từng loại.
+- Mã giảm giá: `GET /store/coupons` trả mã khách này còn dùng được, mã tặng riêng (`mine`) đứng trước. Gửi phiên khi khách đã đăng nhập; chưa đăng nhập thì gọi không kèm phiên, chỉ có mã công khai. Mã không công khai thì khách gõ, hỏi bằng `GET /store/coupons/{code}`, không phân biệt chữ hoa.
+- Mã dùng được khi tiền hàng đạt `min_goods` và lớn hơn `discount`. Mỗi đơn dùng **một trong ba**: `coupon`, `reward_id`, hoặc ưu đãi đơn đầu tiên (tự trừ khi không có hai thứ kia). Gửi cả `coupon` và `reward_id` thì lỗi `INVALID_INPUT`. App chọn sẵn mã giảm nhiều nhất nếu mã đó giảm hơn ưu đãi đơn đầu tiên, khách bỏ chọn được.
+- `coupon_discount` là số tiền giảm đang hiện cho khách. Mã không còn dùng được hoặc giảm ít hơn số đó thì không tạo đơn mà báo `COUPON_UNAVAILABLE`.
+- Trong đơn, mã nằm ở `coupon`, và `reward` có `id` bằng 0, `name` là `Mã TET25`. Đơn hủy thì trả lại lượt dùng mã.
+- `thanks` của `GET /store/orders/{code}` là mã tặng cho đơn sau khi đơn này đã giao, `null` là không có hoặc đã dùng.
+- Giới thiệu bạn bè: `referral` của `GET /store` khác `null` là đang có chương trình. `GET /store/referral` trả `code`, trống khi khách chưa nhận đơn nào. Link chia sẻ gắn `?gt=<code>`. Người mở link: app nhớ mã trên điện thoại, gửi vào `referral` khi đặt đơn, đặt xong thì xóa. Mã sai, không phải đơn đầu tiên, trùng tài khoản hoặc số điện thoại thì máy chủ bỏ qua, đơn vẫn đặt được. Điểm của người được giới thiệu nằm trong `points` của đơn, phần đó ghi ở `referral_points`.
+- `tier` của `GET /store/points` là hạng thành viên, `null` là cửa hàng không bật. `bonus` đã được tính vào `points` của đơn, app không tự nhân.
 - Ưu đãi đơn đầu tiên nằm trong `reward` của đơn, `id` bằng 0 và `points_used` bằng 0: khi đó không ghi số điểm.
 - `reward` của đơn khác `null` thì hiện một dòng: tên món, số tiền giảm hoặc chữ "Quà tặng", và `points_used` điểm.
 - `ref`: 8 đến 64 chữ, số, dấu `-`. Tạo ngẫu nhiên khi khách bấm Đặt hàng, lưu trên điện thoại, đặt xong mới tạo mã khác. Gửi lại cùng `ref` thì nhận lại đơn cũ, **kể cả khi nội dung gửi lên đã khác**.
@@ -134,6 +145,7 @@ Mọi lỗi có dạng `{"error": {"code": "...", "message": "..."}}`. `api.ts` 
 | 409 | `OUT_OF_STOCK` | Hiện `message`, quay về giỏ. `extra.product_id` là sản phẩm hết hàng |
 | 409 | `REWARD_UNAVAILABLE` | Hết món, thiếu điểm, hoặc voucher lớn hơn tiền hàng. Hiện `message`, bỏ chọn món, gọi lại `getPoints` |
 | 409 | `FIRST_ORDER_CHANGED` | Hiện `message`, tính lại tổng tiền với `extra.first_discount` (0 là không được giảm), khách bấm Đặt hàng lần nữa |
+| 409, 404 | `COUPON_UNAVAILABLE` | Mã sai, hết hạn, hết lượt hoặc chưa đủ đơn tối thiểu (404 khi hỏi mã, 409 khi đặt hàng). Hiện `message`, bỏ mã, gọi lại `getCoupons` |
 | 409 | `ORDER_LOCKED` | Cửa hàng vừa xác nhận đơn nên không tự hủy được. Hiện `message`, gọi lại `getOrder` |
 | 409 | `TOO_MANY_ORDERS` | Khách đang có 5 đơn chờ xác nhận. Hiện `message`, giữ giỏ |
 | 422 | `INVALID_INPUT` | `extra.fields` là lỗi từng ô (ví dụ `receiver.phone`), báo cạnh ô đó |
@@ -214,6 +226,8 @@ async function callAsBuyer<T>(method: "GET" | "POST", path: string, data?: unkno
   }
 }
 
+const callMaybe = <T>(known: boolean, path: string) => (known ? callAsBuyer<T>("GET", path) : call<T>("GET", path));
+
 export const getStore = () => call<Store>("GET", "/store");
 export const getProducts = (page = 1) => call<Page<ProductCard>>("GET", `/store/products?page=${page}`);
 export const getProduct = (id: string) => call<ProductDetail>("GET", `/store/products/${id}`);
@@ -230,6 +244,11 @@ export const getReviews = (productId: string, page = 1, stars = "") =>
 export const getMyReviews = () => callAsBuyer<{ items: MyReviewItem[] }>("GET", "/store/reviews");
 /** Gửi lại cho cùng sản phẩm thì sửa đánh giá cũ. */
 export const sendReview = (review: { product_id: string; stars: number; comment: string; hide_name: boolean }) => callAsBuyer<MyReview>("POST", "/store/reviews", review);
+/** known: khách đã đăng nhập lần nào chưa. Có thì kèm mã tặng riêng, chưa thì chỉ có mã công khai, không đăng nhập. */
+export const getCoupons = (known: boolean) => callMaybe<{ items: Coupon[] }>(known, "/store/coupons");
+/** Mã khách gõ tay. Không dùng được thì báo lỗi COUPON_UNAVAILABLE. */
+export const getCoupon = (code: string, known: boolean) => callMaybe<Coupon>(known, `/store/coupons/${encodeURIComponent(code)}`);
+export const getReferral = () => callAsBuyer<Referral>("GET", "/store/referral");
 export const getPoints = () => callAsBuyer<Points>("GET", "/store/points");
 /** status: các trạng thái cách nhau dấu phẩy, trống là mọi đơn. */
 export const getOrders = (page = 1, status = "") =>
@@ -250,15 +269,17 @@ export type Page<T> = { page: number; total_pages: number; items: T[] };
 /**
  * logo: link ảnh, trống là chưa đặt. free_ship_from: tiền hàng được miễn phí giao, 0 là không có.
  * first_order: giảm cho đơn đầu tiên khi tiền hàng đạt min_goods, null là không có.
+ * referral: điểm cho mỗi người khi giới thiệu bạn bè, đơn đầu của người bạn phải đạt min_goods, null là không có.
  * shipping_fee là phí cho nơi không có trong shipping_zones. provinces: mã các tỉnh thành của khu vực. Máy chủ bản cũ không có các trường có dấu ?.
  */
-export type Store = { name: string; logo?: string; phone: string; shipping_fee: number; free_ship_from?: number; shipping_zones?: { name: string; fee: number; provinces?: string[] }[]; first_order?: { discount: number; min_goods: number } | null };
+export type Store = { name: string; logo?: string; phone: string; shipping_fee: number; free_ship_from?: number; shipping_zones?: { name: string; fee: number; provinces?: string[] }[]; first_order?: { discount: number; min_goods: number } | null; referral?: { points: number; min_goods: number } | null };
 export type Category = { id: number; name: string };
 /** Một phân loại (combo) của sản phẩm, giá riêng từng loại. */
-export type Variant = { id: number; name: string; price: number; old_price: number | null; sale_until: string | null; in_stock: boolean };
+export type Variant = { id: number; name: string; price: number; old_price: number | null; sale_until: string | null; in_stock: boolean; left?: number | null };
 /** product_line: tên danh mục, trống là chưa xếp. old_price: giá gốc khi đang giảm, null là không giảm. sale_until: lúc hết giảm, null là chưa định.
- * rating: điểm trung bình và số đánh giá, máy chủ bản cũ không có. variants: các loại để khách chọn, trống là bán một loại; khi đó price là giá loại rẻ nhất còn hàng. variant_name: tên nhóm, ví dụ Combo. */
-export type ProductCard = { id: string; name: string; image: string; price: number; old_price?: number | null; sale_until?: string | null; in_stock: boolean; product_line: string; variant_name?: string; variants?: Variant[]; rating?: { average: number; total: number } };
+ * rating: điểm trung bình và số đánh giá, máy chủ bản cũ không có. variants: các loại để khách chọn, trống là bán một loại; khi đó price là giá loại rẻ nhất còn hàng. variant_name: tên nhóm, ví dụ Combo.
+ * sold: số đã bán. left: số còn lại khi sắp hết, null là còn nhiều hoặc đã hết. Máy chủ bản cũ không có hai trường này. */
+export type ProductCard = { id: string; name: string; image: string; price: number; old_price?: number | null; sale_until?: string | null; in_stock: boolean; product_line: string; variant_name?: string; variants?: Variant[]; rating?: { average: number; total: number }; sold?: number; left?: number | null };
 export type ProductDetail = ProductCard & {
   description: string; images: string[];
   ingredients: string; pack_spec: string; weight: string; brand: string; origin: string;
@@ -274,9 +295,15 @@ export type Banner = {
   id: number; image: string; alt: string;
   link: { type: "product" | "line" | "points" | "none"; value: string };
 };
-/** first_order: tài khoản này còn được ưu đãi đơn đầu tiên. */
+/** code: mã khách thấy. min_goods: tiền hàng tối thiểu. ends_at: lúc hết hạn, null là chưa định. mine: quà tặng riêng khách này. */
+export type Coupon = { code: string; name: string; discount: number; min_goods: number; ends_at: string | null; mine: boolean };
+/** code: mã giới thiệu, trống khi khách chưa nhận đơn nào. joined, waiting: số bạn đã mua xong, đang chờ giao. earned: điểm đã được cộng. */
+export type Referral = { code: string; joined: number; waiting: number; earned: number };
+/** first_order: tài khoản này còn được ưu đãi đơn đầu tiên.
+ * tier: hạng thành viên, null là cửa hàng không bật. spent: tiền hàng đã mua. current: tên hạng, trống là chưa có. bonus: phần trăm điểm cộng thêm, levels xếp từ thấp lên. */
 export type Points = {
   points: number; point_spend: number; first_order?: boolean;
+  tier?: { spent: number; current: string; levels: { name: string; from: number; bonus: number }[] } | null;
   rewards: { id: number; name: string; points: number; discount: number; in_stock: boolean }[];
 };
 export type NewOrder = {
@@ -289,6 +316,11 @@ export type NewOrder = {
   zone?: string;
   reward_id?: number;
   first_discount?: number;
+  /** Không gửi cùng reward_id. coupon_discount: số tiền giảm đang hiện cho khách. */
+  coupon?: string;
+  coupon_discount?: number;
+  /** Mã của người giới thiệu. */
+  referral?: string;
 };
 export type Order = {
   code: string; created_at: string;
@@ -299,6 +331,8 @@ export type Order = {
   shipping_fee: number; total: number;
   points: number; points_used: number; reward: { id: number; name: string; discount: number } | null;
   receiver: { name: string; phone: string; address: string }; note: string;
+  /** coupon: mã giảm giá đã dùng, trống là không dùng. referral_points: phần điểm giới thiệu đã nằm trong points. thanks: mã tặng cho đơn sau, chỉ có ở getOrder. */
+  coupon?: string; referral_points?: number; thanks?: Coupon | null;
   zone?: string; carrier?: string; tracking_code?: string; cancel_reason?: string;
   /** Khách tự hủy được. Máy chủ bản cũ không có trường này. */
   can_cancel?: boolean;
@@ -336,18 +370,19 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 
 | Màn hình | Nội dung | API |
 |---|---|---|
-| Trang chủ | Ô tìm kiếm, banner chạy, biểu tượng danh mục, ưu đãi đơn đầu tiên, dải điểm, kệ Đang giảm giá (thành Flash Sale có đếm ngược khi mọi món giảm giá cùng hết hạn trong 3 ngày), kệ Bán chạy, lưới Gợi ý cho bạn. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getPoints` khi đã quan tâm |
+| Trang chủ | Ô tìm kiếm, banner chạy, biểu tượng danh mục, ưu đãi đơn đầu tiên, tặng điểm khi mở từ link của bạn bè, mã giảm giá, dải điểm, kệ Đang giảm giá (thành Flash Sale có đếm ngược khi mọi món giảm giá cùng hết hạn trong 3 ngày), kệ Bán chạy, lưới Gợi ý cho bạn. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, số đã bán, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getCoupons`, `getPoints` khi đã quan tâm |
 | Danh mục | Chọn danh mục hoặc Đang giảm giá, lưới sản phẩm | `getProducts`, `getCategories` |
-| Chi tiết | Ảnh, giá, tên, chọn combo (phân loại) kèm số tiền giảm so với giá gốc, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút Mua ngay (chỉ đặt món này, giỏ giữ nguyên), nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
+| Chi tiết | Ảnh, giá, tên, số đã bán, số còn lại khi sắp hết, chọn combo (phân loại) kèm số tiền giảm so với giá gốc, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút Mua ngay (chỉ đặt món này, giỏ giữ nguyên), nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
 | Đánh giá | Điểm trung bình, số đánh giá từng mức sao, lọc theo sao, danh sách bình luận. Khách đã nhận món thì có nút viết hoặc sửa. Hai đánh giá mới nhất cũng hiện ở Chi tiết | `getReviews`, `getMyReviews` |
 | Viết đánh giá | Chấm sao (bắt buộc), bình luận, câu bấm nhanh chép vào ô bình luận, ẩn tên. Mở từ Tài khoản, Chi tiết đơn, Đánh giá | `getMyReviews`, `sendReview` |
 | Đánh giá của tôi | Món chờ đánh giá, đánh giá đã viết | `getMyReviews` |
-| Giỏ hàng | Tích chọn món muốn đặt, đổi số lượng, xóa, tạm tính, phí giao hàng, còn thiếu bao nhiêu thì được miễn phí giao, nút Đặt hàng | `getProduct`, `getStore` |
-| Đặt hàng | Tên, số điện thoại, tỉnh thành, xã phường, số nhà, khu vực giao hàng khi khu vực chưa xếp tỉnh thành, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getPoints`, `createOrder`, `pay` |
+| Giỏ hàng | Tích chọn món muốn đặt, đổi số lượng, xóa, tạm tính, phí giao hàng, còn thiếu bao nhiêu thì được miễn phí giao hoặc được giảm, gợi ý món mua thêm vừa đủ mức đó, nút Đặt hàng | `getProduct`, `getStore`, `getProducts`, `getCoupons` |
+| Đặt hàng | Tên, số điện thoại, tỉnh thành, xã phường, số nhà, khu vực giao hàng khi khu vực chưa xếp tỉnh thành, ghi chú, chọn Trả khi nhận hàng hoặc Chuyển khoản, chọn hoặc gõ mã giảm giá, chọn quà hoặc voucher, tổng tiền, nút Đặt hàng | `getCoupons`, `getCoupon`, `getPoints`, `createOrder`, `pay` |
 | Đơn mua | Lọc theo trạng thái, danh sách đơn: mã, ngày, ảnh, tổng tiền, trạng thái, nút Mua lại. Mục Đã giao là Lịch sử mua hàng | `getOrders` |
-| Chi tiết đơn | Tiến độ, vận đơn hoặc lý do hủy, thông tin chuyển khoản, sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, nút hủy đơn, nhắn tin, gọi, mua lại | `getOrder`, `pay`, `cancelOrder` |
+| Chi tiết đơn | Tiến độ, mã tặng cho đơn sau, vận đơn hoặc lý do hủy, thông tin chuyển khoản, sản phẩm, quà hoặc voucher đã đổi, điểm được cộng, người nhận, nút hủy đơn, nhắn tin, gọi, mua lại | `getOrder`, `pay`, `cancelOrder` |
 | Tài khoản | Tên, điểm, số đơn theo trạng thái, lối vào các màn hình dưới đây | `getPoints`, `getOrders` |
-| Điểm | Điểm đang có, cách tích điểm, danh sách quà và voucher. Đổi thì sang Giỏ hàng để đặt | `getPoints` |
+| Điểm | Điểm đang có, cách tích điểm, hạng thành viên, mã giảm giá, danh sách quà và voucher. Đổi thì sang Giỏ hàng để đặt | `getPoints`, `getCoupons` |
+| Giới thiệu bạn bè | Điểm mỗi người được, cách nhận, nút gửi link, số bạn đã mua và điểm đã được cộng. Mở từ Tài khoản khi cửa hàng có chương trình | `getStore`, `getReferral`, `openShareSheet` |
 | Yêu thích | Các món đã bấm tim, lưu trên điện thoại | `getProduct` |
 | Thông tin nhận hàng | Tên, số điện thoại, địa chỉ (ba ô như màn hình Đặt hàng) điền sẵn khi đặt hàng, lưu trên điện thoại | Không |
 | Nhắn tin | Chọn chuyện cần hỏi, mở khung chat Zalo OA với tin soạn sẵn. Khách tự bấm gửi | `openChat`, `getOrders` |
@@ -383,6 +418,10 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 - [ ] Hết hàng khi đang đặt: báo đúng sản phẩm, giỏ còn nguyên
 - [ ] Đóng màn hình thanh toán giữa chừng: đơn vẫn xem được, có nút Tiếp tục thanh toán
 - [ ] Đổi voucher: `total` của đơn và số tiền trong màn hình thanh toán Zalo khớp nhau, điểm chỉ trừ một lần dù bấm lại
+- [ ] Mã giảm giá: đơn đủ mức thì mã tốt nhất được chọn sẵn, chọn quà đổi điểm thì mã tự bỏ. Gõ mã sai, mã hết hạn: báo rõ dưới ô. Tổng tiền trước khi đặt khớp với đơn
+- [ ] Đơn chuyển sang Đã giao: mở đơn thấy mã tặng cho đơn sau, tài khoản khác gõ mã đó không dùng được
+- [ ] Gửi link giới thiệu cho tài khoản Zalo khác: người đó đặt đơn đầu tiên, đơn đã giao và đã thu tiền thì cả hai được cộng điểm
+- [ ] Giỏ chưa đủ mức miễn phí giao: có gợi ý món, bấm dấu cộng là thêm vào giỏ và số còn thiếu giảm theo
 - [ ] Đơn đã giao và đã thu tiền: màn hình Điểm tăng đúng `points` của đơn
 - [ ] Bấm Nhắn tin: mở đúng khung chat Zalo OA, có tin soạn sẵn
 - [ ] Đóng app rồi mở lại: giỏ hàng, yêu thích và thông tin nhận hàng còn nguyên
