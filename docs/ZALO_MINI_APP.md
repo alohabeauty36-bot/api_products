@@ -96,7 +96,8 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - `first_discount` khi đặt hàng là số tiền giảm đang hiện cho khách. Máy chủ giảm được ít hơn số đó thì không tạo đơn mà báo `FIRST_ORDER_CHANGED`, để khách không phải trả nhiều hơn số đã thấy.
 - Ưu đãi đơn đầu tiên nằm trong `reward` của đơn, `id` bằng 0 và `points_used` bằng 0: khi đó không ghi số điểm.
 - `reward` của đơn khác `null` thì hiện một dòng: tên món, số tiền giảm hoặc chữ "Quà tặng", và `points_used` điểm.
-- `ref`: 8 đến 64 chữ, số, dấu `-`. Tạo bằng `crypto.randomUUID()` khi mở màn hình đặt hàng, đặt xong mới tạo mã khác. Gửi lại cùng `ref` thì nhận lại đúng đơn cũ.
+- `ref`: 8 đến 64 chữ, số, dấu `-`. Tạo ngẫu nhiên khi khách bấm Đặt hàng, lưu trên điện thoại, đặt xong mới tạo mã khác. Gửi lại cùng `ref` thì nhận lại đơn cũ, **kể cả khi nội dung gửi lên đã khác**.
+- Vì vậy nhận đơn về phải so với đơn vừa gửi (món, số lượng, người nhận, ghi chú, cách trả tiền, quà). Khác, hoặc đơn đó đang giao, đã giao hay đã hủy, thì không xóa giỏ mà hỏi khách: xem đơn cũ, hoặc đặt thêm đơn mới với `ref` mới.
 - `checkout` khác `null` nghĩa là Zalo chưa báo khách xong bước thanh toán. Hiện nút **Tiếp tục thanh toán**, gọi lại `pay`.
 - `bank` khác `null` khi đơn chuyển khoản còn chờ tiền. `content` là nội dung chuyển khoản, khách phải ghi đúng. `qr` là chuỗi VietQR đã có số tiền và nội dung.
 - Khách không tự hủy đơn được. Hiện nút nhắn tin (`openChat` với Zalo OA, tin soạn sẵn mã đơn) và nút gọi `phone` của `getStore`.
@@ -216,7 +217,7 @@ export const getOrders = (page = 1, status = "") =>
   callAsBuyer<Page<Order> & { counts?: Record<Order["status"], number> }>("GET", `/store/orders?page=${page}${status && `&status=${status}`}`);
 export const getOrder = (code: string) => callAsBuyer<Order>("GET", `/store/orders/${code}`);
 
-/** ref: mã ngẫu nhiên tạo khi mở màn hình đặt hàng, bấm lại hay mất mạng vẫn gửi mã cũ để không thành hai đơn. */
+/** ref: mã ngẫu nhiên giữ tới khi đặt xong, mất mạng rồi bấm lại vẫn gửi mã cũ để không thành hai đơn. Trùng mã thì nhận về đơn cũ, có thể khác đơn vừa gửi. */
 export const createOrder = (order: NewOrder) => callAsBuyer<Order>("POST", "/store/orders", order);
 
 /** Mở màn hình thanh toán của Zalo. Truyền nguyên phần checkout của máy chủ: sửa một ký tự là sai mac. */
@@ -337,7 +338,8 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 
 - [ ] Mở app lần đầu xem được sản phẩm, không bị hỏi quyền hay đăng nhập
 - [ ] Bấm Quan tâm Zalo OA: đồng ý thì thấy điểm, từ chối thì vẫn đặt hàng được
-- [ ] Bấm Đặt hàng hai lần, hoặc mất mạng rồi thử lại: chỉ có một đơn
+- [ ] Bấm Đặt hàng hai lần, hoặc mất mạng rồi thử lại, kể cả sau khi đóng mở app: chỉ có một đơn
+- [ ] Mất mạng khi đặt, sửa giỏ rồi đặt lại: nếu đơn trước đã tới cửa hàng thì app hỏi, giỏ không bị xóa
 - [ ] Đổi giá ở trang quản trị khi hàng đang trong giỏ: đơn dùng giá mới, khách thấy tổng mới trước khi trả tiền
 - [ ] Đặt giá khuyến mãi: app hiện giá mới kèm giá gốc gạch ngang, đơn tính giá mới
 - [ ] Chọn tỉnh thành ở từng khu vực giao hàng, và đơn đủ mức miễn phí giao: tổng tiền trước khi đặt khớp với đơn
