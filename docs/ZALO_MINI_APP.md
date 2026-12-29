@@ -316,7 +316,7 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 | Yêu thích | Các món đã bấm tim, lưu trên điện thoại | `getProduct` |
 | Thông tin nhận hàng | Tên, số điện thoại, địa chỉ (ba ô như màn hình Đặt hàng) điền sẵn khi đặt hàng, lưu trên điện thoại | Không |
 | Nhắn tin | Chọn chuyện cần hỏi, mở khung chat Zalo OA với tin soạn sẵn. Khách tự bấm gửi | `openChat`, `getOrders` |
-| Chính sách | Đơn vị bán, giao hàng, đổi trả, bảo mật | `getStore` |
+| Chính sách | Thông tin đơn vị bán và năm chính sách: bảo mật dữ liệu cá nhân, thanh toán, vận chuyển, kiểm hàng và đổi trả, giải quyết khiếu nại. Trang chủ cũng có danh sách này vì Nghị định 248/2026/NĐ-CP buộc đặt ở màn hình chính | `getStore` |
 
 - Khóa nút Đặt hàng khi đang gửi. Tạo đơn xong mới xóa các món vừa đặt khỏi giỏ, món không tích thì giữ lại.
 - Khi mở giỏ, lấy lại giá mới của từng sản phẩm.
@@ -328,7 +328,7 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 - App có thanh toán **phải dùng Checkout SDK**, kể cả trả khi nhận hàng và chuyển khoản. Luôn mở `pay` trước, thông tin chuyển khoản trong chi tiết đơn chỉ để khách xem lại. Chuyển khoản trong Checkout SDK đang là bản Beta, nếu Zalo chưa cho dùng thì ẩn lựa chọn này, không bỏ qua `pay`.
 - Cho xem sản phẩm mà không bắt đăng nhập. Không làm form tên và mật khẩu.
 - Khách tự gõ số điện thoại. Ghi rõ ngay dưới ô: "Dùng để giao hàng và liên hệ về đơn". Không xin quyền lấy số điện thoại. Chỉ xin tên sau khi khách bấm Quan tâm Zalo OA.
-- Không dẫn ra trang ngoài. Phải có trang chính sách ghi đúng tên đơn vị bán, nội dung do chủ cửa hàng cung cấp.
+- Không dẫn ra trang ngoài. Phải có trang chính sách ghi đúng tên đơn vị bán, nội dung do chủ cửa hàng xác nhận. Cạnh nút Đặt hàng và nút Quan tâm Zalo OA có câu đồng ý dẫn tới chính sách.
 - Thực phẩm có thể phải nộp giấy tờ khi duyệt. Theo bài tổng hợp của bên thứ ba, ngành như thực phẩm chức năng bị xét kỹ hơn, nên hỏi Zalo trước. Không viết công dụng chữa bệnh.
 - Vùng bấm tối thiểu 44 x 44 pt, tối đa 4 tab dưới, việc lâu hơn 300 ms phải có dấu hiệu đang tải.
 - Gói tải lên tối đa 10 MB, mỗi file 3 MB.
