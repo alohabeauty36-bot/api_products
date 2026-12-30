@@ -48,7 +48,7 @@ class StoreController
     /** Kệ Bán chạy: số món nhiều nhất, và số ngày gần đây được tính. */
     private const BEST_SELLERS = 10;
 
-    private const BEST_SELLER_DAYS = 90;
+    public const BEST_SELLER_DAYS = 90;
 
     /** Giá đang bán: giá khuyến mãi nếu còn hạn. */
     private const PRICE = 'case when store_products.sale_price is not null and (store_products.sale_until is null or store_products.sale_until > ?) then store_products.sale_price else store_products.price end';

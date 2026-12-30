@@ -16,6 +16,7 @@ use App\Http\Controllers\Admin\SessionController;
 use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Admin\StoreController as AdminStoreController;
 use App\Http\Controllers\Admin\StoreReportController;
+use App\Http\Controllers\Admin\TestDataController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ErrorReportController;
 use App\Http\Controllers\LibraryController;
@@ -154,6 +155,8 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::put('settings/google', [SettingController::class, 'google']);
         Route::post('settings/google/check', [SettingController::class, 'googleCheck']);
         Route::post('backup', [BackupController::class, 'create']);
+        Route::get('test-data', [TestDataController::class, 'index']);
+        Route::post('test-data/delete', [TestDataController::class, 'delete']);
         Route::put('plans', [SettingController::class, 'plans']);
         Route::get('notices', [SettingController::class, 'notices']);
         Route::put('notices', [SettingController::class, 'saveNotices']);

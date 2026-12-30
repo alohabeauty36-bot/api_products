@@ -361,10 +361,12 @@ async function showSettings(main, tab) {
         vipDrive(s, () => open('settings', 'google-drive')));
     const notices = await noticeEditor();
     const backup = backupForm();
-    const card = h('div', { className: 'card' }, contact, release, drive, notices.box, backup);
+    const test = testDataBox(() => view.show('sao-luu'));
+    const card = h('div', { className: 'card' }, contact, release, drive, notices.box, backup, test.box);
     const view = tabs([{ key: 'lien-he', label: 'Liên hệ', panel: contact }, { key: 'thong-bao', label: 'Thông báo cho khách', count: notices.live, panel: notices.box },
-        { key: 'phat-hanh', label: 'Bản phát hành', panel: release }, { key: 'google-drive', label: 'Google Drive', panel: drive }, { key: 'sao-luu', label: 'Sao lưu', panel: backup }],
-        tab, (key) => setTab('settings', key));
+        { key: 'phat-hanh', label: 'Bản phát hành', panel: release }, { key: 'google-drive', label: 'Google Drive', panel: drive }, { key: 'sao-luu', label: 'Sao lưu', panel: backup },
+        { key: 'du-lieu-test', label: 'Xóa dữ liệu test', panel: test.box }], tab, (key) => { setTab('settings', key); if (key === 'du-lieu-test') test.load(); });
+    if (view.current === 'du-lieu-test') test.load();
     main.replaceChildren(pageHead('Hệ thống'), view.bar, card);
 }
 

@@ -42,6 +42,12 @@ Khôi phục, sẽ thay hết dữ liệu đang có:
 4. Điền `SETUP_KEY`, mở `/cai-dat`, bỏ trống ô tên và mật khẩu, bấm **Cài đặt**, rồi xóa trống `SETUP_KEY`.
 5. Đăng nhập lại. Có nhắn Zalo cho khách thì lấy refresh token mới dán lại, vì token trong bản cũ đã dùng rồi.
 
+### Xóa dữ liệu test
+
+Vào **Hệ thống → Xóa dữ liệu test**, tích những người đã đặt thử trên Mini App rồi bấm **Xóa ... đơn test**. Chỉ chủ thấy tab này. Mọi đơn của người đó mất hẳn, kèm lịch sử đơn, điểm, mã giảm giá đã tặng, lượt quay, đánh giá, mã giới thiệu, lịch sử nhắn tin, lựa chọn nhận tin ưu đãi và khoản chuyển khoản của các đơn đó; doanh thu, hàng bán chạy tính lại. Hàng của đơn chưa hủy cộng về tồn kho, bỏ tích nếu đã tự sửa tồn kho. Sản phẩm, danh mục, bài viết, banner, mã giảm giá của cửa hàng, cài đặt và tài khoản khách của app Windows giữ nguyên.
+
+Để không mất đơn thật: không ai được chọn sẵn, đơn có tiền thật về ngân hàng có nhãn riêng, phải có bản sao lưu trong 24 giờ qua, phải gõ lại mật khẩu, và có đơn mới xen vào thì máy chủ dừng để bạn xem lại. Mã các đơn đã xóa ghi trong `storage/logs`. Khách thật yêu cầu xóa thông tin thì dùng **Xóa dữ liệu khách** ở tab Khách hàng, vì đơn đã bán phải giữ cho kế toán.
+
 ### Khi gặp lỗi
 
 | Thấy | Cách xử lý |
@@ -314,6 +320,8 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `POST /store/orders/confirm` | Xác nhận nhiều đơn: `{"ids": [1, 2]}`; trả số đơn đã xác nhận và các đơn bỏ qua kèm lý do |
 | `POST /store/zalo-messages` | Kiểm tra kết nối và mẫu tin Zalo, không gửi tin |
 | `POST /backup` | Tải bản sao lưu: `{"backup_password", "password", "otp"}`; trả file zip |
+| `GET /test-data?q=&status=&page=` | Người đã đặt hàng để chọn xóa dữ liệu test; `status`: `bank` có tiền về ngân hàng |
+| `POST /test-data/delete` | Xóa hẳn đơn của những người đã chọn: `{"buyers": [], "orders", "restock", "password", "otp"}`; `orders` là tổng số đơn đang thấy, khác thì báo `ORDERS_CHANGED` |
 | `POST /store/orders/{id}/receiver` | Người nhận của đơn đang giữ theo luật; ghi vào lịch sử đơn |
 | `GET /store/waiting` | Số đơn chờ, hàng sắp hết |
 | `GET /store/report?from=&to=`, `GET /store/report/orders?from=&to=` | Doanh thu bán lẻ, danh sách đơn để xuất Excel |
