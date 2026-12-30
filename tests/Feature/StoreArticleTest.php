@@ -80,6 +80,35 @@ class StoreArticleTest extends TestCase
         $this->assertApiError($this->article([], $id), 404, 'NOT_FOUND');
     }
 
+    public function test_gan_bai_co_cay_vao_san_pham(): void
+    {
+        $this->product('tra-sen');
+        $retail = fn (array $with) => $this->putJson('/v1/admin/products/tra-sen/retail', $with + ['price' => 65000, 'stock' => 5], $this->adminHeaders());
+        $shown = fn () => array_column($this->getJson('/v1/store/products/tra-sen')->assertOk()->json('plants'), 'id');
+        $sen = $this->article(['title' => 'Lá sen, chiếc lá gói cốm', 'plant' => 'Lá sen', 'summary' => 'Lá tròn, to.', 'image' => 'https://drive.google.com/open?id=1AnhLaSenMau'])->assertOk()->json('id');
+        $lang = $this->article(['title' => 'Đinh lăng'])->json('id');
+        $remedy = $this->article(['title' => 'Nước gừng', 'topic' => 'remedy'])->json('id');
+
+        // Bài mục khác và bài không còn thì bỏ qua, thứ tự theo lúc chọn
+        $retail(['article_ids' => [$lang, $remedy, 999, $sen]])->assertOk()->assertJsonPath('retail.article_ids', [$lang, $sen]);
+        $this->getJson('/v1/store/products/tra-sen')->assertJsonPath('plants', [['id' => $lang, 'name' => 'Đinh lăng', 'summary' => '', 'image' => ''],
+            ['id' => $sen, 'name' => 'Lá sen', 'summary' => 'Lá tròn, to.', 'image' => 'https://drive.google.com/thumbnail?id=1AnhLaSenMau&sz=w800']]);
+        $this->getJson('/v1/admin/store/products', $this->adminHeaders())->assertJsonPath('items.0.retail.article_ids', [$lang, $sen]);
+
+        // Sửa giá mà không gửi article_ids thì giữ nguyên. Ẩn bài, chuyển mục, xóa bài thì khách không thấy
+        $retail(['price' => 70000])->assertOk();
+        $this->assertSame([$lang, $sen], $shown());
+        $this->article(['title' => 'Đinh lăng', 'active' => false], $lang);
+        $this->assertSame([$sen], $shown());
+        $this->article(['title' => 'Đinh lăng', 'topic' => 'remedy'], $lang);
+        $this->assertSame([$sen], $shown());
+        $this->deleteJson(self::ADMIN."/$sen", [], $this->adminHeaders())->assertOk();
+        $this->assertSame([], $shown());
+        $this->assertApiError($retail(['article_ids' => range(1, StoreArticle::MAX_PLANTS + 1)]), 422, 'INVALID_INPUT');
+        $retail(['article_ids' => []])->assertJsonPath('retail.article_ids', []);
+        $retail(['price' => null])->assertOk()->assertJsonPath('retail', null);
+    }
+
     public function test_chi_chu_viet_duoc_bai(): void
     {
         $staff = ['Authorization' => 'Bearer '.Token::issue($this->account('nhanvien', 'admin', ['permissions' => ['orders', 'catalog']]), Token::ADMIN)];
@@ -87,5 +116,6 @@ class StoreArticleTest extends TestCase
             $this->assertApiError($this->json($method, self::ADMIN.$path), 401, 'TOKEN_INVALID');
             $this->assertApiError($this->json($method, self::ADMIN.$path, [], $staff), 403, 'NO_PERMISSION');
         }
+        $this->getJson(self::ADMIN.'/plants', $staff)->assertOk()->assertExactJson(['items' => []]);     // để chọn bài cho sản phẩm
     }
 }

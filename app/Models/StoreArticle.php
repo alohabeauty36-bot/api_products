@@ -5,11 +5,21 @@ namespace App\Models;
 use App\Services\MediaLink;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
-/** Bài viết ở trang Tin tức của Zalo Mini App. Không gắn với sản phẩm: bài nói chuyện chữa bệnh mà kèm món đang bán thì thành quảng cáo thực phẩm như thuốc. */
+/**
+ * Bài viết ở trang Tin tức của Zalo Mini App. Bài nói chuyện chữa bệnh mà kèm món đang bán thì thành quảng cáo thực phẩm như thuốc,
+ * nên chỉ bài mục Cỏ cây được gắn vào sản phẩm (store_product_articles), và trong bài không có sản phẩm hay nút mua.
+ */
 class StoreArticle extends Model
 {
     public const TOPICS = ['herb' => 'Cỏ cây', 'remedy' => 'Bài thuốc dân gian', 'health' => 'Sức khỏe'];
+
+    /** Mục duy nhất được gắn vào sản phẩm. */
+    public const PLANTS = 'herb';
+
+    /** Số bài gắn được vào một sản phẩm. */
+    public const MAX_PLANTS = 12;
 
     private const COVER_WIDTH = 800;
 
@@ -79,6 +89,30 @@ class StoreArticle extends Model
 
             return $url === null ? rtrim($line) : '[ảnh] '.MediaLink::parse($url)->url;
         }, preg_split('/\R/u', trim($body))));
+    }
+
+    /** Các bài gắn với một sản phẩm, theo thứ tự cửa hàng chọn. */
+    public function scopeOfProduct(Builder $query, string $product): void
+    {
+        $query->join('store_product_articles', 'store_product_articles.article_id', '=', 'store_articles.id')->where('store_product_articles.product_id', $product)
+            ->where('topic', self::PLANTS)->orderBy('position')->select('store_articles.*');
+    }
+
+    /** Thay các bài gắn với sản phẩm. Bài đã xóa hoặc đã chuyển sang mục khác thì bỏ qua. */
+    public static function attach(string $product, array $ids): void
+    {
+        $known = self::query()->where('topic', self::PLANTS)->whereIn('id', $ids)->pluck('id')->all();
+        $rows = array_map(fn ($id, $i) => ['product_id' => $product, 'article_id' => $id, 'position' => $i + 1], $ids = array_values(array_intersect($ids, $known)), array_keys($ids));
+        DB::transaction(function () use ($product, $rows) {
+            DB::table('store_product_articles')->where('product_id', $product)->delete();
+            DB::table('store_product_articles')->insert($rows);
+        });
+    }
+
+    /** Thẻ ở mục Thảo mộc của trang sản phẩm. Chưa điền tên cây thì dùng tiêu đề bài. */
+    public function plantCard(): array
+    {
+        return ['id' => $this->id, 'name' => $this->plant ?: $this->title, 'summary' => $this->summary, 'image' => MediaLink::imageUrl($this->image, self::COVER_WIDTH)];
     }
 
     /** Một dòng trong danh sách. */

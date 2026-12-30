@@ -84,6 +84,7 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - Danh sách trả 20 mục mỗi trang. Trang chủ tải lần lượt mọi trang sản phẩm để xếp kệ và tìm kiếm.
 - Banner: ảnh tỉ lệ 9:4, `link.type` là `product` (mã sản phẩm), `line` (tên danh mục), `points` hoặc `none`. Lỗi hay trống thì ẩn cả dải.
 - Tin tức: cửa hàng tự viết ở trang quản trị. `topics` là các mục đang có bài, dùng vẽ thanh chọn. `blocks` là nội dung đã chia khối: `heading`, `text` (có thể có xuống dòng), `list`, `image`; gặp `type` lạ thì bỏ qua, không dùng `dangerouslySetInnerHTML`. Chưa có bài nào hoặc lỗi thì ẩn mọi lối vào. Cuối mỗi bài luôn có câu bài để tham khảo, không thay lời khuyên của bác sĩ. **Không gắn sản phẩm hay nút mua vào bài viết**: bài thuốc kèm món đang bán là quảng cáo thực phẩm như thuốc.
+- Thảo mộc trong sản phẩm: `plants` của `getProduct` là các bài mục Cỏ cây cửa hàng chọn cho món đó, máy chủ không trả bài mục khác. Bấm vào thì đọc bài trong bảng phủ trên trang sản phẩm, đóng lại thì loại và số lượng đang chọn còn nguyên. Trống thì ẩn mục này.
 - `status` của `GET /store/orders` là các trạng thái cách nhau dấu phẩy. `counts` là số đơn theo từng trạng thái, không phụ thuộc `status`.
 - `image`, `images` đặt thẳng vào `<img>`. Ảnh lấy từ Google Drive có lúc không tải được, nên `image` trống hoặc lỗi thì hiện ảnh thay thế.
 - `description` là chữ thường có xuống dòng: hiện bằng `white-space: pre-line`, không dùng `dangerouslySetInnerHTML`.
@@ -305,8 +306,10 @@ export type ProductCard = { id: string; name: string; image: string; price: numb
 export type ProductDetail = ProductCard & {
   description: string; images: string[];
   ingredients: string; pack_spec: string; weight: string; brand: string; origin: string;
-  shelf_life: string; maker_name: string; maker_address: string;
+  shelf_life: string; maker_name: string; maker_address: string; plants?: Plant[];
 };
+/** Bài mục Cỏ cây cửa hàng gắn vào sản phẩm, theo thứ tự cửa hàng chọn. id: mở bằng getArticle. name: tên cây, chưa điền thì là tiêu đề bài. Máy chủ bản cũ không có plants. */
+export type Plant = { id: number; name: string; summary: string; image: string };
 /** name: tên đã che, trống là khách ẩn tên. variant: loại đã mua. */
 export type Review = { id: number; name: string; stars: number; comment: string; variant: string; created_at: string };
 export type ReviewSummary = { average: number; total: number; stars: Record<1 | 2 | 3 | 4 | 5, number> };
@@ -401,7 +404,7 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 |---|---|---|
 | Trang chủ | Ô tìm kiếm, banner chạy, biểu tượng danh mục, ưu đãi đơn đầu tiên, tặng điểm khi mở từ link của bạn bè, mã giảm giá, dải điểm, kệ Đang giảm giá (thành Flash Sale có đếm ngược khi mọi món giảm giá cùng hết hạn trong 3 ngày), kệ Bán chạy, dải bài Tin tức mới nhất, lưới Gợi ý cho bạn. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, số đã bán, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getArticles`, `getCoupons`, `getPoints` khi đã quan tâm |
 | Danh mục | Chọn danh mục hoặc Đang giảm giá, lưới sản phẩm | `getProducts`, `getCategories` |
-| Chi tiết | Ảnh, giá, tên, số đã bán, số còn lại khi sắp hết, chọn combo (phân loại) kèm số tiền giảm so với giá gốc, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút Mua ngay (chỉ đặt món này, giỏ giữ nguyên), nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
+| Chi tiết | Ảnh, giá, tên, số đã bán, số còn lại khi sắp hết, chọn combo (phân loại) kèm số tiền giảm so với giá gốc, mô tả, thông tin trên nhãn, thảo mộc trong sản phẩm (đọc bài trong bảng phủ), chọn số lượng, nút Thêm vào giỏ, nút Mua ngay (chỉ đặt món này, giỏ giữ nguyên), nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `getArticle`, `openShareSheet` |
 | Đánh giá | Điểm trung bình, số đánh giá từng mức sao, lọc theo sao, danh sách bình luận. Khách đã nhận món thì có nút viết hoặc sửa. Hai đánh giá mới nhất cũng hiện ở Chi tiết | `getReviews`, `getMyReviews` |
 | Viết đánh giá | Chấm sao (bắt buộc), bình luận, câu bấm nhanh chép vào ô bình luận, ẩn tên. Mở từ Tài khoản, Chi tiết đơn, Đánh giá | `getMyReviews`, `sendReview` |
 | Đánh giá của tôi | Món chờ đánh giá, đánh giá đã viết | `getMyReviews` |
@@ -459,6 +462,7 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 - [ ] Đơn đã giao và đã thu tiền: màn hình Điểm tăng đúng `points` của đơn
 - [ ] Bấm Nhắn tin: mở đúng khung chat Zalo OA, có tin soạn sẵn
 - [ ] Đăng một bài Tin tức: Trang chủ và Tài khoản có lối vào, mở bài đọc đủ chữ và ảnh. Bỏ tích Đăng thì bài biến mất
+- [ ] Gắn hai bài Cỏ cây vào một sản phẩm: trang sản phẩm có mục Thảo mộc, mở bài rồi bấm Đóng hoặc nút Quay lại của điện thoại thì vẫn ở trang sản phẩm, loại và số lượng đã chọn còn nguyên
 - [ ] Đóng app rồi mở lại: giỏ hàng, yêu thích và thông tin nhận hàng còn nguyên
 - [ ] Đơn chưa giao thì không thấy nút đánh giá. Chuyển đơn sang Đã giao: Tài khoản hiện món chờ đánh giá, gửi xong thấy ngay ở trang sản phẩm, sửa lại không thành hai đánh giá
 - [ ] Người mua này không mở được đơn của người khác

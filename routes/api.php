@@ -138,6 +138,7 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::put('store/banners/{banner}', [AdminStoreController::class, 'saveBanner'])->whereNumber('banner');
         Route::delete('store/banners/{banner}', [AdminStoreController::class, 'deleteBanner'])->whereNumber('banner');
         Route::get('store/articles', [ArticleController::class, 'index']);
+        Route::get('store/articles/plants', [ArticleController::class, 'plants']);
         Route::post('store/articles', [ArticleController::class, 'save']);
         Route::post('store/articles/preview', [ArticleController::class, 'preview']);
         Route::put('store/articles/{article}', [ArticleController::class, 'save'])->whereNumber('article');

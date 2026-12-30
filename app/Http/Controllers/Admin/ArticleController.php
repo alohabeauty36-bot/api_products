@@ -34,14 +34,20 @@ class ArticleController
             'counts' => $counts + ['total' => $total, 'on' => $on, 'draft' => $total - $on], 'items' => collect($page->items())->map($this->row(...))->all()]);
     }
 
+    /** Bài Cỏ cây để chọn cho sản phẩm. Nhân viên lo hàng bán lẻ cũng gọi được nên chỉ trả tên bài. */
+    public function plants(): JsonResponse
+    {
+        return response()->json(['items' => StoreArticle::query()->where('topic', StoreArticle::PLANTS)->orderByDesc('id')->get(['id', 'title', 'plant', 'active'])]);
+    }
+
     public function save(Request $request, ?int $article = null): JsonResponse
     {
         $row = $article ? $this->find($article) : new StoreArticle;
-        $data = $request->validate(['topic' => ['required', Rule::in(array_keys(StoreArticle::TOPICS))], 'title' => 'required|string|max:150', 'summary' => 'nullable|string|max:300',
+        $data = $request->validate(['topic' => ['required', Rule::in(array_keys(StoreArticle::TOPICS))], 'title' => 'required|string|max:150', 'plant' => 'nullable|string|max:40', 'summary' => 'nullable|string|max:300',
             'image' => 'nullable|string|max:500', 'body' => 'required|string|max:'.self::MAX_BODY, 'source' => 'nullable|string|max:300', 'active' => 'required|boolean'],
             ['topic' => 'Chọn mục cho bài viết.', 'title.required' => 'Điền tiêu đề bài viết.', 'body.required' => 'Điền nội dung bài viết.'],
-            ['title' => 'tiêu đề', 'summary' => 'tóm tắt', 'image' => 'link ảnh bìa', 'body' => 'nội dung', 'source' => 'nguồn tham khảo']);
-        $data = array_merge($data, ['summary' => (string) ($data['summary'] ?? ''), 'source' => (string) ($data['source'] ?? ''),
+            ['title' => 'tiêu đề', 'plant' => 'tên cây', 'summary' => 'tóm tắt', 'image' => 'link ảnh bìa', 'body' => 'nội dung', 'source' => 'nguồn tham khảo']);
+        $data = array_merge($data, ['plant' => trim((string) ($data['plant'] ?? '')), 'summary' => (string) ($data['summary'] ?? ''), 'source' => (string) ($data['source'] ?? ''),
             'image' => $this->checked('image', fn () => empty($data['image']) ? '' : MediaLink::parse($data['image'])->url),
             'body' => $this->checked('body', fn () => StoreArticle::cleanBody($data['body']))]);
         $row->fill($data);
@@ -88,6 +94,6 @@ class ArticleController
     {
         $card = $a->card();
 
-        return ['cover' => $card['image'], 'image' => $a->image, 'body' => $a->body, 'source' => $a->source, 'active' => $a->active] + $card;
+        return ['plant' => $a->plant, 'cover' => $card['image'], 'image' => $a->image, 'body' => $a->body, 'source' => $a->source, 'active' => $a->active] + $card;
     }
 }

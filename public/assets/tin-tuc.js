@@ -13,7 +13,7 @@ async function showArticles(box) {
             a.active ? tag('Đang đăng', 'ok') : tag('Bản nháp')] }) });
     box.replaceChildren(h('div', { className: 'head' }, h('p', { className: 'muted' }, 'Bài viết khách đọc ở trang Tin tức của Mini App, bài mới đăng đứng trước. Cuối mỗi bài Mini App tự ghi: bài để tham khảo, không thay lời khuyên của bác sĩ.'),
         button('Viết bài', () => articleDialog({ topic: articleFilter.status in TOPICS ? articleFilter.status : 'herb' }, list.load), 'primary')),
-    h('div', { className: 'notice act' }, 'Đừng nhắc sản phẩm của cửa hàng trong bài nói về chữa bệnh. Trà, bánh là thực phẩm, viết như thuốc là vi phạm quy định quảng cáo và có thể làm Zalo từ chối duyệt app.'),
+    h('div', { className: 'notice act' }, 'Đừng nhắc sản phẩm của cửa hàng trong bài nói về chữa bệnh, và chỉ gắn vào sản phẩm những bài giới thiệu cây. Trà, bánh là thực phẩm, viết như thuốc là vi phạm quy định quảng cáo và có thể làm Zalo từ chối duyệt app.'),
     ...list.nodes);
 }
 
@@ -41,7 +41,10 @@ function articleDialog(a, reload) {
         area.dispatchEvent(new Event('input', { bubbles: true }));
         area.focus();
     };
-    const box = form([h('div', { className: 'grid' }, field('Mục', 'topic', a.topic, { options: Object.entries(TOPICS) }),
+    const plant = field('Tên cây', 'plant', a.plant, { maxLength: 40, placeholder: 'Tía tô', hint: 'Tên ngắn trên thẻ khi gắn bài vào sản phẩm, ở Bán lẻ, tab Sản phẩm. Bỏ trống thì dùng tiêu đề' });
+    const pick = (topic) => { plant.hidden = plant.querySelector('input').disabled = topic !== 'herb'; };
+    pick(a.topic);
+    const box = form([h('div', { className: 'grid' }, field('Mục', 'topic', a.topic, { options: Object.entries(TOPICS), onchange: (e) => pick(e.target.value) }), plant,
         field('Link ảnh bìa', 'image', a.image, { maxLength: 500, hint: 'Không bắt buộc. File trên Drive phải chia sẻ cho Bất kỳ ai có đường liên kết' })),
     field('Tiêu đề', 'title', a.title, { required: true, maxLength: 150, placeholder: 'Cây tía tô: đặc điểm và cách dùng trong bếp' }),
     field('Tóm tắt', 'summary', a.summary, { maxLength: 300, hint: 'Một, hai câu hiện dưới tiêu đề ở danh sách' }),
