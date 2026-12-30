@@ -93,22 +93,23 @@ async function showStore(main, tab) {
     const coupons = h('div');
     const groups = h('div');
     const report = h('div');
+    const news = h('div');
     // Tải lại mỗi lần mở tab: xếp sản phẩm, sửa danh mục ở tab này làm đổi số liệu ở tab kia
     const refresh = (key) => {
         if (key === 'san-pham') goods.load().catch((err) => toast(err.message, true));
         if (key === 'don-hang') checkLate();
         if (key === 'danh-gia') reviews.load().catch((err) => toast(err.message, true));
-        const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners], 'ma-giam-gia': [coupons, showCoupons], 'doanh-thu': [report, showReport] }[key] ?? [];
+        const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners], 'ma-giam-gia': [coupons, showCoupons], 'doanh-thu': [report, showReport], 'tin-tuc': [news, showArticles] }[key] ?? [];
         show?.(box).catch((err) => box.replaceChildren(h('p', { className: 'notice error' }, err.message)));
     };
     const setup = owner && h('div', {}, storeSettingsForm(conf, () => open('store', 'cai-dat')), clean([conf.dev_machine && testTokenBox()]));
     const view = tabs([can('orders') && { key: 'don-hang', label: 'Đơn hàng', panel: list }, can('catalog') && { key: 'san-pham', label: 'Sản phẩm', panel: items }, can('catalog') && { key: 'danh-muc', label: 'Danh mục', panel: groups },
         can('orders') && { key: 'khach-hang', label: 'Khách hàng', panel: people }, can('orders') && { key: 'danh-gia', label: 'Đánh giá', panel: opinions }, can('report') && { key: 'doanh-thu', label: 'Doanh thu', panel: report },
-        can('catalog') && { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, can('catalog') && { key: 'ma-giam-gia', label: 'Mã giảm giá', panel: coupons }, can('catalog') && { key: 'banner', label: 'Banner', panel: banners },
+        can('catalog') && { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, can('catalog') && { key: 'ma-giam-gia', label: 'Mã giảm giá', panel: coupons }, can('catalog') && { key: 'banner', label: 'Banner', panel: banners }, owner && { key: 'tin-tuc', label: 'Tin tức', panel: news },
         owner && { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => { setTab('store', key); refresh(key); });
     if (view.current !== 'san-pham') refresh(view.current);
     const shown = [[list, 'orders'], [items, 'catalog'], [groups, 'catalog'], [people, 'orders'], [opinions, 'orders'], [report, 'report'], [gifts, 'catalog'], [coupons, 'catalog'], [banners, 'catalog']].filter(([, need]) => can(need)).map(([panel]) => panel);
-    main.replaceChildren(pageHead('Bán lẻ', `Sản phẩm và đơn hàng trên Zalo Mini App.${can('orders') ? ' Danh sách đơn tự cập nhật 30 giây một lần.' : ''}`), view.bar, ...shown, ...clean([setup]));
+    main.replaceChildren(pageHead('Bán lẻ', `Sản phẩm và đơn hàng trên Zalo Mini App.${can('orders') ? ' Danh sách đơn tự cập nhật 30 giây một lần.' : ''}`), view.bar, ...shown, ...clean([owner && news, setup]));
     clearInterval(logTimer);
     if (can('orders')) logTimer = setInterval(() => orders.load().catch(() => { /* mất mạng: lần sau thử lại */ }), 30000);
 }

@@ -19,6 +19,7 @@
     <script src="assets/xlsx.js?v={{ filemtime(public_path("assets/xlsx.js")) }}" defer></script>
     <script src="assets/don-hang.js?v={{ filemtime(public_path("assets/don-hang.js")) }}" defer></script>
     <script src="assets/ban-le.js?v={{ filemtime(public_path("assets/ban-le.js")) }}" defer></script>
+    <script src="assets/tin-tuc.js?v={{ filemtime(public_path("assets/tin-tuc.js")) }}" defer></script>
     <script src="assets/nhat-ky.js?v={{ filemtime(public_path("assets/nhat-ky.js")) }}" defer></script>
     <script src="assets/admin.js?v={{ filemtime(public_path("assets/admin.js")) }}" defer></script>
 </head>

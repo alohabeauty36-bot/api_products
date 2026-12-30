@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AccountController;
 use App\Http\Controllers\Admin\ApiController;
 use App\Http\Controllers\Admin\AppSettingController;
+use App\Http\Controllers\Admin\ArticleController;
 use App\Http\Controllers\Admin\BackupController;
 use App\Http\Controllers\Admin\BatchController;
 use App\Http\Controllers\Admin\DeviceController;
@@ -53,6 +54,8 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     Route::get('banners', [StoreController::class, 'banners']);
     Route::get('categories', [StoreController::class, 'categories']);
     Route::get('best-sellers', [StoreController::class, 'bestSellers']);
+    Route::get('articles', [StoreController::class, 'articles']);
+    Route::get('articles/{id}', [StoreController::class, 'article'])->whereNumber('id');
     Route::post('login', [StoreController::class, 'login']);
     Route::get('points', [StoreController::class, 'points']);
     Route::get('coupons', [StoreController::class, 'coupons']);
@@ -134,6 +137,11 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::post('store/banners', [AdminStoreController::class, 'saveBanner']);
         Route::put('store/banners/{banner}', [AdminStoreController::class, 'saveBanner'])->whereNumber('banner');
         Route::delete('store/banners/{banner}', [AdminStoreController::class, 'deleteBanner'])->whereNumber('banner');
+        Route::get('store/articles', [ArticleController::class, 'index']);
+        Route::post('store/articles', [ArticleController::class, 'save']);
+        Route::post('store/articles/preview', [ArticleController::class, 'preview']);
+        Route::put('store/articles/{article}', [ArticleController::class, 'save'])->whereNumber('article');
+        Route::delete('store/articles/{article}', [ArticleController::class, 'delete'])->whereNumber('article');
         Route::get('store/settings', [AdminStoreController::class, 'settings']);
         Route::put('store/settings', [AdminStoreController::class, 'update']);
         Route::post('store/telegram', [AdminStoreController::class, 'telegram']);

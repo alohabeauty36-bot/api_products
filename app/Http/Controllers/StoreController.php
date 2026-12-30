@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\ApiException;
 use App\Models\Product;
+use App\Models\StoreArticle;
 use App\Models\StoreCoupon;
 use App\Models\StoreOrder;
 use App\Models\StoreReview;
@@ -160,6 +161,27 @@ class StoreController
 
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'items' => collect($page->items())->map->toApi()->all(),
             'summary' => StoreReview::summary($id)]);
+    }
+
+    /** Bài ở trang Tin tức, mới đăng nhất trước. topics: các mục đang có bài, để Mini App vẽ thanh chọn. */
+    public function articles(Request $request): JsonResponse
+    {
+        Store::open();
+        $topic = $request->query('topic');
+        $page = StoreArticle::query()->visible()->when(is_string($topic) && isset(StoreArticle::TOPICS[$topic]), fn ($query) => $query->where('topic', $topic))->paginate(self::PER_PAGE);
+        $used = StoreArticle::query()->where('active', true)->distinct()->pluck('topic')->all();
+        $topics = array_intersect_key(StoreArticle::TOPICS, array_flip($used));
+
+        return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'items' => collect($page->items())->map->card()->all(),
+            'topics' => array_map(fn ($id, $name) => ['id' => $id, 'name' => $name], array_keys($topics), $topics)]);
+    }
+
+    public function article(int $id): JsonResponse
+    {
+        Store::open();
+        $a = StoreArticle::query()->visible()->find($id) ?? throw ApiException::notFound('Bài viết này không còn nữa. Bạn xem bài khác nhé.');
+
+        return response()->json($a->card() + ['blocks' => StoreArticle::blocks($a->body), 'source' => $a->source]);
     }
 
     /** Món người mua đã nhận và còn bán, kèm đánh giá đã viết. Món chưa đánh giá đứng trước. */
