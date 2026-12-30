@@ -93,22 +93,23 @@ async function showStore(main, tab) {
     const coupons = h('div');
     const groups = h('div');
     const report = h('div');
+    const news = h('div');
     // Tải lại mỗi lần mở tab: xếp sản phẩm, sửa danh mục ở tab này làm đổi số liệu ở tab kia
     const refresh = (key) => {
         if (key === 'san-pham') goods.load().catch((err) => toast(err.message, true));
         if (key === 'don-hang') checkLate();
         if (key === 'danh-gia') reviews.load().catch((err) => toast(err.message, true));
-        const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners], 'ma-giam-gia': [coupons, showCoupons], 'doanh-thu': [report, showReport] }[key] ?? [];
+        const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners], 'ma-giam-gia': [coupons, showCoupons], 'doanh-thu': [report, showReport], 'tin-tuc': [news, showArticles] }[key] ?? [];
         show?.(box).catch((err) => box.replaceChildren(h('p', { className: 'notice error' }, err.message)));
     };
     const setup = owner && h('div', {}, storeSettingsForm(conf, () => open('store', 'cai-dat')), clean([conf.dev_machine && testTokenBox()]));
     const view = tabs([can('orders') && { key: 'don-hang', label: 'Đơn hàng', panel: list }, can('catalog') && { key: 'san-pham', label: 'Sản phẩm', panel: items }, can('catalog') && { key: 'danh-muc', label: 'Danh mục', panel: groups },
         can('orders') && { key: 'khach-hang', label: 'Khách hàng', panel: people }, can('orders') && { key: 'danh-gia', label: 'Đánh giá', panel: opinions }, can('report') && { key: 'doanh-thu', label: 'Doanh thu', panel: report },
-        can('catalog') && { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, can('catalog') && { key: 'ma-giam-gia', label: 'Mã giảm giá', panel: coupons }, can('catalog') && { key: 'banner', label: 'Banner', panel: banners },
+        can('catalog') && { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, can('catalog') && { key: 'ma-giam-gia', label: 'Mã giảm giá', panel: coupons }, can('catalog') && { key: 'banner', label: 'Banner', panel: banners }, owner && { key: 'tin-tuc', label: 'Tin tức', panel: news },
         owner && { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => { setTab('store', key); refresh(key); });
     if (view.current !== 'san-pham') refresh(view.current);
     const shown = [[list, 'orders'], [items, 'catalog'], [groups, 'catalog'], [people, 'orders'], [opinions, 'orders'], [report, 'report'], [gifts, 'catalog'], [coupons, 'catalog'], [banners, 'catalog']].filter(([, need]) => can(need)).map(([panel]) => panel);
-    main.replaceChildren(pageHead('Bán lẻ', `Sản phẩm và đơn hàng trên Zalo Mini App.${can('orders') ? ' Danh sách đơn tự cập nhật 30 giây một lần.' : ''}`), view.bar, ...shown, ...clean([setup]));
+    main.replaceChildren(pageHead('Bán lẻ', `Sản phẩm và đơn hàng trên Zalo Mini App.${can('orders') ? ' Danh sách đơn tự cập nhật 30 giây một lần.' : ''}`), view.bar, ...shown, ...clean([owner && news, setup]));
     clearInterval(logTimer);
     if (can('orders')) logTimer = setInterval(() => orders.load().catch(() => { /* mất mạng: lần sau thử lại */ }), 30000);
 }
@@ -134,9 +135,9 @@ function lowText(r) {
 }
 
 async function retailDialog(p, reload) {
-    const { items: categories } = await api('GET', '/store/categories');
+    const [{ items: categories }, plants] = await Promise.all([api('GET', '/store/categories'), plantArticles()]);
     const dlg = dialog(p.name || p.id, { note: `Mã ${p.id}` });
-    dlg.body.append(...clean([p.problem && h('p', { className: 'notice' }, `Khách chưa thấy sản phẩm này. ${p.problem}`), retailForm(p, categories, async () => { dlg.close(); await reload(); },
+    dlg.body.append(...clean([p.problem && h('p', { className: 'notice' }, `Khách chưa thấy sản phẩm này. ${p.problem}`), retailForm(p, categories, plants, async () => { dlg.close(); await reload(); },
         can('products') ? [button('Sửa tên, mô tả, ảnh', async () => { dlg.close(); await productDialog(p.id, reload, 'noi-dung'); })] : [])]));
 }
 
@@ -581,7 +582,7 @@ function testTokenBox() {
  * Các ô bán lẻ: giá, khuyến mãi, tồn kho, phân loại (combo), danh mục. Dùng ở tab Bán lẻ, cửa sổ ở trang Bán lẻ và form thêm sản phẩm.
  * Tên ô có chữ retail_ để không lẫn với giá, kho gợi ý đăng Shopee trong cùng form.
  */
-function retailFields(p, categories) {
+function retailFields(p, categories, plants) {
     const name = field('Tên danh mục mới', 'retail_category_name', '', { required: true, maxLength: 40, placeholder: 'Bánh kẹo', hint: 'Đứng cuối menu, đổi thứ tự ở Bán lẻ, tab Danh mục' });
     const input = name.querySelector('input');
     const pick = (value) => { name.hidden = input.disabled = value !== 'new'; if (value === 'new') input.focus(); };
@@ -604,7 +605,30 @@ function retailFields(p, categories) {
     return h('div', {}, split, kinds, h('div', { className: 'grid' }, single,
         field('Giảm đến hết ngày', 'retail_sale_until', p.retail?.on_sale ? p.retail.sale_until : '', { type: 'date', hint: 'Bỏ trống là giảm tới khi bạn xóa giá khuyến mãi' }),
         field('Danh mục trên Mini App', 'retail_category', current, { options: [['', 'Chưa xếp'], ...categories.map((c) => [c.id, c.name]), ['new', '+ Thêm danh mục mới']],
-            onchange: (e) => pick(e.target.value), hint: 'Chưa xếp thì Mini App để ở mục Khác' }), name));
+            onchange: (e) => pick(e.target.value), hint: 'Chưa xếp thì Mini App để ở mục Khác' }), name), plantFields(p.retail?.article_ids ?? [], plants));
+}
+
+/** Bài Cỏ cây để gắn vào sản phẩm. */
+const plantArticles = async () => (can('catalog') ? (await api('GET', '/store/articles/plants')).items : []);
+
+/** Chọn bài cho mục Thảo mộc của trang sản phẩm. Bài đang chọn đứng đầu theo thứ tự khách thấy, tích thêm thì nối vào sau. */
+function plantFields(chosen, plants) {
+    const picked = new Set(chosen.filter((id) => plants.some((a) => a.id === id)));
+    const order = h('small', { ariaLive: 'polite' });
+    const nameOf = (a) => a.plant || a.title;
+    const say = () => { order.textContent = picked.size ? `Khách thấy theo thứ tự: ${[...picked].map((id) => nameOf(plants.find((a) => a.id === id))).join(', ')}.` : 'Chưa chọn bài nào thì Mini App ẩn mục này.'; };
+    const row = (a) => {
+        const box = checkbox(nameOf(a), '', picked.has(a.id), [a.plant && a.title, !a.active && 'Bản nháp, khách chưa thấy'].filter(Boolean).join('. '));
+        box.querySelector('input').addEventListener('change', (e) => { e.target.checked ? picked.add(a.id) : picked.delete(a.id); say(); });
+        return box;
+    };
+    const sorted = [...[...picked].map((id) => plants.find((a) => a.id === id)), ...plants.filter((a) => !picked.has(a.id))];
+    const out = h('fieldset', { className: 'plants' }, h('legend', {}, 'Thảo mộc trong sản phẩm'),
+        h('p', { className: 'muted' }, 'Tích các bài giới thiệu từng loại cây có trong sản phẩm, khách đọc ngay ở trang sản phẩm. Chỉ gắn bài nói về hình dáng, nơi mọc, mùi vị, cách pha. Đừng gắn bài có công dụng chữa bệnh: đặt cạnh nút mua là quảng cáo thực phẩm như thuốc.'),
+        plants.length ? [h('div', { className: 'plant-list' }, sorted.map(row)), order] : h('p', { className: 'notice' }, 'Chưa có bài nào ở mục Cỏ cây. Viết bài ở Bán lẻ, tab Tin tức, rồi quay lại đây để chọn.'));
+    out.picked = () => [...picked];
+    say();
+    return out;
 }
 
 const MAX_VARIANTS = 20;
@@ -679,13 +703,14 @@ async function takeRetail(data, creating = false) {
         id = find(items);       // có sẵn tên này, kể cả vừa tạo ở lần bấm lưu bị lỗi trước đó, thì dùng luôn
         id ??= find((await api('POST', '/store/categories', { name, position: items.reduce((top, c) => Math.max(top, c.position), 0) + 1 })).items);
     }
-    if (split) return { variant_name: group, variants, category_id: id, sale_until: until };
-    return { price: price && Number(price), stock: stock && Number(stock), category_id: id, sale_price: sale && Number(sale), sale_until: until, variants };
+    const article_ids = document.querySelector('dialog[open] .plants').picked();
+    if (split) return { variant_name: group, variants, category_id: id, sale_until: until, article_ids };
+    return { article_ids, price: price && Number(price), stock: stock && Number(stock), category_id: id, sale_price: sale && Number(sale), sale_until: until, variants };
 }
 
 /** Tab Bán lẻ trong cửa sổ sản phẩm của Kho hàng, và cửa sổ ở tab Sản phẩm của trang Bán lẻ. */
-const retailForm = (p, categories, refresh, extra = []) => form([h('p', { className: 'muted' }, 'Giá và tồn kho trên Zalo Mini App, tách khỏi giá gợi ý đăng Shopee. Mini App dùng tên và mô tả của bộ 1 trong đợt đang dùng.'),
-    retailFields(p, categories)], 'Lưu giá bán lẻ', async (data) => {
+const retailForm = (p, categories, plants, refresh, extra = []) => form([h('p', { className: 'muted' }, 'Giá và tồn kho trên Zalo Mini App, tách khỏi giá gợi ý đăng Shopee. Mini App dùng tên và mô tả của bộ 1 trong đợt đang dùng.'),
+    retailFields(p, categories, plants)], 'Lưu giá bán lẻ', async (data) => {
     const retail = await takeRetail(data);
     const selling = retail.price || retail.variants.length;
     if (p.retail && !p.retail.variants.length) retail.stock_was = p.retail.stock;     // đơn đặt trong lúc đang sửa vẫn được trừ đúng

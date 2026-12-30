@@ -201,7 +201,7 @@ class StoreTest extends TestCase
         $all = $list();
         $this->assertSame(['total' => 5, 'low' => 0, 'selling' => 1, 'out' => 1, 'blocked' => 2, 'none' => 1], $all['counts']);
         $rows = array_column($all['items'], null, 'id');
-        $this->assertSame(['Trà hoa cúc 30 gói', '', ['price' => 150000, 'stock' => 10, 'category_id' => null, 'sale_price' => null, 'sale_until' => null, 'variant_name' => '', 'variants' => [], 'on_sale' => false]], [$rows['tra-hoa-cuc']['name'], $rows['tra-hoa-cuc']['problem'], $rows['tra-hoa-cuc']['retail']]);
+        $this->assertSame(['Trà hoa cúc 30 gói', '', ['price' => 150000, 'stock' => 10, 'category_id' => null, 'sale_price' => null, 'sale_until' => null, 'variant_name' => '', 'variants' => [], 'article_ids' => [], 'on_sale' => false]], [$rows['tra-hoa-cuc']['name'], $rows['tra-hoa-cuc']['problem'], $rows['tra-hoa-cuc']['retail']]);
         $this->assertStringContainsString('đang ẩn', $rows['dang-an']['problem']);
         $this->assertStringContainsString('Chưa có tên', $rows['chua-viet']['problem']);
         $this->assertNull($rows['khong-ban']['retail']);

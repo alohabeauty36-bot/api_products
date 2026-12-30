@@ -19,7 +19,7 @@ const showProducts = (main) => listPage(main, {
 
 /** retailOnly: tích sẵn Chỉ bán trên Mini App, khi thêm sản phẩm từ trang Bán lẻ. */
 async function productDialog(id, reload, tab = '', retailOnly = false) {
-    const [p, { items: batches }, { items: categories }] = await Promise.all([id ? api('GET', `/products/${id}`) : { active: true, retail_only: retailOnly, problems: [], brand: 'Trà Mộc Tâm' }, api('GET', '/batches'), api('GET', '/store/categories')]);
+    const [p, { items: batches }, { items: categories }, plants] = await Promise.all([id ? api('GET', `/products/${id}`) : { active: true, retail_only: retailOnly, problems: [], brand: 'Trà Mộc Tâm' }, api('GET', '/batches'), api('GET', '/store/categories'), plantArticles()]);
     const dlg = dialog(id ? (p.name || id) : 'Thêm sản phẩm', { tall: true, note: id ? `Mã ${id}` : 'Tạo xong mới thêm được tên, mô tả và ảnh.' });
     const refresh = async (newId = id, next = view.current) => { dlg.close(); await reload(); await productDialog(newId, reload, next); };
     const text = (label, name, opts) => field(label, name, p[name], opts);
@@ -33,7 +33,7 @@ async function productDialog(id, reload, tab = '', retailOnly = false) {
         field('Thư mục Google Drive', 'drive_folder', p.drive_folder_id && `https://drive.google.com/drive/folders/${p.drive_folder_id}`, { placeholder: 'https://drive.google.com/drive/folders/...', hint: 'Bên trong có 3 thư mục con: anh-dai-dien, anh-san-pham, video' }),
         checkbox('Đang bán', 'active', p.active, 'Bỏ tích là ẩn khỏi cả App Shoppe và Mini App'),
         checkbox('Chỉ bán trên Mini App', 'retail_only', p.retail_only, 'Không gửi cho khách dùng App Shoppe để đăng Shopee'),
-        !id && can('catalog') && h('div', {}, h('h3', {}, 'Bán trên Zalo Mini App'), h('p', { className: 'muted' }, 'Không bán lẻ thì bỏ trống. Sửa lại được ở tab Bán lẻ. Khách thấy sản phẩm sau khi có tên và mô tả.'), retailFields(p, categories)));
+        !id && can('catalog') && h('div', {}, h('h3', {}, 'Bán trên Zalo Mini App'), h('p', { className: 'muted' }, 'Không bán lẻ thì bỏ trống. Sửa lại được ở tab Bán lẻ. Khách thấy sản phẩm sau khi có tên và mô tả.'), retailFields(p, categories, plants)));
     const detail = h('div', {}, grid(text('Thương hiệu', 'brand', { maxLength: 80 }), text('Xuất xứ', 'origin', { maxLength: 80, placeholder: 'Việt Nam' }), text('Hạn sử dụng', 'shelf_life', { placeholder: '12 tháng' }),
         text('Quy cách', 'pack_spec', { placeholder: '30 gói x 3 gam' }), text('Tổ chức sản xuất', 'maker_name', { maxLength: 80 }), text('Địa chỉ sản xuất', 'maker_address', { maxLength: 80 })),
     text('Thành phần', 'ingredients', { type: 'textarea' }),
@@ -60,7 +60,7 @@ async function productDialog(id, reload, tab = '', retailOnly = false) {
     const view = dlg.tabs([{ key: 'co-ban', label: 'Cơ bản', panel: info, part: basic }, { key: 'chi-tiet', label: 'Thông tin chi tiết', panel: info, part: detail },
         id && { key: 'noi-dung', label: 'Tên và mô tả', count: p.contents_count, panel: contentSection(p, batches, refresh, () => dlg.close()) },
         id && { key: 'anh', label: 'Ảnh và video', count: p.media_counts.covers + p.media_counts.images + p.media_counts.videos, panel: mediaSection(p, refresh) },
-        id && can('catalog') && { key: 'ban-le', label: 'Bán lẻ', panel: retailForm(p, categories, refresh) },
+        id && can('catalog') && { key: 'ban-le', label: 'Bán lẻ', panel: retailForm(p, categories, plants, refresh) },
         id && !settings.permissions && { key: 'luot-dang', label: 'Lượt đăng', panel: posts.box, load: posts.load }], tab);
 }
 

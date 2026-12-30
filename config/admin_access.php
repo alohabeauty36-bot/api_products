@@ -11,7 +11,7 @@ return [
             'allow' => ['GET store/orders', 'GET store/orders/{order}', 'PATCH store/orders/{order}', 'POST store/orders/confirm', 'GET store/customers', 'GET store/reviews', 'PATCH store/reviews/{review}']],
         'catalog' => ['name' => 'Hàng bán lẻ', 'about' => 'Giá, tồn kho, danh mục, quà đổi điểm, mã giảm giá, banner trên Mini App',
             'allow' => ['GET store/products', 'PUT products/{product}/retail', '* store/rewards', '* store/rewards/{reward}', '* store/coupons', '* store/coupons/{coupon}',
-                '* store/categories', '* store/categories/{category}', '* store/banners', '* store/banners/{banner}']],
+                '* store/categories', '* store/categories/{category}', '* store/banners', '* store/banners/{banner}', 'GET store/articles/plants']],
         'products' => ['name' => 'Kho hàng', 'about' => 'Thêm, sửa sản phẩm, tên, mô tả, ảnh và đợt nội dung. Không xóa được',
             'allow' => ['GET products', 'POST products', 'GET products/{product}', 'PUT products/{product}', 'PATCH products/{product}',
                 'PUT products/{product}/contents/{batch}', 'PUT products/{product}/media', 'POST products/{product}/drive',

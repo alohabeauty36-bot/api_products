@@ -61,6 +61,8 @@ Khách quét mã QR trên thẻ thì mở Mini App ở Trang chủ. Mọi thẻ 
 | `GET /store/banners` | `getBanners` | Không |
 | `GET /store/categories` | `getCategories` | Không |
 | `GET /store/best-sellers` | `getBestSellers` | Không |
+| `GET /store/articles?page=&topic=` | `getArticles`, mới đăng trước | Không |
+| `GET /store/articles/{id}` | `getArticle` | Không |
 | `GET /store/coupons` | `getCoupons` | Tùy: có phiên thì thêm mã tặng riêng |
 | `GET /store/coupons/{code}` | `getCoupon`, khách gõ mã | Tùy |
 | `POST /store/login` | `api.ts` tự gọi | Không |
@@ -81,6 +83,8 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 
 - Danh sách trả 20 mục mỗi trang. Trang chủ tải lần lượt mọi trang sản phẩm để xếp kệ và tìm kiếm.
 - Banner: ảnh tỉ lệ 9:4, `link.type` là `product` (mã sản phẩm), `line` (tên danh mục), `points` hoặc `none`. Lỗi hay trống thì ẩn cả dải.
+- Tin tức: cửa hàng tự viết ở trang quản trị. `topics` là các mục đang có bài, dùng vẽ thanh chọn. `blocks` là nội dung đã chia khối: `heading`, `text` (có thể có xuống dòng), `list`, `image`; gặp `type` lạ thì bỏ qua, không dùng `dangerouslySetInnerHTML`. Chưa có bài nào hoặc lỗi thì ẩn mọi lối vào. Cuối mỗi bài luôn có câu bài để tham khảo, không thay lời khuyên của bác sĩ. **Không gắn sản phẩm hay nút mua vào bài viết**: bài thuốc kèm món đang bán là quảng cáo thực phẩm như thuốc.
+- Thảo mộc trong sản phẩm: `plants` của `getProduct` là các bài mục Cỏ cây cửa hàng chọn cho món đó, máy chủ không trả bài mục khác. Bấm vào thì đọc bài trong bảng phủ trên trang sản phẩm, đóng lại thì loại và số lượng đang chọn còn nguyên. Trống thì ẩn mục này.
 - `status` của `GET /store/orders` là các trạng thái cách nhau dấu phẩy. `counts` là số đơn theo từng trạng thái, không phụ thuộc `status`.
 - `image`, `images` đặt thẳng vào `<img>`. Ảnh lấy từ Google Drive có lúc không tải được, nên `image` trống hoặc lỗi thì hiện ảnh thay thế.
 - `description` là chữ thường có xuống dòng: hiện bằng `white-space: pre-line`, không dùng `dangerouslySetInnerHTML`.
@@ -244,6 +248,9 @@ export const getBanners = () => call<{ items: Banner[] }>("GET", "/store/banners
 export const getCategories = () => call<{ items: Category[] }>("GET", "/store/categories");
 /** Món bán nhiều nhất, còn hàng. Máy chủ bản cũ chưa có API này thì trả lỗi, trang chủ tự ẩn kệ. */
 export const getBestSellers = () => call<{ items: ProductCard[] }>("GET", "/store/best-sellers");
+/** Bài ở trang Tin tức, mới đăng nhất trước. topic: mã mục, trống là tất cả. Máy chủ bản cũ chưa có API này thì trả lỗi, app tự ẩn trang Tin tức. */
+export const getArticles = (page = 1, topic = "") => call<Page<ArticleCard> & { topics: { id: string; name: string }[] }>("GET", `/store/articles?page=${page}${topic && `&topic=${topic}`}`);
+export const getArticle = (id: string) => call<Article>("GET", `/store/articles/${id}`);
 /** Đánh giá của một sản phẩm, mới nhất trước. stars: các mức sao cách nhau dấu phẩy, trống là tất cả. */
 export const getReviews = (productId: string, page = 1, stars = "") =>
   call<Page<Review> & { summary: ReviewSummary }>("GET", `/store/products/${productId}/reviews?page=${page}${stars && `&stars=${stars}`}`);
@@ -299,8 +306,10 @@ export type ProductCard = { id: string; name: string; image: string; price: numb
 export type ProductDetail = ProductCard & {
   description: string; images: string[];
   ingredients: string; pack_spec: string; weight: string; brand: string; origin: string;
-  shelf_life: string; maker_name: string; maker_address: string;
+  shelf_life: string; maker_name: string; maker_address: string; plants?: Plant[];
 };
+/** Bài mục Cỏ cây cửa hàng gắn vào sản phẩm, theo thứ tự cửa hàng chọn. id: mở bằng getArticle. name: tên cây, chưa điền thì là tiêu đề bài. Máy chủ bản cũ không có plants. */
+export type Plant = { id: number; name: string; summary: string; image: string };
 /** name: tên đã che, trống là khách ẩn tên. variant: loại đã mua. */
 export type Review = { id: number; name: string; stars: number; comment: string; variant: string; created_at: string };
 export type ReviewSummary = { average: number; total: number; stars: Record<1 | 2 | 3 | 4 | 5, number> };
@@ -311,6 +320,11 @@ export type Banner = {
   id: number; image: string; alt: string;
   link: { type: "product" | "line" | "points" | "none"; value: string };
 };
+/** topic: herb cỏ cây, remedy bài thuốc dân gian, health sức khỏe; hiện topic_name. image: ảnh bìa, trống là không có. */
+export type ArticleCard = { id: number; topic: string; topic_name: string; title: string; summary: string; image: string; published_at: string };
+/** blocks: nội dung theo thứ tự. source: nguồn tham khảo, trống thì ẩn. */
+export type Article = ArticleCard & { source: string; blocks: ArticleBlock[] };
+export type ArticleBlock = { type: "heading" | "text"; text: string } | { type: "list"; items: string[] } | { type: "image"; image: string };
 /** code: mã khách thấy. min_goods: tiền hàng tối thiểu. ends_at: lúc hết hạn, null là chưa định. mine: quà tặng riêng khách này. */
 export type Coupon = { code: string; name: string; discount: number; min_goods: number; ends_at: string | null; mine: boolean };
 /** code: mã giới thiệu, trống khi khách chưa nhận đơn nào. joined, waiting: số bạn đã mua xong, đang chờ giao. earned: điểm đã được cộng. */
@@ -388,9 +402,9 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 
 | Màn hình | Nội dung | API |
 |---|---|---|
-| Trang chủ | Ô tìm kiếm, banner chạy, biểu tượng danh mục, ưu đãi đơn đầu tiên, tặng điểm khi mở từ link của bạn bè, mã giảm giá, dải điểm, kệ Đang giảm giá (thành Flash Sale có đếm ngược khi mọi món giảm giá cùng hết hạn trong 3 ngày), kệ Bán chạy, lưới Gợi ý cho bạn. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, số đã bán, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getCoupons`, `getPoints` khi đã quan tâm |
+| Trang chủ | Ô tìm kiếm, banner chạy, biểu tượng danh mục, ưu đãi đơn đầu tiên, tặng điểm khi mở từ link của bạn bè, mã giảm giá, dải điểm, kệ Đang giảm giá (thành Flash Sale có đếm ngược khi mọi món giảm giá cùng hết hạn trong 3 ngày), kệ Bán chạy, dải bài Tin tức mới nhất, lưới Gợi ý cho bạn. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, số đã bán, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getArticles`, `getCoupons`, `getPoints` khi đã quan tâm |
 | Danh mục | Chọn danh mục hoặc Đang giảm giá, lưới sản phẩm | `getProducts`, `getCategories` |
-| Chi tiết | Ảnh, giá, tên, số đã bán, số còn lại khi sắp hết, chọn combo (phân loại) kèm số tiền giảm so với giá gốc, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút Mua ngay (chỉ đặt món này, giỏ giữ nguyên), nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
+| Chi tiết | Ảnh, giá, tên, số đã bán, số còn lại khi sắp hết, chọn combo (phân loại) kèm số tiền giảm so với giá gốc, mô tả, thông tin trên nhãn, thảo mộc trong sản phẩm (đọc bài trong bảng phủ), chọn số lượng, nút Thêm vào giỏ, nút Mua ngay (chỉ đặt món này, giỏ giữ nguyên), nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `getArticle`, `openShareSheet` |
 | Đánh giá | Điểm trung bình, số đánh giá từng mức sao, lọc theo sao, danh sách bình luận. Khách đã nhận món thì có nút viết hoặc sửa. Hai đánh giá mới nhất cũng hiện ở Chi tiết | `getReviews`, `getMyReviews` |
 | Viết đánh giá | Chấm sao (bắt buộc), bình luận, câu bấm nhanh chép vào ô bình luận, ẩn tên. Mở từ Tài khoản, Chi tiết đơn, Đánh giá | `getMyReviews`, `sendReview` |
 | Đánh giá của tôi | Món chờ đánh giá, đánh giá đã viết | `getMyReviews` |
@@ -405,6 +419,8 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 | Yêu thích | Các món đã bấm tim, lưu trên điện thoại | `getProduct` |
 | Thông tin nhận hàng | Tên, số điện thoại, địa chỉ (ba ô như màn hình Đặt hàng) điền sẵn khi đặt hàng, lưu trên điện thoại | Không |
 | Nhắn tin | Chọn chuyện cần hỏi, mở khung chat Zalo OA với tin soạn sẵn. Khách tự bấm gửi | `openChat`, `getOrders` |
+| Tin tức | Chọn mục (cỏ cây, bài thuốc dân gian, sức khỏe), bài mới nhất hiện to ở đầu, danh sách bài. Bài không có ảnh bìa thì vẽ hình của mục. Mở từ Trang chủ và Tài khoản khi đã có bài | `getArticles` |
+| Bài viết | Mục, tiêu đề, ngày đăng, ảnh bìa, nội dung, nguồn tham khảo, câu nhắc hỏi bác sĩ, bài cùng mục để đọc tiếp | `getArticle`, `getArticles` |
 | Chính sách | Thông tin đơn vị bán và năm chính sách: bảo mật dữ liệu cá nhân, thanh toán, vận chuyển, kiểm hàng và đổi trả, giải quyết khiếu nại. Trang chủ cũng có danh sách này vì Nghị định 248/2026/NĐ-CP buộc đặt ở màn hình chính | `getStore` |
 
 - Khóa nút Đặt hàng khi đang gửi. Tạo đơn xong mới xóa các món vừa đặt khỏi giỏ, món không tích thì giữ lại.
@@ -445,6 +461,8 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 - [ ] Giỏ chưa đủ mức miễn phí giao: có gợi ý món, bấm dấu cộng là thêm vào giỏ và số còn thiếu giảm theo
 - [ ] Đơn đã giao và đã thu tiền: màn hình Điểm tăng đúng `points` của đơn
 - [ ] Bấm Nhắn tin: mở đúng khung chat Zalo OA, có tin soạn sẵn
+- [ ] Đăng một bài Tin tức: Trang chủ và Tài khoản có lối vào, mở bài đọc đủ chữ và ảnh. Bỏ tích Đăng thì bài biến mất
+- [ ] Gắn hai bài Cỏ cây vào một sản phẩm: trang sản phẩm có mục Thảo mộc, mở bài rồi bấm Đóng hoặc nút Quay lại của điện thoại thì vẫn ở trang sản phẩm, loại và số lượng đã chọn còn nguyên
 - [ ] Đóng app rồi mở lại: giỏ hàng, yêu thích và thông tin nhận hàng còn nguyên
 - [ ] Đơn chưa giao thì không thấy nút đánh giá. Chuyển đơn sang Đã giao: Tài khoản hiện món chờ đánh giá, gửi xong thấy ngay ở trang sản phẩm, sửa lại không thành hai đánh giá
 - [ ] Người mua này không mở được đơn của người khác
