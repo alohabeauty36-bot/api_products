@@ -399,7 +399,7 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 
 | Màn hình | Nội dung | API |
 |---|---|---|
-| Trang chủ | Ô tìm kiếm, banner chạy, biểu tượng danh mục, ưu đãi đơn đầu tiên, tặng điểm khi mở từ link của bạn bè, mã giảm giá, dải điểm, kệ Đang giảm giá (thành Flash Sale có đếm ngược khi mọi món giảm giá cùng hết hạn trong 3 ngày), kệ Bán chạy, ba bài Tin tức mới nhất, lưới Gợi ý cho bạn. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, số đã bán, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getArticles`, `getCoupons`, `getPoints` khi đã quan tâm |
+| Trang chủ | Ô tìm kiếm, banner chạy, biểu tượng danh mục, ưu đãi đơn đầu tiên, tặng điểm khi mở từ link của bạn bè, mã giảm giá, dải điểm, kệ Đang giảm giá (thành Flash Sale có đếm ngược khi mọi món giảm giá cùng hết hạn trong 3 ngày), kệ Bán chạy, dải bài Tin tức mới nhất, lưới Gợi ý cho bạn. Mỗi món có ảnh, tên, giá, giá gốc khi đang giảm, tim yêu thích, số đã bán, nút thêm nhanh, nhãn hết hàng | `getProducts`, `getCategories`, `getBanners`, `getBestSellers`, `getArticles`, `getCoupons`, `getPoints` khi đã quan tâm |
 | Danh mục | Chọn danh mục hoặc Đang giảm giá, lưới sản phẩm | `getProducts`, `getCategories` |
 | Chi tiết | Ảnh, giá, tên, số đã bán, số còn lại khi sắp hết, chọn combo (phân loại) kèm số tiền giảm so với giá gốc, mô tả, thông tin trên nhãn, chọn số lượng, nút Thêm vào giỏ, nút Mua ngay (chỉ đặt món này, giỏ giữ nguyên), nút chia sẻ cho bạn bè Zalo, nhắn cửa hàng về món này | `getProduct`, `openShareSheet` |
 | Đánh giá | Điểm trung bình, số đánh giá từng mức sao, lọc theo sao, danh sách bình luận. Khách đã nhận món thì có nút viết hoặc sửa. Hai đánh giá mới nhất cũng hiện ở Chi tiết | `getReviews`, `getMyReviews` |
@@ -416,8 +416,8 @@ Thanh dưới có 4 tab: Trang chủ, Danh mục, Giỏ hàng, Tài khoản. Đ�
 | Yêu thích | Các món đã bấm tim, lưu trên điện thoại | `getProduct` |
 | Thông tin nhận hàng | Tên, số điện thoại, địa chỉ (ba ô như màn hình Đặt hàng) điền sẵn khi đặt hàng, lưu trên điện thoại | Không |
 | Nhắn tin | Chọn chuyện cần hỏi, mở khung chat Zalo OA với tin soạn sẵn. Khách tự bấm gửi | `openChat`, `getOrders` |
-| Tin tức | Chọn mục (cỏ cây, bài thuốc dân gian, sức khỏe), danh sách bài. Mở từ Trang chủ và Tài khoản khi đã có bài | `getArticles` |
-| Bài viết | Mục, tiêu đề, ngày đăng, ảnh bìa, nội dung, nguồn tham khảo, câu nhắc hỏi bác sĩ | `getArticle` |
+| Tin tức | Chọn mục (cỏ cây, bài thuốc dân gian, sức khỏe), bài mới nhất hiện to ở đầu, danh sách bài. Bài không có ảnh bìa thì vẽ hình của mục. Mở từ Trang chủ và Tài khoản khi đã có bài | `getArticles` |
+| Bài viết | Mục, tiêu đề, ngày đăng, ảnh bìa, nội dung, nguồn tham khảo, câu nhắc hỏi bác sĩ, bài cùng mục để đọc tiếp | `getArticle`, `getArticles` |
 | Chính sách | Thông tin đơn vị bán và năm chính sách: bảo mật dữ liệu cá nhân, thanh toán, vận chuyển, kiểm hàng và đổi trả, giải quyết khiếu nại. Trang chủ cũng có danh sách này vì Nghị định 248/2026/NĐ-CP buộc đặt ở màn hình chính | `getStore` |
 
 - Khóa nút Đặt hàng khi đang gửi. Tạo đơn xong mới xóa các món vừa đặt khỏi giỏ, món không tích thì giữ lại.
