@@ -103,7 +103,7 @@ Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 - `sale_until` là lúc hết giảm giá, `null` là không giảm hoặc chưa định ngày.
 - `GET /store/best-sellers` trả tối đa 10 món còn hàng, bán nhiều nhất trước, tính từ đơn cửa hàng đã xác nhận trong 90 ngày. Dưới 3 món hoặc lỗi thì ẩn kệ Bán chạy.
 - Phí giao: tiền hàng sau khi trừ voucher đạt `free_ship_from` (lớn hơn 0) thì miễn phí. Không thì theo khu vực trong `shipping_zones` có tỉnh thành khách chọn, tỉnh thành không thuộc khu vực nào tính `shipping_fee`.
-- `provinces` là mã các tỉnh thành của khu vực, cùng mã với `src/features/address/dia-gioi.json`. Khi đặt hàng gửi `province` là mã tỉnh thành khách chọn, máy chủ tự ra khu vực và ghi vào `zone` của đơn.
+- `provinces` là mã các tỉnh thành của khu vực, cùng mã với `src/features/address/dia-gioi.json`. Khi đặt hàng gửi `province` là mã tỉnh thành khách chọn, máy chủ tự ra khu vực và ghi vào `zone` của đơn. Mọi khu vực đã có `provinces` thì bắt buộc gửi `province`, và `receiver.address` phải kết thúc bằng tên tỉnh thành đó; thiếu hoặc không khớp thì lỗi `INVALID_INPUT`, để không ai tự chọn khu vực rẻ hơn.
 - Có khu vực thiếu `provinces` (cửa hàng chưa xếp lại, hoặc máy chủ bản cũ) thì app cho khách tự chọn khu vực và gửi `zone` là đúng một `name` trong `shipping_zones`; chọn Nơi khác thì không gửi. Khu vực vừa bị đổi thì lỗi `INVALID_INPUT` ở ô `zone`.
 - `carrier`, `tracking_code` của đơn là đơn vị giao và mã vận đơn, `cancel_reason` là lý do hủy. Trống thì ẩn.
 - Đơn chuyển khoản quá lâu chưa có tiền có thể bị máy chủ tự hủy, tùy cửa hàng cài đặt.

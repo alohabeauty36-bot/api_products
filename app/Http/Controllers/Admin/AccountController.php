@@ -86,6 +86,9 @@ class AccountController
     {
         $request->merge(['username' => AdminAccount::normalize($request->input('username'))]);
         $data = $this->validated($request, null);
+        if ($data['plan'] === 'admin') {
+            self::confirmOwner($request);
+        }
         $plan = Plan::get($data['plan']);
         $account = new Account(array_merge(
             ['max_shops' => $plan['max_shops'], 'max_devices' => $plan['max_devices']], $this->columns($data)));
@@ -104,6 +107,9 @@ class AccountController
             && (($data['locked'] ?? false) || ($data['plan'] ?? 'admin') !== 'admin' || isset($data['permissions']))) {
             throw ApiException::invalid('Không thể khóa, đổi gói hoặc bớt quyền tài khoản bạn đang dùng.');
         }
+        if (self::raisesAdmin($account, $data)) {
+            self::confirmOwner($request);
+        }
         // Đổi gói mà không nói rõ số shop, số máy thì lấy mức của gói mới
         if (isset($data['plan']) && $data['plan'] !== $account->plan) {
             $plan = Plan::get($data['plan']);
@@ -117,6 +123,26 @@ class AccountController
         });
 
         return response()->json(self::toApi($account->loadCount(['devices', 'shops'])));
+    }
+
+    /** Lần sửa này cho ai đó đường vào trang quản trị: đặt mật khẩu cho tài khoản quản trị, nâng lên quản trị, đổi quyền nhân viên. */
+    private static function raisesAdmin(Account $account, array $data): bool
+    {
+        if (($data['plan'] ?? $account->plan) !== 'admin') {
+            return false;
+        }
+        $sorted = fn (?array $list) => $list === null ? null : collect($list)->sort()->values()->all();
+
+        return ! $account->isAdmin() || isset($data['password'])
+            || (array_key_exists('permissions', $data) && $sorted($data['permissions']) !== $sorted($account->permissions));
+    }
+
+    /** Chiếm được phiên của chủ thôi thì không tự tạo được đường vào khác, rồi dùng nó qua bước gõ lại mật khẩu lúc sao lưu. */
+    private static function confirmOwner(Request $request): void
+    {
+        $data = $request->validate(['confirm_password' => 'required|string|max:200', 'otp' => 'nullable|string|max:20'],
+            ['confirm_password.required' => 'Gõ mật khẩu bạn đang dùng để đăng nhập trang này. Không thấy ô đó thì tải lại trang.'], ['confirm_password' => 'mật khẩu của bạn']);
+        SessionController::confirmPassword($request, $data['confirm_password'], (string) ($data['otp'] ?? ''));
     }
 
     /** Gia hạn thêm số tháng, tính từ ngày hết hạn cũ; đã hết hạn thì tính từ hôm nay. Ghi lại số tiền để tính doanh thu. */

@@ -294,8 +294,8 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `DELETE /security/sessions/{id}`, `DELETE /security/app-sessions` | Cho một phiên quản trị thoát, đăng xuất mọi app |
 | `POST`, `PUT`, `DELETE /security/two-step` | Lấy khóa, bật, tắt xác minh 2 bước. Bật và tắt cần `otp` |
 | `GET /accounts?q=&status=&page=` | Danh sách, kèm `counts`; `status`: `soon`, `expired`, `locked` |
-| `POST /accounts` | Tạo: `username`, `password`, `plan`, `full_name`, `max_shops`, `max_devices`, `expires_at`, `note`, `permissions` (quyền nhân viên, `null` là toàn quyền) |
-| `GET`, `PATCH`, `DELETE /accounts/{id}` | Xem (kèm máy, shop, lịch sử gia hạn, mã chuyển khoản), sửa, xóa. Khóa: `{"locked": true}` |
+| `POST /accounts` | Tạo: `username`, `password`, `plan`, `full_name`, `max_shops`, `max_devices`, `expires_at`, `note`, `permissions` (quyền nhân viên, `null` là toàn quyền). Gói `admin` cần `confirm_password` là mật khẩu của người đang gọi, kèm `otp` nếu bật xác minh 2 bước |
+| `GET`, `PATCH`, `DELETE /accounts/{id}` | Xem (kèm máy, shop, lịch sử gia hạn, mã chuyển khoản), sửa, xóa. Khóa: `{"locked": true}`. Đặt mật khẩu cho tài khoản quản trị, nâng lên gói `admin` hoặc đổi `permissions` cũng cần `confirm_password` và `otp` |
 | `POST /accounts/{id}/renew` | Gia hạn: `{"months": 3, "amount": 400000, "note": ""}`; thiếu `amount` thì lấy theo bảng giá |
 | `DELETE /accounts/{id}/renewals/{lần}` | Hủy lần gia hạn gần nhất |
 | `GET /revenue` | Doanh thu 12 tháng, các lần gia hạn gần đây, số khoản chuyển khoản cần xử lý |

@@ -201,6 +201,36 @@ class SecurityTest extends TestCase
     }
 
     // ---------------------------------------------------------------- quản trị
+    public function test_chiem_duoc_phien_thi_khong_tao_duoc_duong_vao_khac(): void
+    {
+        $this->admin();
+        $me = Account::query()->firstWhere('username', 'chu');
+        $new = ['username' => 'ke-trom', 'password' => 'mat-khau-dai', 'plan' => 'admin'];
+        $this->assertApiError($this->postJson('/v1/admin/accounts', $new), 422, 'INVALID_INPUT');
+        $this->assertApiError($this->postJson('/v1/admin/accounts', $new + ['confirm_password' => 'doan-bua']), 401, 'INVALID_CREDENTIALS');
+        $this->assertDatabaseMissing('accounts', ['username' => 'ke-trom']);
+        $this->assertApiError($this->patchJson("/v1/admin/accounts/$me->id", ['password' => 'mat-khau-dai']), 422, 'INVALID_INPUT');
+        // Không vòng qua tài khoản khách rồi nâng lên quản trị
+        $id = $this->postJson('/v1/admin/accounts', ['plan' => 'vip'] + $new)->assertCreated()->json('id');
+        $this->assertApiError($this->patchJson("/v1/admin/accounts/$id", ['plan' => 'admin']), 422, 'INVALID_INPUT');
+        $ok = ['confirm_password' => 'demo1234'];
+        $this->patchJson("/v1/admin/accounts/$id", ['plan' => 'admin', 'permissions' => ['orders', 'report']] + $ok)->assertOk();
+        // Nhân viên: đổi quyền thì hỏi, sửa họ tên mà quyền giữ nguyên thì không
+        $this->patchJson("/v1/admin/accounts/$id", ['plan' => 'admin', 'permissions' => ['report', 'orders'], 'full_name' => 'Lan'])->assertOk();
+        $this->assertApiError($this->patchJson("/v1/admin/accounts/$id", ['permissions' => null]), 422, 'INVALID_INPUT');
+
+        // Bật xác minh 2 bước thì cần thêm mã
+        $secret = $this->postJson('/v1/admin/security/two-step')->json('secret');
+        $code = fn () => Totp::code($secret, intdiv(now()->getTimestamp(), 30));
+        $this->travelTo(now()->startOfMinute());
+        $this->putJson('/v1/admin/security/two-step', ['otp' => $code()])->assertOk();
+        $this->travel(30)->seconds();
+        $change = ['password' => 'mat-khau-moi-dai'] + $ok;
+        $this->assertApiError($this->patchJson("/v1/admin/accounts/$me->id", $change), 401, 'OTP_REQUIRED');
+        $this->patchJson("/v1/admin/accounts/$me->id", $change + ['otp' => $code()])->assertOk();
+        $this->postJson('/v1/admin/login', ['username' => 'chu', 'password' => 'mat-khau-moi-dai', 'otp' => 'x'])->assertStatus(401)->assertJsonPath('error.code', 'OTP_INVALID');
+    }
+
     public function test_xac_minh_hai_buoc(): void
     {
         // Mã mẫu trong RFC 6238 (SHA1, khóa "12345678901234567890")

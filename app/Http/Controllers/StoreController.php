@@ -24,6 +24,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 use function Illuminate\Support\defer;
 
@@ -398,11 +399,15 @@ class StoreController
         $old = fn () => StoreOrder::query()->where(['buyer' => $buyer, 'ref' => $data['ref']])->first();
         $create = fn () => DB::transaction(fn () => $this->create($buyer, $data), 3);
         if (! $order = $old()) {
-            try {
-                $order = $create();
-            } catch (UniqueConstraintViolationException) {
-                $order = $old() ?? $create();       // khách bấm hai lần gần như cùng lúc, hoặc hai đơn trùng mã
-            }
+            self::checkProvince($data);
+            // Từng đơn một cho mỗi khách, không thì nhiều đơn gửi cùng lúc đều thấy chưa đủ số đơn chờ tối đa
+            $order = StoreOrder::inTurn($buyer, function () use ($old, $create) {
+                try {
+                    return $old() ?? $create();         // khách bấm hai lần gần như cùng lúc
+                } catch (UniqueConstraintViolationException) {
+                    return $old() ?? $create();         // hai đơn trùng mã
+                }
+            });
         }
 
         if ($order->wasRecentlyCreated) {
@@ -412,6 +417,25 @@ class StoreController
         defer(StoreErasure::runDue(...))->always();
 
         return response()->json($this->order($order));
+    }
+
+    /**
+     * Cửa hàng tính phí theo tỉnh thành thì đơn phải có tỉnh thành, và đúng tỉnh thành ở cuối địa chỉ (Mini App tự ghép).
+     * Không thì sửa lượt gửi là tự chọn được khu vực rẻ nhất.
+     */
+    private static function checkProvince(array $data): void
+    {
+        $config = Store::config();
+        if (! $config['shipping_zones'] || Store::zoneOf($config, '') === null) {
+            return;     // một mức phí chung, hoặc khu vực chưa xếp tỉnh thành nên khách tự chọn
+        }
+        $name = array_column(array_merge(...array_values(config('provinces'))), 1, 0)[$data['province'] ?? ''] ?? null;
+        if ($name === null) {
+            throw ValidationException::withMessages(['province' => 'Chưa có tỉnh thành nhận hàng nên chưa tính được phí giao. Đóng ứng dụng, mở lại rồi chọn tỉnh thành.']);
+        }
+        if (! str_ends_with(mb_strtolower(trim($data['receiver']['address'])), mb_strtolower($name))) {
+            throw ValidationException::withMessages(['receiver.address' => "Địa chỉ không khớp tỉnh thành đã chọn ($name). Chọn lại tỉnh thành, xã phường rồi đặt lại."]);
+        }
     }
 
     /** Tin báo đơn mới. Không gửi tên, số điện thoại, địa chỉ khách qua Telegram. */
@@ -476,7 +500,7 @@ class StoreController
         }
         $referrer = StoreLoyalty::referrerFor($buyer, (string) ($data['referral'] ?? ''), $data['receiver']['phone'], $goods);
         $goods -= $reward->discount ?? 0;
-        // Mini App bản cũ không gửi tỉnh thành mà gửi khu vực khách tự chọn
+        // Khu vực chưa xếp tỉnh thành thì theo khu vực khách tự chọn, xem checkProvince
         $zone = (isset($data['province']) ? Store::zoneOf($config, $data['province']) : null) ?? (string) ($data['zone'] ?? '');
         $fee = Store::shippingFee($config, $goods, $zone);
 
