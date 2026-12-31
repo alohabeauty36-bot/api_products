@@ -265,7 +265,7 @@ function pageHead(title, text, ...actions) {
 /**
  * Danh sách: tab lọc theo trạng thái có số đếm, ô tìm tự chạy khi gõ, bảng, phân trang.
  * o: { path, filter: {q, status...}, states: [[key, nhãn, tên số đếm]], search, heads, row(item, reload), empty, nested }
- * loaded(items, reload): chạy mỗi khi có trang mới, trước khi vẽ. tools: thanh nút giữa ô tìm và bảng.
+ * loaded(items, reload, data): chạy mỗi khi có trang mới, trước khi vẽ. tools: thanh nút giữa ô tìm và bảng.
  */
 async function listBox(o) {
     const box = h('div');
@@ -277,7 +277,7 @@ async function listBox(o) {
         if (mine !== turn) return;      // đã gõ tiếp, bỏ kết quả cũ
         page = data.page;
         o.states.forEach(([key, , count]) => filter.count(key, data.counts[count]));
-        o.loaded?.(data.items, load);
+        o.loaded?.(data.items, load, data);
         const searching = o.filter.q || o.filter.status;
         box.replaceChildren(table(o.heads, data.items.map((item) => o.row(item, load)), searching ? 'Không có mục nào khớp. Thử bỏ bớt chữ tìm hoặc chọn tab khác.' : o.empty),
             ...(data.total_pages > 1 ? [h('div', { className: 'bar end' }, h('span', { className: 'muted' }, `Trang ${page} / ${data.total_pages}, ${data.total} mục`),
