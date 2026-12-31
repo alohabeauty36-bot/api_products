@@ -280,14 +280,17 @@ class StoreAdminTest extends TestCase
         }
         $this->shop(['shipping_zones' => $zones, 'free_ship_from' => 300000])->assertOk();
         $this->getJson('/v1/store')->assertJsonPath('shipping_zones', $zones)->assertJsonPath('free_ship_from', 300000);
-        $this->place(['province' => '79'])->assertOk()->assertJson(['shipping_fee' => 40000, 'total' => 280000, 'zone' => 'Miền Nam']);
-        $this->place(['province' => '48', 'zone' => 'Miền Nam'])->assertJson(['shipping_fee' => 20000, 'zone' => '']);
+        $to = fn (string $city) => ['receiver' => ['name' => 'Chị Lan', 'phone' => '0912345678', 'address' => "1 Phố Huế, Phường Thử, $city"]];
+        $south = ['province' => '79'] + $to('Thành phố Hồ Chí Minh');
+        $this->place($south)->assertOk()->assertJson(['shipping_fee' => 40000, 'total' => 280000, 'zone' => 'Miền Nam']);
+        $this->place(['province' => '48', 'zone' => 'Miền Nam'] + $to('Thành phố Đà Nẵng'))->assertJson(['shipping_fee' => 20000, 'zone' => '']);
         StoreOrder::query()->update(['status' => 'done']);      // mỗi khách chỉ được có vài đơn chờ xác nhận
-        // Mini App bản cũ gửi khu vực khách tự chọn
-        $this->place(['zone' => 'Miền Nam'])->assertOk()->assertJson(['shipping_fee' => 40000, 'total' => 280000, 'zone' => 'Miền Nam']);
-        $this->place()->assertJson(['shipping_fee' => 20000, 'total' => 260000]);
-        $this->place(['zone' => 'Miền Nam', 'items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 3]]])->assertJson(['shipping_fee' => 0, 'total' => 360000]);
-        $this->assertApiError($this->place(['zone' => 'Sao Hỏa']), 422, 'INVALID_INPUT');
+        // Không tự chọn được khu vực rẻ hơn: bỏ tỉnh thành, tỉnh thành lạ, hoặc tỉnh thành khác địa chỉ đều không nhận
+        foreach ([['zone' => 'Hà Nội'], [], ['province' => '00'], ['province' => '01']] as $wrong) {
+            $this->assertApiError($this->place($wrong + $to('Thành phố Hồ Chí Minh')), 422, 'INVALID_INPUT');
+        }
+        $this->place($south + ['items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 3]]])->assertJson(['shipping_fee' => 0, 'total' => 360000]);
+        $this->assertApiError($this->place($south + ['zone' => 'Sao Hỏa']), 422, 'INVALID_INPUT');
         // Khu vực đặt từ trước, chưa xếp tỉnh thành: vẫn theo khu vực khách chọn
         Store::save(['shipping_zones' => [['name' => 'Nội thành', 'fee' => 10000]]]);
         $this->place(['province' => '01', 'zone' => 'Nội thành'])->assertJson(['shipping_fee' => 10000, 'zone' => 'Nội thành']);
@@ -406,7 +409,7 @@ class StoreAdminTest extends TestCase
 
     public function test_nhan_vien_chi_lam_duoc_viec_trong_quyen(): void
     {
-        $new = ['username' => 'nv1', 'password' => 'mat-khau-dai', 'plan' => 'admin'];
+        $new = ['username' => 'nv1', 'password' => 'mat-khau-dai', 'plan' => 'admin', 'confirm_password' => 'demo1234'];
         $this->assertApiError($this->postJson('/v1/admin/accounts', $new + ['permissions' => []], $this->admin), 422, 'INVALID_INPUT');
         $id = $this->postJson('/v1/admin/accounts', $new + ['permissions' => ['orders']], $this->admin)->assertCreated()->assertJsonPath('permissions', ['orders'])->json('id');
         $staff = ['Authorization' => 'Bearer '.$this->postJson('/v1/admin/login', ['username' => 'nv1', 'password' => 'mat-khau-dai'])->assertOk()->json('token')];
@@ -430,7 +433,7 @@ class StoreAdminTest extends TestCase
         // Không dùng được cho app Windows, vì gói Quản trị không giới hạn
         $this->assertApiError($this->login('nv1', 'may-9', 'mat-khau-dai'), 403, 'ACCOUNT_LOCKED');
         // Đổi quyền có hiệu lực ngay; chủ không tự bớt quyền mình được
-        $this->patchJson("/v1/admin/accounts/$id", ['permissions' => ['catalog']], $this->admin)->assertOk();
+        $this->patchJson("/v1/admin/accounts/$id", ['permissions' => ['catalog'], 'confirm_password' => 'demo1234'], $this->admin)->assertOk();
         $this->assertApiError($this->getJson('/v1/admin/store/orders', $staff), 403, 'NO_PERMISSION');
         $this->getJson('/v1/admin/store/products', $staff)->assertOk();
         $this->assertApiError($this->patchJson('/v1/admin/accounts/'.Account::query()->firstWhere('username', 'chu')->id, ['permissions' => ['orders']], $this->admin), 422, 'INVALID_INPUT');

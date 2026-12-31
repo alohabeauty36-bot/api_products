@@ -220,6 +220,8 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
     const permBox = h('div', { hidden: !a.permissions }, perms);
     const access = h('div', { hidden: a.plan !== 'admin' }, field('Quyền trên trang quản trị', 'access', a.permissions ? 'staff' : 'full', { options: [['full', 'Toàn quyền'], ['staff', 'Nhân viên, chỉ các việc được tích']], onchange: (e) => { permBox.hidden = e.target.value !== 'staff'; },
         hint: 'Toàn quyền xem được mọi khách, đổi được tài khoản nhận tiền. Nhân viên không đăng nhập được vào app Windows' }), permBox);
+    const confirm = h('div', { hidden: true }, h('p', { className: 'muted' }, 'Tài khoản này vào được trang quản trị, nên cần chắc người đang sửa là bạn.'), h('div', { className: 'grid' }, clean([
+        field('Mật khẩu bạn đang dùng để đăng nhập', 'confirm_password', '', { type: 'password', required: true, autocomplete: 'current-password' }), settings.two_step && otpField()])));
     const info = form([h('div', { className: 'grid' },
         field('Tên đăng nhập', 'username', a.username, { required: true, maxLength: 100, autocomplete: 'off', autocapitalize: 'none', hint: 'Chữ không dấu, hoặc email' }),
         field(id ? 'Đặt mật khẩu mới' : 'Mật khẩu', 'password', '', { required: !id, minLength: 8, maxLength: 72, autocomplete: 'off', hint: id ? 'Bỏ trống để giữ mật khẩu cũ' : 'Từ 8 ký tự' }),
@@ -234,9 +236,10 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
         field('Số shop', 'max_shops', a.limits.max_shops, { type: 'number', min: 1, placeholder: 'Không giới hạn' }),
         field('Số máy', 'max_devices', a.max_devices, { type: 'number', min: 1, placeholder: 'Không giới hạn' }),
         field('Dùng đến hết ngày', 'expires_at', id ? isoDay(a.expires_at) : defaultDay, { type: 'date', hint: 'Bỏ trống là không có hạn' }),
-        field('Ghi chú', 'note', a.note, { maxLength: 1000, hint: 'Chỉ bạn thấy' })), access], id ? 'Lưu thông tin' : 'Tạo tài khoản', async (data) => {
+        field('Ghi chú', 'note', a.note, { maxLength: 1000, hint: 'Chỉ bạn thấy' })), access, confirm], id ? 'Lưu thông tin' : 'Tạo tài khoản', async (data) => {
         const picked = Object.keys(settings.staff_permissions).filter((key) => data[`perm_${key}`]);
         if (data.plan === 'admin') data.permissions = data.access === 'staff' ? picked : null;
+        if (confirm.hidden) { delete data.confirm_password; delete data.otp; }
         for (const key of Object.keys(data)) if (key === 'access' || key.startsWith('perm_')) delete data[key];
         for (const k of ['max_shops', 'max_devices']) data[k] = data[k] === null ? null : Number(data[k]);
         if (data.password === null) delete data.password;
@@ -246,6 +249,18 @@ async function accountDialog(id, reload, tab = 'thong-tin') {
         toast(id ? 'Đã lưu thông tin' : 'Đã tạo tài khoản');
         await reload();
     });
+    // Khớp AccountController::raisesAdmin: chỉ hỏi khi lần lưu này cho ai đó đường vào trang quản trị
+    const askOwner = () => {
+        const e = info.elements;
+        const now = [...perms.keys()].map((i) => perms[i].querySelector('input').checked);
+        const was = Object.keys(settings.staff_permissions).map((key) => a.permissions?.includes(key) ?? false);
+        const staff = e.access.value === 'staff';
+        const changed = staff !== Boolean(a.permissions) || (staff && String(now) !== String(was));
+        confirm.hidden = e.plan.value !== 'admin' || Boolean(id && a.plan === 'admin' && !e.password.value && !changed);
+        confirm.querySelectorAll('input').forEach((el) => { el.disabled = confirm.hidden; });
+    };
+    info.addEventListener('input', askOwner);
+    askOwner();
     if (!id) { dlg.body.append(info); return; }
 
     const renew = accountRenew(a, refresh);

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Product;
+use App\Models\StoreOrder;
 use App\Services\Store;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -284,6 +285,23 @@ class StoreTest extends TestCase
         }
         $this->assertSame(0, $this->stock());
         $this->assertApiError($this->order($me, ['ref' => 'don-so-200']), 409, 'TOO_MANY_ORDERS');
+    }
+
+    /** Nhiều đơn gửi cùng lúc phải xếp hàng, không thì đều thấy chưa đủ 5 đơn chờ và đều được nhận. */
+    public function test_dat_don_cung_luc_phai_cho_nhau(): void
+    {
+        $this->shop();
+        $this->onSale('tra-hoa-cuc', 5);
+        config(['database.connections.khac' => config('database.connections.'.config('database.default'))]);
+        $name = 'dat-don-'.substr(hash('sha256', DB::getDatabaseName().'|'.'111'), 0, 40);
+        $free = fn () => (int) DB::connection('khac')->scalar('select is_free_lock(?)', [$name]);
+        $during = null;
+        StoreOrder::created(function () use (&$during, $free) {
+            $during = $free();
+        });
+        $this->assertSame(1, $free());
+        $this->order($this->buyer())->assertOk();
+        $this->assertSame([0, 1], [$during, $free()]);      // giữ khóa trong lúc tạo đơn, xong thì trả
     }
 
     public function test_zalo_bao_va_nhan_vien_xac_nhan_tien(): void

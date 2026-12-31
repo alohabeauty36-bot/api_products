@@ -10,7 +10,9 @@ use App\Services\Totp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
+use SensitiveParameter;
 
 class SessionController
 {
@@ -42,6 +44,24 @@ class SessionController
         if (! Totp::accept($account, $otp)) {
             RateLimiter::hit($key, 900);
             throw new ApiException(401, 'OTP_INVALID', 'Mã xác minh không đúng hoặc đã dùng rồi. Chờ mã mới trên điện thoại rồi nhập lại.');
+        }
+        RateLimiter::clear($key);
+    }
+
+    /** Gõ lại mật khẩu, kèm mã xác minh nếu bật, trước việc hệ trọng: chiếm được phiên thôi thì không làm được. Sai 5 lần thì chờ 15 phút. */
+    public static function confirmPassword(Request $request, #[SensitiveParameter] string $password, string $otp): void
+    {
+        $me = $request->attributes->get('account');
+        $key = "confirm:$me->id";
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            throw new ApiException(429, 'RATE_LIMITED', 'Gõ sai mật khẩu quá nhiều lần. Chờ '.max(1, (int) ceil(RateLimiter::availableIn($key) / 60)).' phút rồi thử lại.');
+        }
+        if (! Hash::check($password, $me->password_hash)) {
+            RateLimiter::hit($key, 900);
+            throw new ApiException(401, 'INVALID_CREDENTIALS', 'Mật khẩu đăng nhập trang quản trị không đúng. Gõ lại mật khẩu bạn dùng để vào trang này.');
+        }
+        if ($me->totp_secret !== null) {
+            self::checkOtp($me, $otp);
         }
         RateLimiter::clear($key);
     }

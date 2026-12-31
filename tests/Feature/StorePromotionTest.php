@@ -234,7 +234,7 @@ class StorePromotionTest extends TestCase
         $this->shop(['wheel_budget' => 100000] + self::WHEEL)->assertOk();
         $this->shop(['thanks_discount' => null])->assertOk();
         $this->assertApiError($this->spin('2', $codes[1]), 409, 'WHEEL_UNAVAILABLE');
-        DB::table('store_spins')->where('order_id', 9999)->update(['created_at' => now()->subMonth()->startOfMonth()]);
+        DB::table('store_spins')->where('order_id', 9999)->update(['created_at' => now()->startOfMonth()->subMonth()]);
         $this->spin('2', $codes[1])->assertOk()->assertJson(['name' => 'Quà vòng quay']);
     }
 

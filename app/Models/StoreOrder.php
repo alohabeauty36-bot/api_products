@@ -19,6 +19,9 @@ class StoreOrder extends Model
     public const BALANCE = "sum(case when status = 'done' and payment = 'paid' then points + referral_points else 0 end)
         - sum(case when status <> 'canceled' and payment <> 'refunded' then points_used else 0 end)";
 
+    /** Chờ đơn trước của cùng khách tối đa bấy nhiêu giây. */
+    private const TURN_WAIT = 10;
+
     protected $guarded = ['id'];
 
     protected $attributes = ['status' => 'new', 'payment' => 'unpaid', 'zalo_order_id' => '', 'points_used' => 0, 'referral_points' => 0,
@@ -84,6 +87,23 @@ class StoreOrder extends Model
         $query->where(fn ($q) => $q->where('code', self::codeFrom($text))
             ->when(preg_match('/^\d{4}$/', $text), fn ($q) => $q->orWhere('code', 'like', "DH______%$text"))
             ->when(self::phoneKey($text), fn ($q, $key) => $q->orWhere('phone_key', $key)));
+    }
+
+    /**
+     * Chạy việc đặt đơn của một khách lần lượt, đơn sau chờ đơn trước xong. Phải gọi ngoài transaction, để đơn sau đọc được đơn trước.
+     * Dùng khóa có tên của MySQL vì khách mới chưa có dòng nào để khóa. Tên kèm database vì hosting chia sẻ dùng chung một MySQL.
+     */
+    public static function inTurn(string $buyer, callable $work): mixed
+    {
+        $name = 'dat-don-'.substr(hash('sha256', DB::getDatabaseName()."|$buyer"), 0, 40);
+        if ((int) DB::scalar('select get_lock(?, ?)', [$name, self::TURN_WAIT]) !== 1) {
+            throw new ApiException(429, 'RATE_LIMITED', 'Đơn trước của bạn đang được xử lý. Chờ một phút rồi bấm Đặt hàng lần nữa.');
+        }
+        try {
+            return $work();
+        } finally {
+            DB::scalar('select release_lock(?)', [$name]);
+        }
     }
 
     /** lock: đang đổi điểm, để hai đơn đặt cùng lúc không tiêu chung một số điểm. */
