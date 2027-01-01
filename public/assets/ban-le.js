@@ -1,7 +1,7 @@
 'use strict';
 // Bán lẻ trên Zalo Mini App: danh sách đơn (cửa sổ đơn ở don-hang.js), sản phẩm đang bán, danh mục, khách hàng, đánh giá, quà đổi điểm, mã giảm giá, banner, cài đặt cửa hàng; tab Bán lẻ trong cửa sổ sản phẩm.
 
-const storeFilter = { q: '', status: 'new' };
+const storeFilter = { q: '', status: 'new', source: '' };
 const retailFilter = { q: '', status: '' };
 const RETAIL_STATES = { selling: ['Đang bán', 'ok'], out: ['Hết hàng', 'warn'], blocked: ['Khách chưa thấy', 'bad'], none: ['Không bán', ''] };
 const BANNER_LINKS = { none: 'Không mở gì', product: 'Một sản phẩm', line: 'Một danh mục', points: 'Màn hình Điểm' };
@@ -10,14 +10,17 @@ const HIDE_REASONS = ['Lời lẽ thô tục, xúc phạm', 'Có thông tin cá 
 const starText = (n) => h('span', { className: 'stars', ariaLabel: `${n} trên 5 sao` }, '★'.repeat(n), h('i', {}, '★'.repeat(5 - n)));
 const points = (n) => `${n.toLocaleString('vi-VN')} điểm`;
 
+/** Lọc đơn và khách theo nơi đặt hàng. */
+const SOURCE_FILTER = { name: 'source', label: 'Nguồn', options: [['', 'Zalo và Web'], ['zalo', 'Chỉ Zalo'], ['web', 'Chỉ Web']] };
+
 /** Danh sách đơn: mọi đơn ở trang Bán lẻ, hoặc đơn của một khách khi filter có buyer. */
 /** Đơn hàng. Danh sách chính có ô chọn để xác nhận, in phiếu nhiều đơn; lịch sử mua của một khách thì không. */
 function orderList(filter) {
     const picks = filter.buyer ? null : orderPicks();
-    return listBox({ path: '/store/orders', filter, search: 'Tìm mã đơn, 4 số cuối hoặc số điện thoại', nested: true, loaded: picks?.loaded, tools: picks?.bar,
+    return listBox({ path: '/store/orders', filter, picks: filter.buyer ? null : SOURCE_FILTER, search: 'Tìm mã đơn, 4 số cuối hoặc số điện thoại', nested: true, loaded: picks?.loaded, tools: picks?.bar,
         states: [['new', 'Chờ xác nhận', 'new'], ['confirmed', 'Đã xác nhận', 'confirmed'], ['shipping', 'Đang giao', 'shipping'], ['done', 'Đã giao', 'done'], ['canceled', 'Đã hủy', 'canceled'], ['debt', 'Giao rồi, chưa thu tiền', 'debt'], ['owed', 'Hủy rồi, chưa hoàn tiền', 'owed'], ['', 'Tất cả', 'total']],
         heads: [...(picks ? [picks.all] : []), 'Đơn', 'Người nhận', 'Tổng tiền', 'Thanh toán', 'Trạng thái'], empty: 'Chưa có đơn nào.',
-        row: (o, again) => ({ open: () => orderDialog(o.id, again), cells: [...(picks ? [picks.box(o)] : []), h('td', {}, link(o.code, () => orderDialog(o.id, again)), sub(time(o.created_at))),
+        row: (o, again) => ({ open: () => orderDialog(o.id, again), cells: [...(picks ? [picks.box(o)] : []), h('td', {}, link(o.code, () => orderDialog(o.id, again)), ' ', tag(...ORDER_SOURCES[o.source]), sub(time(o.created_at))),
             h('td', {}, o.receiver.name, sub(o.receiver.phone)), num(money(o.total)), h('td', {}, METHODS[o.method], ' ', tag(...PAID[o.payment])), h('td', {}, tag(...ORDER_STATES[o.status]), sub(o.tracking_code))] }) });
 }
 
@@ -44,7 +47,7 @@ function orderPicks() {
             fresh.length > 0 && button(`Xác nhận ${fresh.length} đơn`, () => confirm(fresh), 'primary')]));
     };
     async function confirm(list) {
-        const unsure = list.filter((o) => !o.zalo_done && o.payment === 'unpaid').length;
+        const unsure = list.filter((o) => o.source === 'zalo' && !o.zalo_done && o.payment === 'unpaid').length;
         const owing = list.filter((o) => o.method === 'bank' && o.payment === 'unpaid').length;
         const text = [unsure && `${unsure} đơn Zalo chưa báo khách xong bước thanh toán, nên gọi khách trước.`, owing && `${owing} đơn chuyển khoản chưa nhận được tiền.`, 'Xác nhận rồi thì khách không tự hủy được nữa.'].filter(Boolean).join(' ');
         if (!(await ask(`Xác nhận ${list.length} đơn?`, text, `Xác nhận ${list.length} đơn`))) return;
@@ -109,7 +112,7 @@ async function showStore(main, tab) {
         owner && { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => { setTab('store', key); refresh(key); });
     if (view.current !== 'san-pham') refresh(view.current);
     const shown = [[list, 'orders'], [items, 'catalog'], [groups, 'catalog'], [people, 'orders'], [opinions, 'orders'], [report, 'report'], [gifts, 'catalog'], [coupons, 'catalog'], [banners, 'catalog']].filter(([, need]) => can(need)).map(([panel]) => panel);
-    main.replaceChildren(pageHead('Bán lẻ', `Sản phẩm và đơn hàng trên Zalo Mini App.${can('orders') ? ' Danh sách đơn tự cập nhật 30 giây một lần.' : ''}`), view.bar, ...shown, ...clean([owner && news, setup]));
+    main.replaceChildren(pageHead('Bán lẻ', `Sản phẩm và đơn hàng trên Zalo Mini App và website.${can('orders') ? ' Danh sách đơn tự cập nhật 30 giây một lần.' : ''}`), view.bar, ...shown, ...clean([owner && news, setup]));
     clearInterval(logTimer);
     if (can('orders')) logTimer = setInterval(() => orders.load().catch(() => { /* mất mạng: lần sau thử lại */ }), 30000);
 }
@@ -141,10 +144,10 @@ async function retailDialog(p, reload) {
         can('products') ? [button('Sửa tên, mô tả, ảnh', async () => { dlg.close(); await productDialog(p.id, reload, 'noi-dung'); })] : [])]));
 }
 
-const buyerList = () => listBox({ path: '/store/customers', filter: { q: '', status: '' }, search: 'Tìm khách bằng số điện thoại hoặc mã đơn', nested: true,
+const buyerList = () => listBox({ path: '/store/customers', filter: { q: '', status: '', source: '' }, picks: SOURCE_FILTER, search: 'Tìm khách bằng số điện thoại hoặc mã đơn', nested: true,
     states: [['', 'Tất cả', 'total'], ['loyal', 'Khách thân thiết', 'loyal'], ['away', 'Lâu chưa quay lại', 'away'], ['agreed', 'Đồng ý nhận ưu đãi', 'agreed']],
     heads: ['Khách', 'Số đơn', 'Đã mua', 'Điểm còn lại', 'Mua gần nhất', 'Nhắn gần nhất'], empty: 'Chưa có khách nào mua hàng.',
-    row: (c, reload) => ({ open: () => buyerDialog(c, reload), cells: [h('td', {}, link(c.name, () => buyerDialog(c, reload)), c.tier && [' ', tag(`Hạng ${c.tier}`, 'ok')], sub(c.phone)), num(c.orders), num(money(c.spent)), num(points(c.points)), time(c.last_at),
+    row: (c, reload) => ({ open: () => buyerDialog(c, reload), cells: [h('td', {}, link(c.name, () => buyerDialog(c, reload)), c.sources.map((s) => [' ', tag(...ORDER_SOURCES[s])]), c.tier && [' ', tag(`Hạng ${c.tier}`, 'ok')], sub(c.phone), sub(BUYER_KINDS[c.kind])), num(c.orders), num(money(c.spent)), num(points(c.points)), time(c.last_at),
         h('td', {}, c.stopped ? tag('Không nhận tin', 'warn') : c.agreed_at && tag('Nhận ưu đãi', 'ok'), ' ', c.contact && day(c.contact.at), c.contact && sub(contactText(c.contact)))] }) });
 
 /** Khách này nhận được tin gì, và làm sao để tặng được voucher. */
@@ -157,7 +160,7 @@ const contactText = (t) => (t.kind === 'voucher' ? `Tặng mã ${t.code}, ${t.us
 async function buyerDialog(c, reload) {
     const orders = await orderList({ q: '', status: '', buyer: c.buyer });
     const owner = !settings.permissions;
-    const dlg = dialog(c.name, { note: `${c.phone}, đã mua ${money(c.spent)}, còn ${points(c.points)}` });
+    const dlg = dialog(c.name, { note: `${c.phone}, đã mua ${money(c.spent)}, còn ${points(c.points)}. ${BUYER_KINDS[c.kind]}.` });
     const again = async () => { dlg.close(); await reload(); };
     const stop = async (stopped) => {
         await api('POST', '/store/customers/stop', { buyer: c.buyer, stopped });
@@ -173,7 +176,7 @@ async function buyerDialog(c, reload) {
 /** Đặt mức voucher tặng riêng một khách. Gợi ý theo quà cảm ơn trong Cài đặt cửa hàng nếu có. */
 function voucherDialog(c, again) {
     const s = settings.store;
-    const dlg = dialog(`Tặng voucher cho ${c.name}`, { note: 'Chỉ khách này dùng được, một lần. Mã hiện ngay trong Mini App của khách, kể cả khi bạn chưa gửi tin.' });
+    const dlg = dialog(`Tặng voucher cho ${c.name}`, { note: `Chỉ khách này dùng được, một lần. ${c.kind === 'guest' ? 'Khách mua web không tài khoản nên chỉ biết mã khi bạn gửi tin, và phải đặt bằng đúng số điện thoại này.' : `Mã hiện ngay trong ${c.kind === 'web' ? 'tài khoản web' : 'Mini App'} của khách, kể cả khi bạn chưa gửi tin.`}` });
     const box = form(clean([c.contact && h('p', { className: 'notice' }, `Lần nhắn gần nhất: ${day(c.contact.at)}. ${contactText(c.contact)}.`),
         h('div', { className: 'grid' }, field('Số tiền giảm (đồng)', 'discount', s.thanks_discount || 20000, { type: 'number', required: true, min: 1000 }),
             field('Đơn tối thiểu (đồng)', 'min_goods', s.thanks_discount ? s.thanks_min : 150000, { type: 'number', required: true, min: 1001, hint: 'Tiền hàng chưa gồm phí giao, phải lớn hơn số tiền giảm' }),
@@ -188,7 +191,8 @@ async function contactBuyer(c, kind, data, again) {
     const { coupon } = await api('POST', '/store/customers/contact', { ...data, buyer: c.buyer, kind });
     try { await again(); } catch (err) { toast(err.message, true); }       // voucher đã tạo rồi, danh sách tải lại hỏng thì vẫn phải đưa tin
     const shop = settings.store.name || 'Cửa hàng';
-    const text = coupon ? `Chào ${c.name}, ${shop} cảm ơn bạn đã ủng hộ. Tặng riêng bạn mã ${coupon.code} giảm ${money(coupon.discount)} cho đơn từ ${money(coupon.min_goods)}, dùng đến hết ngày ${day(coupon.ends_at)}. Bạn mở Mini App ${shop}, chọn mã này khi đặt hàng nhé. Không muốn nhận tin ưu đãi nữa, bạn trả lời Dừng hoặc tắt ở mục Tài khoản trong Mini App.`
+    const onWeb = c.kind === 'guest' || c.kind === 'web';
+    const text = coupon ? `Chào ${c.name}, ${shop} cảm ơn bạn đã ủng hộ. Tặng riêng bạn mã ${coupon.code} giảm ${money(coupon.discount)} cho đơn từ ${money(coupon.min_goods)}, dùng đến hết ngày ${day(coupon.ends_at)}. ${onWeb ? `Bạn vào ${settings.store.web_url || 'website của cửa hàng'}, ${c.kind === 'guest' ? `nhập mã này và đặt bằng số ${c.phone}` : 'đăng nhập rồi chọn mã này khi đặt hàng'} nhé. Không muốn nhận tin ưu đãi nữa, bạn trả lời Dừng.` : `Bạn mở Mini App ${shop}, chọn mã này khi đặt hàng nhé. Không muốn nhận tin ưu đãi nữa, bạn trả lời Dừng hoặc tắt ở mục Tài khoản trong Mini App.`}`
         : `Chào ${c.name}, ${shop} cảm ơn bạn đã tin tưởng ủng hộ. Bạn dùng sản phẩm có hài lòng không? Cần góp ý hay hỗ trợ gì, bạn cứ nhắn shop nhé.`;
     const dlg = dialog(coupon ? `Đã tạo voucher ${coupon.code}` : `Nhắn cảm ơn ${c.name}`, { note: 'Sửa tin nếu cần, bấm nút dưới đây để chép tin và mở Zalo của khách, rồi dán vào khung chat và gửi, trong khoảng 7 đến 22 giờ. Khách chặn tin từ người lạ thì gọi điện cho khách.' });
     const box = field('Tin gửi khách', '', text, { type: 'textarea', rows: 6 });
@@ -207,7 +211,7 @@ async function eraseBuyer(c, dlg) {
     if (!(await ask(`Xóa dữ liệu của ${c.name}?`, `Hỏi khách một mã đơn trước để chắc đúng người. Khách mất ${points(c.points)}, mọi đánh giá đã viết và không xem lại được đơn cũ. Đơn đã bán giữ tên, số điện thoại, địa chỉ đủ 3 năm theo luật nhưng ẩn đi, tới hạn máy chủ tự xóa. Không hoàn tác được.`, 'Xóa dữ liệu', true))) return;
     const r = await api('POST', '/store/customers/erase', { buyer: c.buyer });
     dlg.close();
-    const reply = ['Cửa hàng đã xóa dữ liệu của bạn theo yêu cầu: liên kết với tài khoản Zalo, điểm, đánh giá sản phẩm và ghi chú trong đơn.',
+    const reply = [`Cửa hàng đã xóa dữ liệu của bạn theo yêu cầu: ${c.kind === 'zalo' ? 'liên kết với tài khoản Zalo' : 'tài khoản'}, điểm, đánh giá sản phẩm và ghi chú trong đơn.`,
         r.held ? `Tên, số điện thoại, địa chỉ nhận hàng của ${r.held} đơn đã mua phải giữ 3 năm kể từ ngày đặt theo luật về dữ liệu giao dịch. Cửa hàng chỉ giữ cho mục đích đó, chậm nhất ${day(r.held_until)} sẽ xóa hết.` : 'Tên, số điện thoại, địa chỉ nhận hàng cũng đã xóa hết.',
         'Thông tin nhận hàng lưu trên điện thoại thì bạn xóa ở Tài khoản, mục Thông tin nhận hàng.'].join(' ');
     const done = dialog('Đã xóa dữ liệu khách', { note: 'Gửi khách câu trả lời dưới đây. Nếu bạn đã tải file Excel hay in phiếu giao có tên khách này thì xóa hoặc hủy các bản đó.' });
@@ -547,6 +551,11 @@ function storeSettingsForm(c, reload) {
             const { items } = await api('POST', '/store/zalo-messages');
             zaloResult.replaceChildren(...items.map((t) => h('p', { className: `notice ${t.problem ? 'error' : 'ok'}` }, `${t.event === 'confirmed' ? 'Đơn đã xác nhận' : 'Đơn đã gửi'}: ${t.problem || `mẫu "${t.name}" dùng được${t.price ? `, giá ${t.price}đ mỗi tin` : ''}.`}`)));
         })), zaloResult,
+        h('h3', {}, 'Website bán hàng'),
+        h('p', { className: 'muted' }, 'Để website gọi được máy chủ này và khách đăng nhập được bằng Google. Chưa có Client ID thì khách vẫn mua được không cần tài khoản.'),
+        h('ol', { className: 'steps' }, h('li', {}, 'Vào console.cloud.google.com, mục APIs & Services, Credentials, tạo OAuth client ID loại Web application.'),
+            h('li', {}, 'Ô Authorized JavaScript origins dán đúng địa chỉ website điền dưới đây.'), h('li', {}, 'Chép Client ID về đây. Không cần Client Secret.')),
+        h('div', { className: 'grid' }, field('Địa chỉ website', 'web_url', c.web_url, { placeholder: 'https://tramoctam.vn', maxLength: 200, hint: 'Chỉ gồm https và tên miền. Có www hay không phải đúng như địa chỉ khách thấy' }), field('Client ID của Google', 'google_client_id', c.google_client_id, { maxLength: 200, autocomplete: 'off' })),
         h('h3', {}, 'Nối Zalo'),
         h('ol', { className: 'steps' },
             h('li', {}, 'Trong trang quản lý Mini App, mở Checkout SDK, thêm hai cách thanh toán: COD và Chuyển khoản ngân hàng (điền đúng tài khoản ở trên).'),

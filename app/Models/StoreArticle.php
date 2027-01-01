@@ -119,6 +119,7 @@ class StoreArticle extends Model
     public function card(): array
     {
         return ['id' => $this->id, 'topic' => $this->topic, 'topic_name' => self::TOPICS[$this->topic] ?? '', 'title' => $this->title, 'summary' => $this->summary,
-            'image' => MediaLink::imageUrl($this->image, self::COVER_WIDTH), 'published_at' => $this->published_at?->toIso8601String()];
+            'image' => MediaLink::imageUrl($this->image, self::COVER_WIDTH), 'published_at' => $this->published_at?->toIso8601String(),
+            'updated_at' => $this->updated_at?->toIso8601String()];
     }
 }

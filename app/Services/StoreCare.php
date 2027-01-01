@@ -34,11 +34,12 @@ class StoreCare
 
     private const BOUGHT = "status = 'done' and payment = 'paid'";
 
-    /** Người mua gom theo tài khoản Zalo. status: loyal, away xếp theo tiền hàng đã mua; agreed khách đồng ý nhận tin ưu đãi; còn lại ai mua gần nhất đứng trước. */
-    public static function buyers(string $status, string $q): Builder
+    /** Người mua gom theo mã khách. source: chỉ khách từng đặt đơn ở nguồn này. status: loyal, away xếp theo tiền hàng đã mua; agreed khách đồng ý nhận tin ưu đãi; còn lại ai mua gần nhất đứng trước. */
+    public static function buyers(string $status, string $q, string $source = ''): Builder
     {
         $query = StoreOrder::query()->whereNull('erase_at')->when($q !== '', fn ($w) => $w->whereIn('buyer', StoreOrder::query()->search($q)->select('buyer')))
-            ->selectRaw("buyer, max(id) as last_id, count(*) as orders, sum(case when payment = 'paid' then total else 0 end) as spent, ".StoreOrder::BALANCE.' as balance,
+            ->when(isset(StoreOrder::SOURCES[$source]), fn ($w) => $w->whereIn('buyer', StoreOrder::query()->where('source', $source)->select('buyer')))
+            ->selectRaw("buyer, max(id) as last_id, count(*) as orders, group_concat(distinct source order by source desc) as sources, sum(case when payment = 'paid' then total else 0 end) as spent, ".StoreOrder::BALANCE.' as balance,
                 sum(case when '.self::BOUGHT.' then 1 else 0 end) as bought,
                 sum(case when '.self::BOUGHT." then cast(total as signed) - cast(shipping_fee as signed) else 0 end) as goods,
                 max(case when status <> 'canceled' then created_at end) as last_buy")
@@ -53,9 +54,9 @@ class StoreCare
         };
     }
 
-    public static function count(string $status, string $q): int
+    public static function count(string $status, string $q, string $source = ''): int
     {
-        return DB::query()->fromSub(self::buyers($status, $q)->reorder()->toBase(), 'b')->count();
+        return DB::query()->fromSub(self::buyers($status, $q, $source)->reorder()->toBase(), 'b')->count();
     }
 
     /** Lần soạn tin gần nhất của từng khách, khách có đồng ý nhận tin ưu đãi không, tháng này còn tặng được mấy voucher. */

@@ -10,7 +10,7 @@
     --ink: #1f2430; --muted: #5f6878; --line: #e1e5eb; --field-line: #c9cfd9; --bg: #f4f5f8; --panel: #fff; --sunken: #f1f3f6;
     --brand: #cf4418; --brand-hover: #b33a13; --brand-ink: #fff; --soft: #fff0ea;
     --side: #1a1e29; --side-hover: #262b38; --side-ink: #c9ced8; --side-muted: #8b93a5;
-    --ok: #137044; --ok-bg: #def5e7; --warn: #8a5200; --warn-bg: #fdf0d0; --bad: #b3231b; --bad-bg: #fde6e4; --vip: #6b4a00; --vip-bg: #ffe7a3;
+    --ok: #137044; --ok-bg: #def5e7; --warn: #8a5200; --warn-bg: #fdf0d0; --bad: #b3231b; --bad-bg: #fde6e4; --vip: #6b4a00; --vip-bg: #ffe7a3; --zalo: #0a4fb3; --zalo-bg: #e0ecff;
     color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -18,7 +18,7 @@
         --ink: #e6e9ef; --muted: #9ba5b6; --line: #313746; --field-line: #434b5c; --bg: #12151c; --panel: #1b202b; --sunken: #242a37;
         --brand: #f2754a; --brand-hover: #ff8a62; --brand-ink: #1c0d06; --soft: #38231b;
         --side: #0d1016; --side-hover: #1b202b;
-        --ok: #83d6ab; --ok-bg: #173428; --warn: #f1c56e; --warn-bg: #3a2e14; --bad: #f7a39c; --bad-bg: #43211f; --vip: #ffd873; --vip-bg: #443510;
+        --ok: #83d6ab; --ok-bg: #173428; --warn: #f1c56e; --warn-bg: #3a2e14; --bad: #f7a39c; --bad-bg: #43211f; --vip: #ffd873; --vip-bg: #443510; --zalo: #a5c8ff; --zalo-bg: #1b2f52;
     }
 }
 * { box-sizing: border-box; }
@@ -144,12 +144,17 @@ td.act button { min-height: 32px; padding: 4px 11px; margin-left: 8px; }
 .tag.ok { background: var(--ok-bg); color: var(--ok); }
 .tag.warn { background: var(--warn-bg); color: var(--warn); }
 .tag.bad { background: var(--bad-bg); color: var(--bad); }
+.tag.zalo { background: var(--zalo-bg); color: var(--zalo); }
+.tag.web { background: var(--vip-bg); color: var(--vip); }
 .tag.vip { background: var(--vip-bg); color: var(--vip); }
 .notice { padding: 10px 14px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); margin: 0 0 16px; }
 .notice.ok { background: var(--ok-bg); color: var(--ok); }
 .notice.error { background: var(--bad-bg); color: var(--bad); }
 .notice ul { margin: 2px 0 0; padding-left: 18px; }
 .search { position: relative; max-width: 420px; margin-bottom: 14px; }
+.search-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+.search-row .search { flex: 1 1 240px; }
+.search-row select { width: auto; margin-bottom: 14px; }
 .search svg { position: absolute; left: 12px; top: 10px; color: var(--muted); }
 .search input { padding-left: 38px; }
 

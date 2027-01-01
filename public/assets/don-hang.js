@@ -3,6 +3,8 @@
 
 const ORDER_STATES = { new: ['Chờ xác nhận', 'warn'], confirmed: ['Đã xác nhận', ''], shipping: ['Đang giao', ''], done: ['Đã giao', 'ok'], canceled: ['Đã hủy', 'bad'] };
 const ORDER_NEXT = { new: ['confirmed', 'Xác nhận đơn'], confirmed: ['shipping', 'Gửi hàng'], shipping: ['done', 'Đã giao xong'] };
+const ORDER_SOURCES = { zalo: ['Zalo', 'zalo'], web: ['Web', 'web'] };
+const BUYER_KINDS = { zalo: 'Tài khoản Zalo', web: 'Tài khoản web (Google)', linked: 'Đã nối tài khoản web với Zalo', guest: 'Mua trên web, không tài khoản' };
 const METHODS = { cod: 'Trả khi nhận hàng', bank: 'Chuyển khoản' };
 const PAID = { unpaid: ['Chưa thu tiền', 'warn'], paid: ['Đã thu tiền', 'ok'], refunded: ['Đã hoàn tiền', ''] };
 const CARRIERS = ['Giao Hàng Nhanh', 'Giao Hàng Tiết Kiệm', 'Viettel Post', 'VNPost', 'J&T Express', 'Ahamove', 'Grab', 'Tự giao'];
@@ -25,11 +27,11 @@ async function orderDialog(id, reload, tab = 'don') {
     };
     const alive = o.status !== 'canceled';
     const next = o.payment === 'refunded' ? null : ORDER_NEXT[o.status];
-    const main = h('div', {}, h('p', {}, tag(...ORDER_STATES[o.status]), ' ', tag(...PAID[o.payment]), ` ${METHODS[o.method]}`),
+    const main = h('div', {}, h('p', {}, tag(...ORDER_SOURCES[o.source]), ' ', tag(...ORDER_STATES[o.status]), ' ', tag(...PAID[o.payment]), ` ${METHODS[o.method]}`),
         o.cancel_reason && h('p', { className: 'notice' }, `Lý do hủy: ${o.cancel_reason}`),
         o.payment === 'refunded' && alive && o.status !== 'done' && h('p', { className: 'notice' }, 'Đơn đã hoàn tiền. Bấm Hủy đơn để trả hàng về kho.'),
         !alive && o.payment === 'paid' && h('p', { className: 'notice' }, `Đơn đã hủy nhưng chưa trả tiền khách. Chuyển trả ${money(o.total)} rồi bấm Đã hoàn tiền.`),
-        !o.zalo_done && o.payment === 'unpaid' && alive && h('p', { className: 'notice' }, 'Zalo chưa báo khách xong bước thanh toán. Gọi khách hỏi lại trước khi xác nhận.'),
+        o.source === 'zalo' && !o.zalo_done && o.payment === 'unpaid' && alive && h('p', { className: 'notice' }, 'Zalo chưa báo khách xong bước thanh toán. Gọi khách hỏi lại trước khi xác nhận.'),
         o.method === 'bank' && o.payment === 'unpaid' && alive && h('p', { className: 'notice' }, `Chờ khoản ${money(o.total)} có nội dung ${o.code}. Thấy tiền trong app ngân hàng rồi mới bấm Đã nhận tiền.`),
         o.staff_note && h('p', { className: 'notice ok' }, `Ghi chú nội bộ: ${o.staff_note}`),
         h('h3', {}, 'Người nhận'), h('p', {}, o.receiver.name, o.receiver.phone && [', ', h('a', { href: `tel:${o.receiver.phone}` }, o.receiver.phone)], sub(o.receiver.address), o.erase_at && heldReceiver(o), o.zone && sub(`Khu vực: ${o.zone}`), o.note && sub(`Ghi chú của khách: ${o.note}`)),
@@ -76,7 +78,7 @@ function heldReceiver(o) {
 }
 
 const deliveryFields = (o) => [h('div', { className: 'grid' }, field('Đơn vị giao', 'carrier', o.carrier, { options: [['', 'Chưa chọn'], ...new Set([...CARRIERS, o.carrier].filter(Boolean))].map((c) => (Array.isArray(c) ? c : [c, c])) }),
-    field('Mã vận đơn', 'tracking_code', o.tracking_code, { maxLength: 60, autocomplete: 'off', hint: 'Khách thấy trong đơn trên Mini App' }))];
+    field('Mã vận đơn', 'tracking_code', o.tracking_code, { maxLength: 60, autocomplete: 'off', hint: 'Khách thấy trong đơn của mình' }))];
 
 function shipDialog(o, save) {
     const dlg = dialog(`Gửi hàng đơn ${o.code}`, { note: 'Chưa có mã vận đơn thì bỏ trống, điền sau ở tab Sửa thông tin.' });
@@ -152,8 +154,8 @@ async function showReport(box) {
 async function exportOrders(r) {
     const { items } = await api('GET', `/store/report/orders?${new URLSearchParams({ from: r.from, to: r.to })}`);
     downloadXlsx(`don-ban-le-${r.from}-${r.to}.xlsx`, [
-        { name: 'Đơn hàng', widths: [10, 17, 22, 13, 40, 45, 13, 12, 12, 13, 18, 14, 17, 14, 20, 20, 25, 30], rows: [['Mã đơn', 'Đặt lúc', 'Người nhận', 'Số điện thoại', 'Địa chỉ', 'Sản phẩm', 'Tiền hàng', 'Giảm giá', 'Phí giao', 'Tổng tiền', 'Cách trả', 'Thanh toán', 'Thu tiền lúc', 'Trạng thái', 'Đơn vị giao', 'Mã vận đơn', 'Lý do hủy', 'Ghi chú của khách'],
-            ...items.map((o) => [o.code, time(o.created_at), o.receiver.name, o.receiver.phone, o.receiver.address, o.items.map((i) => `${i.name} x ${i.quantity}`).join('; '), o.items.reduce((n, i) => n + i.price * i.quantity, 0), o.reward?.discount ?? 0, o.shipping_fee, o.total,
+        { name: 'Đơn hàng', widths: [10, 8, 17, 22, 13, 40, 45, 13, 12, 12, 13, 18, 14, 17, 14, 20, 20, 25, 30], rows: [['Mã đơn', 'Nguồn', 'Đặt lúc', 'Người nhận', 'Số điện thoại', 'Địa chỉ', 'Sản phẩm', 'Tiền hàng', 'Giảm giá', 'Phí giao', 'Tổng tiền', 'Cách trả', 'Thanh toán', 'Thu tiền lúc', 'Trạng thái', 'Đơn vị giao', 'Mã vận đơn', 'Lý do hủy', 'Ghi chú của khách'],
+            ...items.map((o) => [o.code, ORDER_SOURCES[o.source][0], time(o.created_at), o.receiver.name, o.receiver.phone, o.receiver.address, o.items.map((i) => `${i.name} x ${i.quantity}`).join('; '), o.items.reduce((n, i) => n + i.price * i.quantity, 0), o.reward?.discount ?? 0, o.shipping_fee, o.total,
                 METHODS[o.method], PAID[o.payment][0], o.paid_at ? time(o.paid_at) : '', ORDER_STATES[o.status][0], o.carrier, o.tracking_code, o.cancel_reason, o.note])] },
         { name: 'Doanh thu', widths: [14, 10, 15, 15, 15], rows: [[r.monthly ? 'Tháng' : 'Ngày', 'Số đơn', 'Tiền hàng', 'Phí giao', 'Tổng'], ...r.periods.map((p) => [p.period.split('-').reverse().join('/'), p.orders, p.goods, p.shipping, p.total])] },
         { name: 'Bán chạy', widths: [50, 12, 15], rows: [['Sản phẩm', 'Đã bán', 'Tiền hàng'], ...r.products.map((p) => [p.name, p.quantity, p.amount])] }]);

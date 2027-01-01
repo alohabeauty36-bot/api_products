@@ -58,7 +58,7 @@ class StoreWheel
         $coupon = DB::transaction(function () use ($buyer, $code) {
             DB::table('settings')->where('name', 'store_json')->lockForUpdate()->first();       // mọi lượt quay lần lượt, để không vượt mức chi tháng
             $order = StoreOrder::query()->where('buyer', $buyer)->lockForUpdate()->firstWhere('code', $code)
-                ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản Zalo của bạn.');
+                ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản của bạn.');
             if ($won = StoreCoupon::query()->where(['order_id' => $order->id, 'buyer' => $buyer])->first()) {
                 return $won;
             }

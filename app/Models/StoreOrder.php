@@ -10,10 +10,13 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
-/** Đơn của người mua lẻ trên Zalo Mini App. */
+/** Đơn của người mua lẻ trên Zalo Mini App và website. */
 class StoreOrder extends Model
 {
     public const STATUSES = ['new' => 'Chờ xác nhận', 'confirmed' => 'Đã xác nhận', 'shipping' => 'Đang giao', 'done' => 'Đã giao', 'canceled' => 'Đã hủy'];
+
+    /** Nơi khách đặt đơn. Ghi lúc đặt và không đổi, kể cả khi khách nối tài khoản web với Zalo. */
+    public const SOURCES = ['zalo' => 'Zalo', 'web' => 'Web'];
 
     /** Điểm khách tự có, chưa gồm điểm giới thiệu bạn bè (invited): cộng khi đơn đã giao và đã thu tiền; đơn hủy hoặc hoàn tiền thì thôi cộng và trả điểm đã đổi. */
     public const BALANCE = "sum(case when status = 'done' and payment = 'paid' then points + referral_points else 0 end)
@@ -24,7 +27,7 @@ class StoreOrder extends Model
 
     protected $guarded = ['id'];
 
-    protected $attributes = ['status' => 'new', 'payment' => 'unpaid', 'zalo_order_id' => '', 'points_used' => 0, 'referral_points' => 0,
+    protected $attributes = ['source' => 'zalo', 'status' => 'new', 'payment' => 'unpaid', 'zalo_order_id' => '', 'points_used' => 0, 'referral_points' => 0,
         'zone' => '', 'carrier' => '', 'tracking_code' => '', 'cancel_reason' => ''];
 
     protected $casts = ['items' => 'array', 'shipping_fee' => 'integer', 'total' => 'integer',
@@ -195,7 +198,7 @@ class StoreOrder extends Model
     /** Khách đã yêu cầu xóa thì mọi danh sách, file Excel không còn người nhận, kể cả khi đơn còn đang giữ theo luật (StoreErasure). */
     public function toApi(): array
     {
-        return ['code' => $this->code, 'created_at' => $this->created_at->toIso8601String(), 'status' => $this->status,
+        return ['code' => $this->code, 'source' => $this->source, 'created_at' => $this->created_at->toIso8601String(), 'status' => $this->status,
             'method' => $this->method, 'payment' => $this->payment, 'items' => $this->items, 'shipping_fee' => $this->shipping_fee,
             'total' => $this->total, 'receiver' => $this->erase_at ? ['name' => self::ERASED, 'phone' => '', 'address' => ''] : $this->only(['name', 'phone', 'address']), 'note' => $this->note,
             'points' => $this->points + $this->referral_points, 'points_used' => $this->points_used, 'reward' => $this->reward, 'coupon' => $this->reward['coupon'] ?? '', 'referral_points' => $this->referral_points,

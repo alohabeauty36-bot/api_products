@@ -14,6 +14,7 @@ use App\Services\Store;
 use App\Services\StoreCare;
 use App\Services\StoreLoyalty;
 use App\Services\StoreErasure;
+use App\Services\StoreWeb;
 use App\Services\StoreWheel;
 use App\Services\Telegram;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,18 +24,22 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 use function Illuminate\Support\defer;
 
-/** Cửa hàng bán lẻ trên Zalo Mini App (docs/ZALO_MINI_APP.md). */
+/** Cửa hàng bán lẻ, dùng chung cho Zalo Mini App (docs/ZALO_MINI_APP.md) và website (docs/WEBSITE.md). */
 class StoreController
 {
     private const PER_PAGE = 20;
 
     /** Số đơn chờ xác nhận mỗi người mua, để không ai đặt ảo làm hết tồn kho. */
     private const MAX_WAITING = 5;
+
+    /** Số lần đặt đơn không tài khoản mỗi giờ từ một địa chỉ IP: đổi số điện thoại là qua được MAX_WAITING nên phải đếm thêm theo IP. */
+    private const GUEST_PER_HOUR = 20;
 
     /** Lý do khách chọn khi tự hủy đơn. Không cho gõ tự do vì lý do được ghi vào lịch sử đơn và tin Telegram. */
     private const CANCEL_REASONS = ['change_items' => 'Muốn đổi combo hoặc số lượng', 'change_address' => 'Muốn đổi địa chỉ nhận',
@@ -66,7 +71,7 @@ class StoreController
         $config = Store::open();
 
         return response()->json(['logo' => MediaLink::imageUrl($config['logo'], self::LOGO_WIDTH)] + array_intersect_key($config, array_flip(['name', 'phone', 'shipping_fee', 'free_ship_from', 'shipping_zones']))
-            + ['first_order' => Store::firstOrder(), 'referral' => StoreLoyalty::referral(), 'wheel' => StoreWheel::show(), 'offers' => true]);
+            + ['first_order' => Store::firstOrder(), 'referral' => StoreLoyalty::referral(), 'wheel' => StoreWheel::show(), 'offers' => true, 'point_spend' => $config['point_spend']]);
     }
 
     /** Banner đang bật. Trỏ tới sản phẩm đã thôi bán lẻ hoặc danh mục đã xóa thì vẫn hiện ảnh nhưng không mở gì. */
@@ -251,7 +256,7 @@ class StoreController
     public function showOrder(Request $request, string $code): JsonResponse
     {
         $order = StoreOrder::query()->where('buyer', Store::buyer($request->bearerToken()))->firstWhere('code', $code)
-            ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản Zalo của bạn.');
+            ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản của bạn.');
 
         return response()->json($this->order($order) + ['thanks' => $this->thanks($order), 'spin' => in_array($order->code, StoreWheel::codes($order->buyer), true)]);
     }
@@ -284,11 +289,38 @@ class StoreController
     public function cancelOrder(Request $request, string $code): JsonResponse
     {
         $buyer = Store::buyer($request->bearerToken());
+
+        return $this->cancel($request, fn () => StoreOrder::query()->where('buyer', $buyer)->lockForUpdate()->firstWhere('code', $code)
+            ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản của bạn.'));
+    }
+
+    /** Khách mua web không tài khoản xem đơn bằng mã đơn và số điện thoại. Gửi bằng POST để số điện thoại không nằm trên địa chỉ. */
+    public function lookup(Request $request): JsonResponse
+    {
+        $order = StoreWeb::find(...$this->lookupKeys($request));
+
+        return response()->json($this->order($order) + ['thanks' => $this->thanks($order), 'spin' => false]);
+    }
+
+    public function cancelWeb(Request $request): JsonResponse
+    {
+        ['code' => $code, 'phone' => $phone] = $this->lookupKeys($request);
+
+        return $this->cancel($request, fn () => StoreWeb::find($code, $phone, true));
+    }
+
+    private function lookupKeys(Request $request): array
+    {
+        return $request->validate(['code' => 'required|string|max:20', 'phone' => 'required|string|max:20'], [], ['code' => 'mã đơn', 'phone' => 'số điện thoại']);
+    }
+
+    /** find: tìm và khóa dòng đơn, chạy trong transaction. */
+    private function cancel(Request $request, callable $find): JsonResponse
+    {
         ['reason' => $reason] = $request->validate(['reason' => ['required', 'string', Rule::in(array_keys(self::CANCEL_REASONS))]], ['reason' => 'Bạn chọn một lý do hủy đơn trong danh sách nhé.']);
-        [$order, $fresh] = DB::transaction(function () use ($buyer, $code, $reason) {
+        [$order, $fresh] = DB::transaction(function () use ($find, $reason) {
             // Khóa dòng: nhân viên bấm xác nhận hoặc tiền về cùng lúc thì bên sau thấy trạng thái mới
-            $order = StoreOrder::query()->where('buyer', $buyer)->lockForUpdate()->firstWhere('code', $code)
-                ?? throw ApiException::notFound('Không tìm thấy đơn này trong tài khoản Zalo của bạn.');
+            $order = $find();
             if ($order->status === 'canceled') {
                 return [$order, false];
             }
@@ -373,8 +405,19 @@ class StoreController
     /** Giá và phí giao do máy chủ tính. Gửi lại cùng ref thì nhận lại đơn cũ. */
     public function store(Request $request): JsonResponse
     {
+        return $this->place($request, Store::buyer($request->bearerToken()), StoreWeb::isToken($request->bearerToken()) ? 'web' : 'zalo');
+    }
+
+    /** Đặt hàng trên website: có phiên web thì đơn vào tài khoản, không có thì là khách mua không tài khoản. */
+    public function storeWeb(Request $request): JsonResponse
+    {
+        return $this->place($request, $request->bearerToken() ? StoreWeb::account($request->bearerToken())->buyer : null, 'web');
+    }
+
+    /** buyer trống: khách mua không tài khoản, mã khách tính từ số điện thoại. */
+    private function place(Request $request, ?string $buyer, string $source): JsonResponse
+    {
         Store::open();
-        $buyer = Store::buyer($request->bearerToken());
         $data = $request->validate([
             'ref' => ['required', 'string', 'regex:/^[A-Za-z0-9-]{8,64}$/'],
             'method' => 'required|in:cod,bank',
@@ -396,10 +439,20 @@ class StoreController
             'zone' => ['nullable', 'string', Rule::in(array_column(Store::config()['shipping_zones'], 'name'))],
         ], ['coupon.prohibits' => 'Mỗi đơn chỉ dùng một mã giảm giá hoặc một quà đổi điểm. Bỏ bớt một thứ rồi đặt lại.', 'zone' => 'Cửa hàng vừa đổi khu vực giao hàng. Đóng ứng dụng, mở lại rồi chọn khu vực mới.', 'receiver.phone.regex' => 'Số điện thoại cần đủ 10 chữ số, bắt đầu bằng 0.'],
             ['receiver.name' => 'tên người nhận', 'receiver.phone' => 'số điện thoại', 'receiver.address' => 'địa chỉ', 'note' => 'ghi chú']);
+        if ($guest = $buyer === null) {
+            $buyer = StoreWeb::guest($data['receiver']['phone']);
+            if (isset($data['reward_id'])) {
+                throw new ApiException(401, 'TOKEN_INVALID', 'Đăng nhập rồi mới đổi điểm được.');      // ai cũng gõ được số điện thoại này
+            }
+        }
+        $data['source'] = $source;
         $old = fn () => StoreOrder::query()->where(['buyer' => $buyer, 'ref' => $data['ref']])->first();
         $create = fn () => DB::transaction(fn () => $this->create($buyer, $data), 3);
         if (! $order = $old()) {
             self::checkProvince($data);
+            if ($guest && ! RateLimiter::attempt('store-guest:'.$request->ip(), self::GUEST_PER_HOUR, fn () => true, 3600)) {
+                throw new ApiException(429, 'RATE_LIMITED', 'Mạng này vừa đặt nhiều đơn không tài khoản. Đăng nhập rồi đặt tiếp, hoặc gọi cửa hàng.');
+            }
             // Từng đơn một cho mỗi khách, không thì nhiều đơn gửi cùng lúc đều thấy chưa đủ số đơn chờ tối đa
             $order = StoreOrder::inTurn($buyer, function () use ($old, $create) {
                 try {
@@ -416,7 +469,7 @@ class StoreController
         defer(Store::expireOrders(...))->always();
         defer(StoreErasure::runDue(...))->always();
 
-        return response()->json($this->order($order));
+        return response()->json($this->order($order) + ($guest ? ['claim' => StoreWeb::claimKey($order)] : []));
     }
 
     /**
@@ -444,7 +497,7 @@ class StoreController
         $low = Store::config()['low_stock'];
         $products = DB::table('store_products')->whereIn('product_id', array_column($order->items, 'product_id'))->pluck('stock', 'product_id');
         $variants = DB::table('store_variants')->whereIn('id', array_column($order->items, 'variant_id'))->pluck('stock', 'id');
-        $lines = ["Đơn mới {$order->code}: ".number_format($order->total, 0, ',', '.').'đ, '.($order->method === 'bank' ? 'chuyển khoản' : 'trả khi nhận hàng')];
+        $lines = ["Đơn mới {$order->code}".($order->source === 'web' ? ' từ Web' : '').': '.number_format($order->total, 0, ',', '.').'đ, '.($order->method === 'bank' ? 'chuyển khoản' : 'trả khi nhận hàng')];
         foreach ($order->items as $i) {
             $left = isset($i['variant_id']) ? $variants[$i['variant_id']] ?? null : $products[$i['product_id']] ?? null;
             $lines[] = "- {$i['name']} x {$i['quantity']}".($left !== null && $left <= $low ? " (kho còn $left)" : '');
@@ -496,15 +549,15 @@ class StoreController
         };
         if (($data['first_discount'] ?? 0) > ($first = $coupon || isset($data['reward_id']) ? 0 : $reward->discount ?? 0)) {
             throw new ApiException(409, 'FIRST_ORDER_CHANGED', $first ? 'Mức giảm cho đơn đầu tiên vừa thay đổi. Xem lại tổng tiền rồi bấm Đặt hàng lần nữa.'
-                : 'Đơn này không dùng được ưu đãi đơn đầu tiên, vì tài khoản Zalo này đã từng đặt hàng hoặc ưu đãi vừa thay đổi. Xem lại tổng tiền rồi bấm Đặt hàng lần nữa.', ['first_discount' => $first]);
+                : 'Đơn này không dùng được ưu đãi đơn đầu tiên, vì tài khoản này đã từng đặt hàng hoặc ưu đãi vừa thay đổi. Xem lại tổng tiền rồi bấm Đặt hàng lần nữa.', ['first_discount' => $first]);
         }
-        $referrer = StoreLoyalty::referrerFor($buyer, (string) ($data['referral'] ?? ''), $data['receiver']['phone'], $goods);
+        $referrer = StoreWeb::isGuest($buyer) ? null : StoreLoyalty::referrerFor($buyer, (string) ($data['referral'] ?? ''), $data['receiver']['phone'], $goods);
         $goods -= $reward->discount ?? 0;
         // Khu vực chưa xếp tỉnh thành thì theo khu vực khách tự chọn, xem checkProvince
         $zone = (isset($data['province']) ? Store::zoneOf($config, $data['province']) : null) ?? (string) ($data['zone'] ?? '');
         $fee = Store::shippingFee($config, $goods, $zone);
 
-        $order = StoreOrder::query()->create(['buyer' => $buyer, 'zone' => $zone, 'ref' => $data['ref'], 'method' => $data['method'], 'items' => $items, 'shipping_fee' => $fee,
+        $order = StoreOrder::query()->create(['buyer' => $buyer, 'source' => $data['source'], 'zone' => $zone, 'ref' => $data['ref'], 'method' => $data['method'], 'items' => $items, 'shipping_fee' => $fee,
             'total' => $fee + $goods, 'points' => $spend ? intdiv(intdiv($goods, $spend) * (100 + StoreLoyalty::bonus($buyer)), 100) : 0,
             'coupon_id' => $coupon?->id, 'referrer' => $referrer, 'referral_points' => $referrer === null ? 0 : $config['referral_points'], 'points_used' => $reward->points ?? 0,
             'reward' => $reward ? ['id' => $reward->id, 'name' => $reward->name, 'discount' => $reward->discount] + ($coupon ? ['coupon' => $coupon->code] : []) : null,
@@ -522,7 +575,8 @@ class StoreController
     {
         $offer = Store::firstOrder();
 
-        return $offer && $goods >= $offer['min_goods'] && $goods > $offer['discount'] && StoreOrder::isFirst($buyer, true)
+        // Khách không tài khoản đổi số điện thoại là thành khách mới, nên phải đăng nhập mới có ưu đãi này
+        return $offer && ! StoreWeb::isGuest($buyer) && $goods >= $offer['min_goods'] && $goods > $offer['discount'] && StoreOrder::isFirst($buyer, true)
             ? (object) ['id' => 0, 'name' => 'Ưu đãi đơn đầu tiên', 'points' => 0, 'discount' => $offer['discount']] : null;
     }
 
@@ -602,7 +656,7 @@ class StoreController
     {
         $open = $order->payment === 'unpaid' && $order->status !== 'canceled';
 
-        return $order->toApi() + ['can_cancel' => $order->status === 'new', 'checkout' => $open && $order->zalo_order_id === '' ? Store::checkout($order) : null,
+        return $order->toApi() + ['can_cancel' => $order->status === 'new', 'checkout' => $open && $order->source === 'zalo' && $order->zalo_order_id === '' ? Store::checkout($order) : null,
             'bank' => $open && $order->method === 'bank' ? Store::bank($order) : null];
     }
 

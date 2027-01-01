@@ -24,6 +24,7 @@ use App\Http\Controllers\PaymentWebhookController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\ShopController;
 use App\Http\Controllers\StoreController;
+use App\Http\Controllers\StoreWebController;
 use Illuminate\Support\Facades\Route;
 
 // ---------------------------------------------------------------- app của khách (docs/API.md)
@@ -46,7 +47,7 @@ Route::middleware('app.version')->group(function () {
     });
 });
 
-// ---------------------------------------------------------------- bán lẻ trên Zalo Mini App (docs/ZALO_MINI_APP.md)
+// ---------------------------------------------------------------- bán lẻ trên Zalo Mini App (docs/ZALO_MINI_APP.md) và website
 Route::prefix('store')->middleware('api.rule')->group(function () {
     Route::get('/', [StoreController::class, 'show']);
     Route::get('products', [StoreController::class, 'products']);
@@ -73,6 +74,18 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     Route::get('orders/{code}', [StoreController::class, 'showOrder']);
     Route::post('orders/{code}/cancel', [StoreController::class, 'cancelOrder']);
     Route::post('zalo/notify', [StoreController::class, 'notify']);
+    // Website bán hàng (docs/WEBSITE.md): đăng nhập riêng, không dùng phiên Zalo
+    Route::post('link-code', [StoreWebController::class, 'linkCode']);
+    Route::get('web', [StoreWebController::class, 'show']);
+    Route::post('web/login', [StoreWebController::class, 'login']);
+    Route::get('web/me', [StoreWebController::class, 'me']);
+    Route::delete('web/me', [StoreWebController::class, 'destroy']);
+    Route::post('web/logout', [StoreWebController::class, 'logout']);
+    Route::post('web/claim', [StoreWebController::class, 'claim']);
+    Route::post('web/link', [StoreWebController::class, 'link']);
+    Route::post('web/orders', [StoreController::class, 'storeWeb']);
+    Route::post('web/lookup', [StoreController::class, 'lookup']);
+    Route::post('web/cancel', [StoreController::class, 'cancelWeb']);
 });
 
 // ---------------------------------------------------------------- quản trị (README.md)

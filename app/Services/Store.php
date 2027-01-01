@@ -14,7 +14,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Bán lẻ qua Zalo Mini App: cài đặt cửa hàng, phiên người mua, nối Checkout SDK của Zalo.
+ * Bán lẻ qua Zalo Mini App và website: cài đặt cửa hàng, phiên người mua, nối Checkout SDK của Zalo.
  * Tách khỏi Payment, là phần thu tiền gia hạn App Shoppe.
  */
 class Store
@@ -30,6 +30,7 @@ class Store
         'hold_hours' => 0,                                  // đơn chuyển khoản chưa trả tiền quá số giờ này thì tự hủy, 0 = không
         'low_stock' => 5, 'auto_confirm' => false, 'telegram_token' => '', 'telegram_chat' => '',
         'zalo_on' => false, 'zalo_app_id' => '', 'zalo_confirmed_id' => '', 'zalo_shipping_id' => '',     // nhắn Zalo cho khách (ZaloMessage)
+        'web_url' => '', 'google_client_id' => '',          // website bán hàng (StoreWeb): địa chỉ web được gọi API từ trình duyệt, Client ID để đăng nhập Google
         'test_login' => null];
 
     /** Lưu mã hóa, không gửi ra trang quản trị. */
@@ -181,9 +182,12 @@ class Store
         return "$body.".self::sign("store|$body", $secret);
     }
 
-    /** Mã Zalo của người mua. Phiên tự chứa chữ ký nên không cần bảng riêng; đổi App Secret là mọi phiên hết hiệu lực. */
+    /** Mã của người mua: mã Zalo, hoặc mã khách của phiên web. Phiên Zalo tự chứa chữ ký nên không cần bảng riêng; đổi App Secret là mọi phiên Zalo hết hiệu lực. */
     public static function buyer(?string $token): string
     {
+        if (StoreWeb::isToken($token)) {
+            return StoreWeb::account($token)->buyer;
+        }
         [$id, $until, $sign] = array_pad(explode('.', (string) $token, 3), 3, '');
         $secret = self::config()['app_secret'];
         if ($secret === '' || ! hash_equals(self::sign("store|$id.$until", $secret), $sign) || (int) $until < now()->timestamp) {
@@ -243,6 +247,9 @@ class Store
     /** Báo Zalo kết quả nhân viên đã xác nhận: 1 đã thu tiền, 2 đã hoàn, -1 đã hủy. Trả câu cần nhắc nhân viên, '' = xong. */
     public static function tellZalo(StoreOrder $order, int $result): string
     {
+        if ($order->source === 'web') {
+            return '';      // đơn web không đi qua Checkout SDK
+        }
         $todo = 'Đã lưu, nhưng chưa báo được cho Zalo. Mở trang quản lý Mini App, mục Checkout SDK, để cập nhật giao dịch này.';
         if ($order->zalo_order_id === '') {
             return $todo;
