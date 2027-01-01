@@ -1,7 +1,7 @@
 <?php
 
 // Các API app khách gọi, hiện ở trang quản trị, mục Quản lý API. Khóa là "PHƯƠNG THỨC địa-chỉ" như trong routes/api.php.
-// auth: none | signed (đăng nhập và có chữ ký của máy) | zalo (phiên người mua lẻ). per: đếm giới hạn theo ip hay account. limit: lượt mỗi phút.
+// auth: none | signed (đăng nhập và có chữ ký của máy) | zalo (phiên người mua lẻ, Zalo hoặc web) | web (phiên người mua trên website). per: đếm giới hạn theo ip hay account. limit: lượt mỗi phút.
 // off: cho tắt hay không; off_warning: hậu quả khi tắt.
 return [
     'POST v1/auth/login' => ['name' => 'Đăng nhập', 'about' => 'Khách gõ tên, mật khẩu. App gửi kèm khóa công khai của máy', 'auth' => 'none', 'per' => 'ip', 'limit' => 20, 'off' => true,
@@ -74,6 +74,28 @@ return [
         'off_warning' => 'Người mua không xem được đơn và số tài khoản để chuyển khoản.'],
     'POST v1/store/orders/{code}/cancel' => ['name' => 'Khách tự hủy đơn', 'about' => 'Hủy đơn còn chờ xác nhận, trả hàng về kho', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 30, 'off' => true,
         'off_warning' => 'Người mua không tự hủy đơn được, phải nhắn hoặc gọi cửa hàng.'],
+    'POST v1/store/link-code' => ['name' => 'Mã nối tài khoản web', 'about' => 'Mini App xin mã để khách nối tài khoản web với Zalo', 'auth' => 'zalo', 'per' => 'ip', 'limit' => 10, 'off' => true,
+        'off_warning' => 'Khách không nối được tài khoản web với Zalo.'],
+    'GET v1/store/web' => ['name' => 'Cấu hình website', 'about' => 'Website hỏi Client ID để hiện nút đăng nhập Google', 'auth' => 'none', 'per' => 'ip', 'limit' => 300, 'off' => true,
+        'off_warning' => 'Website không hiện nút đăng nhập Google. Khách vẫn mua được không cần tài khoản.'],
+    'POST v1/store/web/login' => ['name' => 'Đăng nhập website', 'about' => 'Xác nhận tài khoản Google của người mua', 'auth' => 'none', 'per' => 'ip', 'limit' => 60, 'off' => true,
+        'off_warning' => 'Không ai đăng nhập mới được trên website. Khách vẫn mua được không cần tài khoản.'],
+    'GET v1/store/web/me' => ['name' => 'Tài khoản website', 'about' => 'Tên khách và đã nối Zalo chưa', 'auth' => 'web', 'per' => 'ip', 'limit' => 120, 'off' => true,
+        'off_warning' => 'Mục Tài khoản trên website báo lỗi.'],
+    'DELETE v1/store/web/me' => ['name' => 'Khách xóa tài khoản website', 'about' => 'Khách tự xóa tài khoản chưa có đơn', 'auth' => 'web', 'per' => 'ip', 'limit' => 10, 'off' => false,
+        'off_warning' => ''],
+    'POST v1/store/web/logout' => ['name' => 'Đăng xuất website', 'about' => 'Khách đăng xuất mọi máy', 'auth' => 'web', 'per' => 'ip', 'limit' => 30, 'off' => false,
+        'off_warning' => ''],
+    'POST v1/store/web/claim' => ['name' => 'Đưa đơn vào tài khoản', 'about' => 'Khách mua xong mới đăng nhập, lấy đơn vừa đặt vào tài khoản để được điểm', 'auth' => 'web', 'per' => 'ip', 'limit' => 30, 'off' => true,
+        'off_warning' => 'Đơn mua không tài khoản không tính điểm được.'],
+    'POST v1/store/web/link' => ['name' => 'Nối website với Zalo', 'about' => 'Khách gõ mã lấy từ Mini App, gộp đơn và điểm', 'auth' => 'web', 'per' => 'ip', 'limit' => 10, 'off' => true,
+        'off_warning' => 'Khách không nối được tài khoản web với Zalo.'],
+    'POST v1/store/web/orders' => ['name' => 'Đặt hàng trên website', 'about' => 'Tạo đơn bán lẻ, không cần đăng nhập', 'auth' => 'none', 'per' => 'ip', 'limit' => 30, 'off' => true,
+        'off_warning' => 'Không đặt được hàng trên website. Mini App không bị ảnh hưởng.'],
+    'POST v1/store/web/lookup' => ['name' => 'Tra đơn trên website', 'about' => 'Xem đơn bằng mã đơn và số điện thoại', 'auth' => 'none', 'per' => 'ip', 'limit' => 30, 'off' => true,
+        'off_warning' => 'Khách mua không tài khoản không xem được đơn.'],
+    'POST v1/store/web/cancel' => ['name' => 'Khách web tự hủy đơn', 'about' => 'Hủy đơn còn chờ xác nhận bằng mã đơn và số điện thoại', 'auth' => 'none', 'per' => 'ip', 'limit' => 10, 'off' => true,
+        'off_warning' => 'Khách mua không tài khoản phải gọi cửa hàng để hủy.'],
     'POST v1/store/zalo/notify' => ['name' => 'Zalo báo cách thanh toán', 'about' => 'Checkout SDK báo khách chọn trả khi nhận hàng hoặc chuyển khoản', 'auth' => 'none', 'per' => 'ip', 'limit' => 300, 'off' => true,
         'off_warning' => 'Người mua không hoàn tất được bước thanh toán trên Zalo.'],
     'POST v1/auth/logout' => ['name' => 'Đăng xuất', 'about' => 'Hủy phiên trên máy đó', 'auth' => 'none', 'per' => 'ip', 'limit' => 60, 'off' => false, 'off_warning' => ''],

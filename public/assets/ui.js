@@ -266,6 +266,7 @@ function pageHead(title, text, ...actions) {
  * Danh sách: tab lọc theo trạng thái có số đếm, ô tìm tự chạy khi gõ, bảng, phân trang.
  * o: { path, filter: {q, status...}, states: [[key, nhãn, tên số đếm]], search, heads, row(item, reload), empty, nested }
  * loaded(items, reload, data): chạy mỗi khi có trang mới, trước khi vẽ. tools: thanh nút giữa ô tìm và bảng.
+ * picks: {name, label, options: [[giá trị, chữ]]} thêm một ô chọn cạnh ô tìm, ghi vào filter[name].
  */
 async function listBox(o) {
     const box = h('div');
@@ -278,7 +279,7 @@ async function listBox(o) {
         page = data.page;
         o.states.forEach(([key, , count]) => filter.count(key, data.counts[count]));
         o.loaded?.(data.items, load, data);
-        const searching = o.filter.q || o.filter.status;
+        const searching = o.filter.q || o.filter.status || (o.picks && o.filter[o.picks.name]);
         box.replaceChildren(table(o.heads, data.items.map((item) => o.row(item, load)), searching ? 'Không có mục nào khớp. Thử bỏ bớt chữ tìm hoặc chọn tab khác.' : o.empty),
             ...(data.total_pages > 1 ? [h('div', { className: 'bar end' }, h('span', { className: 'muted' }, `Trang ${page} / ${data.total_pages}, ${data.total} mục`),
                 page > 1 && button('Trang trước', () => load(page - 1)), page < data.total_pages && button('Trang sau', () => load(page + 1)))] : []));
@@ -288,8 +289,10 @@ async function listBox(o) {
     let wait;
     const search = h('input', { type: 'search', value: o.filter.q, placeholder: o.search, ariaLabel: o.search,
         oninput: (e) => { e.stopPropagation(); o.filter.q = e.target.value; clearTimeout(wait); wait = setTimeout(go, 250); } });
+    const pick = o.picks && h('select', { ariaLabel: o.picks.label, onchange: (e) => { e.stopPropagation(); o.filter[o.picks.name] = e.target.value; go(); } },
+        o.picks.options.map(([value, text]) => h('option', { value, selected: o.filter[o.picks.name] === value }, text)));
     await load();
-    return { load, page: () => page, nodes: [o.nested ? h('div', { className: 'sub-tabs' }, filter.bar) : filter.bar, h('div', { className: 'search' }, icon('search'), search), ...clean([o.tools]), box] };
+    return { load, page: () => page, nodes: [o.nested ? h('div', { className: 'sub-tabs' }, filter.bar) : filter.bar, ...(pick ? [h('div', { className: 'search-row' }, h('div', { className: 'search' }, icon('search'), search), pick)] : [h('div', { className: 'search' }, icon('search'), search)]), ...clean([o.tools]), box] };
 }
 
 /** Cả trang là một danh sách. Thêm title, text, actions(reload). */

@@ -78,6 +78,7 @@ Khách quét mã QR trên thẻ thì mở Mini App ở Trang chủ. Mọi thẻ 
 | `GET /store/orders?page=&status=` | `getOrders`, mới nhất trước | Có |
 | `GET /store/orders/{code}` | `getOrder` | Có |
 | `POST /store/orders/{code}/cancel` | `cancelOrder` | Có |
+| `POST /store/link-code` | Chưa có màn hình. Mã nối tài khoản web với Zalo, xem [WEBSITE.md](WEBSITE.md) | Có |
 
 Kiểu dữ liệu nằm cuối `api.ts`. Những điều cần biết thêm:
 
@@ -321,7 +322,7 @@ export type Banner = {
   link: { type: "product" | "line" | "points" | "none"; value: string };
 };
 /** topic: herb cỏ cây, remedy bài thuốc dân gian, health sức khỏe; hiện topic_name. image: ảnh bìa, trống là không có. */
-export type ArticleCard = { id: number; topic: string; topic_name: string; title: string; summary: string; image: string; published_at: string };
+export type ArticleCard = { id: number; topic: string; topic_name: string; title: string; summary: string; image: string; published_at: string; updated_at?: string };
 /** blocks: nội dung theo thứ tự. source: nguồn tham khảo, trống thì ẩn. */
 export type Article = ArticleCard & { source: string; blocks: ArticleBlock[] };
 export type ArticleBlock = { type: "heading" | "text"; text: string } | { type: "list"; items: string[] } | { type: "image"; image: string };

@@ -162,6 +162,8 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Thử trên máy khi chưa có Zalo.** Mở trang quản trị bằng địa chỉ trên máy (`http://127.0.0.1:8000/quan-tri`, `localhost` hoặc tên miền `.test`), vào **Bán lẻ → Cài đặt cửa hàng → Đăng nhập thử trên máy**, bấm **Tạo access token thử** rồi dán vào `chay-local.bat` của Mini App. Token đi qua cùng API đăng nhập như token thật; chỉ bước hỏi Zalo được bỏ. Mỗi token là một khách mới. Trên hosting không có nút này và token thử bị từ chối.
 
+**Đơn từ Zalo hay từ Web.** Mỗi đơn có nhãn **Zalo** hoặc **Web** ở danh sách, trong cửa sổ đơn, tin Telegram và file Excel; ô chọn cạnh ô tìm lọc theo nguồn. Tab Khách hàng cũng có nhãn và ô lọc này, kèm loại khách: tài khoản Zalo, tài khoản web, đã nối cả hai, hoặc mua trên web không tài khoản. Đơn có trước khi mở website đều ghi Zalo. Cách nối website: mục **Website bán hàng** trong Cài đặt cửa hàng; API ở [docs/WEBSITE.md](docs/WEBSITE.md).
+
 **Xử lý đơn.** Mở một đơn để in phiếu giao, sửa người nhận (trước khi gửi hàng), ghi mã vận đơn, ghi chú nội bộ, xem ai đã đổi gì lúc nào. Hủy đơn phải chọn lý do, khách thấy lý do này. Đơn đã giao mà khách trả thì bấm **Khách trả hàng**, chọn có cho hàng về kho hay không.
 
 **Xử lý nhiều đơn một lúc.** Ở danh sách đơn, tích các đơn cần làm (ô ở đầu bảng chọn cả trang), rồi bấm **In phiếu giao** hoặc **Xác nhận**. Mỗi phiếu in ra một trang. Trước khi xác nhận, cửa sổ hỏi lại báo có bao nhiêu đơn chưa nhận được tiền. Đơn khách vừa hủy thì được bỏ qua và báo lý do.
@@ -308,12 +310,12 @@ Trang `/quan-tri` dùng các API này. Đăng nhập lấy token, gửi kèm `Au
 | `GET /payments?q=&status=&page=` | Khoản SePay báo về; `status`: `applied`, `store`, `unmatched`, `ignored` |
 | `POST /payments/{id}/apply`, `DELETE /payments/{id}` | Gia hạn từ khoản không khớp: `{"account_id", "months"}`; bỏ qua khoản đó |
 | `POST /payments/{id}/restore`, `POST /payments/{id}/order` | Khôi phục khoản đã bỏ qua; ghi vào đơn bán lẻ: `{"order": "DH2612284731"}` |
-| `GET /store/orders?q=&status=&page=`, `GET`, `PATCH /store/orders/{id}` | Đơn bán lẻ; `status` có thêm `debt` là đã giao, chưa thu tiền |
+| `GET /store/orders?q=&status=&source=&page=`, `GET`, `PATCH /store/orders/{id}` | Đơn bán lẻ; `source`: `zalo`, `web`; `status` có thêm `debt` là đã giao, chưa thu tiền |
 | `GET /store/reviews?q=&status=&page=`, `PATCH /store/reviews/{id}` | Đánh giá của khách; `status`: `low` từ 3 sao trở xuống, `hidden`; ẩn: `{"hidden": true, "reason": "..."}` |
 | `GET /store/articles?q=&status=&page=`, `POST`, `PUT`, `DELETE /store/articles/{id}` | Bài ở trang Tin tức; `status`: `on`, `draft`, hoặc mục `herb`, `remedy`, `health`. Lưu: `topic`, `title`, `plant` (tên cây), `summary`, `image`, `body`, `source`, `active` |
 | `GET /store/articles/plants` | Bài mục Cỏ cây để gắn vào sản phẩm, gửi bằng `article_ids` ở `PUT /products/{id}/retail` |
 | `POST /store/articles/preview` | Đổi `body` thành các khối như Mini App nhận, không lưu |
-| `GET /store/customers?q=&status=&page=` | Khách bán lẻ; `status`: `loyal` khách thân thiết, `away` lâu chưa quay lại, `agreed` đồng ý nhận tin ưu đãi |
+| `GET /store/customers?q=&status=&source=&page=` | Khách bán lẻ; `source`: khách từng đặt ở `zalo` hay `web`; `status`: `loyal` khách thân thiết, `away` lâu chưa quay lại, `agreed` đồng ý nhận tin ưu đãi |
 | `POST /store/customers/contact` | Ghi một lần nhắn khách: `{"buyer", "kind": "thanks"}`, hoặc `"voucher"` kèm `discount`, `min_goods`, `days` để tạo mã tặng riêng, chỉ với khách đã đồng ý, tối đa 2 mã mỗi tháng; trả `coupon`. Không gửi tin |
 | `POST /store/customers/stop` | Đánh dấu khách không muốn nhận tin: `{"buyer", "stopped": true}`; `false` là bỏ dấu đã đánh nhầm, không bỏ được lựa chọn khách tự tắt |
 | `POST /store/customers/erase` | Xóa dữ liệu một khách theo yêu cầu: `{"buyer"}`; trả `orders`, `held` (số đơn còn giữ người nhận theo luật), `held_until` |

@@ -16,6 +16,7 @@ use App\Services\Store;
 use App\Services\StoreCare;
 use App\Services\StoreErasure;
 use App\Services\StoreLoyalty;
+use App\Services\StoreWeb;
 use App\Services\StoreWheel;
 use App\Services\Telegram;
 use App\Services\ZaloMessage;
@@ -39,7 +40,9 @@ class StoreController
     {
         $status = (string) $request->query('status');
         $q = trim((string) $request->query('q'));
-        $orders = StoreOrder::query()->when($request->query('buyer'), fn ($query, $buyer) => $query->where('buyer', $buyer));
+        $source = (string) $request->query('source');
+        $orders = StoreOrder::query()->when($request->query('buyer'), fn ($query, $buyer) => $query->where('buyer', $buyer))
+            ->when(isset(StoreOrder::SOURCES[$source]), fn ($query) => $query->where('source', $source));
         $debt = fn ($query) => $query->where(['status' => 'done', 'payment' => 'unpaid']);        // đã giao mà chưa thu tiền
         $page = $orders->clone()->when($status === 'debt', $debt)->when($status === 'owed', fn ($query) => $query->owed())->when(isset(StoreOrder::STATUSES[$status]), fn ($query) => $query->where('status', $status))
             ->when($q !== '', fn ($query) => $query->search($q))
@@ -59,15 +62,17 @@ class StoreController
     public function customers(Request $request): JsonResponse
     {
         $q = trim((string) $request->query('q'));
-        $page = StoreCare::buyers((string) $request->query('status'), $q)->toBase()->paginate(self::PER_PAGE);
+        $source = (string) $request->query('source');
+        $page = StoreCare::buyers((string) $request->query('status'), $q, $source)->toBase()->paginate(self::PER_PAGE);
         $buyers = collect($page->items())->pluck('buyer')->all();
         $invited = StoreOrder::invited($buyers);
         $contacts = StoreCare::contacts($buyers);
+        $kinds = StoreWeb::kinds($buyers);
         $last = StoreOrder::query()->findMany(collect($page->items())->pluck('last_id'))->keyBy('buyer');
 
         return response()->json(['page' => $page->currentPage(), 'total_pages' => $page->lastPage(), 'total' => $page->total(),
-            'counts' => ['total' => StoreCare::count('', $q), 'loyal' => StoreCare::count('loyal', $q), 'away' => StoreCare::count('away', $q), 'agreed' => StoreCare::count('agreed', $q)],
-            'items' => collect($page->items())->map(fn ($c) => ['buyer' => $c->buyer, 'orders' => (int) $c->orders, 'spent' => (int) $c->spent, 'points' => (int) $c->balance + (int) ($invited[$c->buyer] ?? 0),
+            'counts' => ['total' => StoreCare::count('', $q, $source), 'loyal' => StoreCare::count('loyal', $q, $source), 'away' => StoreCare::count('away', $q, $source), 'agreed' => StoreCare::count('agreed', $q, $source)],
+            'items' => collect($page->items())->map(fn ($c) => ['buyer' => $c->buyer, 'kind' => $kinds[$c->buyer], 'sources' => explode(',', $c->sources), 'orders' => (int) $c->orders, 'spent' => (int) $c->spent, 'points' => (int) $c->balance + (int) ($invited[$c->buyer] ?? 0),
                 'bought' => (int) $c->bought, 'goods' => (int) $c->goods, 'tier' => StoreLoyalty::name((int) $c->goods), 'last_at' => $last[$c->buyer]->created_at->toIso8601String()]
                 + $last[$c->buyer]->only(['name', 'phone']) + ($contacts[$c->buyer] ?? ['stopped' => false, 'stopped_self' => false, 'agreed_at' => null, 'offers_left' => StoreCare::OFFERS_PER_MONTH, 'contact' => null]))->all()]);
     }
@@ -639,7 +644,7 @@ class StoreController
             'free_ship_from' => 'mức miễn phí giao', 'first_discount' => 'số tiền giảm cho đơn đầu tiên', 'first_min' => 'đơn tối thiểu', 'thanks_discount' => 'số tiền giảm của quà cảm ơn', 'thanks_min' => 'đơn tối thiểu của quà cảm ơn', 'thanks_days' => 'hạn dùng quà cảm ơn', 'wheel_days' => 'hạn dùng mã vòng quay', 'wheel_budget' => 'mức chi mỗi tháng của vòng quay', 'wheel_prizes' => 'các giải của vòng quay',
             'wheel_prizes.*.discount' => 'số tiền giảm của giải', 'wheel_prizes.*.min_goods' => 'đơn tối thiểu của giải', 'wheel_prizes.*.rate' => 'tỉ lệ trúng', 'referral_points' => 'điểm giới thiệu', 'referral_min' => 'đơn tối thiểu của bạn được giới thiệu',
             'silver_from' => 'mức hạng Bạc', 'silver_bonus' => 'điểm cộng thêm hạng Bạc', 'gold_from' => 'mức hạng Vàng', 'gold_bonus' => 'điểm cộng thêm hạng Vàng', 'hold_hours' => 'số giờ giữ hàng', 'low_stock' => 'mức sắp hết hàng', 'telegram_token' => 'Bot token', 'telegram_chat' => 'Chat ID',
-            'zalo_app_id' => 'ID ứng dụng Zalo', 'zalo_refresh_token' => 'refresh token', 'zalo_confirmed_id' => 'mã mẫu tin đơn đã xác nhận', 'zalo_shipping_id' => 'mã mẫu tin đơn đã gửi',
+            'zalo_app_id' => 'ID ứng dụng Zalo', 'zalo_refresh_token' => 'refresh token', 'zalo_confirmed_id' => 'mã mẫu tin đơn đã xác nhận', 'zalo_shipping_id' => 'mã mẫu tin đơn đã gửi', 'web_url' => 'địa chỉ website', 'google_client_id' => 'Client ID của Google',
             'shipping_zones.*.name' => 'tên khu vực', 'shipping_zones.*.fee' => 'phí giao của khu vực', 'shipping_zones.*.provinces' => 'tỉnh thành của khu vực', 'shipping_zones.*.provinces.*' => 'tỉnh thành'];
         $data = $request->validate(['enabled' => 'required|boolean', 'sandbox' => 'required|boolean', 'name' => 'nullable|string|max:100', 'logo' => 'nullable|string|max:500',
             'phone' => ['nullable', 'string', 'regex:/^0\d{8,10}$/'], 'shipping_fee' => 'nullable|integer|min:0|max:10000000',
@@ -659,8 +664,11 @@ class StoreController
             'shipping_zones.*.provinces' => 'required|list', 'shipping_zones.*.provinces.*' => ['string', 'distinct:strict', Rule::in(array_column(array_merge(...array_values(config('provinces'))), 0))],
             'auto_confirm' => 'sometimes|boolean', 'telegram_token' => ['nullable', 'string', 'max:200', 'regex:/^\d+:[A-Za-z0-9_-]{20,}$/'], 'telegram_chat' => ['sometimes', 'nullable', 'string', 'regex:/^-?\d{1,20}$/'],
             'zalo_on' => 'sometimes|boolean', 'zalo_app_id' => ['sometimes', 'nullable', 'string', 'regex:/^\d{5,30}$/'], 'zalo_refresh_token' => 'nullable|string|max:2000',
-            'zalo_confirmed_id' => ['sometimes', 'nullable', 'string', 'regex:/^\d{1,20}$/'], 'zalo_shipping_id' => ['sometimes', 'nullable', 'string', 'regex:/^\d{1,20}$/']],
-            ['telegram_token.regex' => 'Bot token không đúng dạng. Chép nguyên dòng token @BotFather gửi, ví dụ 123456:ABC...', 'shipping_zones.*.name.distinct' => 'Có hai khu vực trùng tên. Đặt tên khác nhau.',
+            'zalo_confirmed_id' => ['sometimes', 'nullable', 'string', 'regex:/^\d{1,20}$/'], 'zalo_shipping_id' => ['sometimes', 'nullable', 'string', 'regex:/^\d{1,20}$/'],
+            'web_url' => ['sometimes', 'nullable', 'string', 'max:200', 'regex:#^(https://[a-z0-9.-]+\.[a-z]{2,}|http://(localhost|127\.0\.0\.1))(:\d{1,5})?/?$#i'],
+            'google_client_id' => ['sometimes', 'nullable', 'string', 'max:200', 'regex:/^[a-z0-9-]+\.apps\.googleusercontent\.com$/i']],
+            ['web_url.regex' => 'Địa chỉ website chỉ gồm https và tên miền, ví dụ https://tramoctam.vn.', 'google_client_id.regex' => 'Client ID có đuôi .apps.googleusercontent.com. Chép nguyên dòng ở Google Cloud, mục Credentials.',
+                'telegram_token.regex' => 'Bot token không đúng dạng. Chép nguyên dòng token @BotFather gửi, ví dụ 123456:ABC...', 'shipping_zones.*.name.distinct' => 'Có hai khu vực trùng tên. Đặt tên khác nhau.',
                 'wheel_prizes.*.discount.distinct' => 'Có hai giải vòng quay giảm số tiền bằng nhau. Gộp lại thành một giải.', 'wheel_prizes.*.min_goods.gt' => 'Đơn tối thiểu của mỗi giải vòng quay phải lớn hơn số tiền giảm.',
                 'shipping_zones.*.provinces.required' => 'Có khu vực chưa chọn tỉnh thành. Chọn ít nhất một tỉnh thành, hoặc xóa khu vực đó.',
                 'shipping_zones.*.provinces.*.distinct' => 'Có tỉnh thành nằm ở hai khu vực. Bỏ tỉnh thành đó ở một khu vực.'], $names);
@@ -674,6 +682,9 @@ class StoreController
             } catch (ApiException $e) {
                 throw ValidationException::withMessages(['logo' => $e->getMessage()]);
             }
+        }
+        if (isset($data['web_url'])) {
+            $data['web_url'] = strtolower(rtrim($data['web_url'], '/'));       // trình duyệt gửi Origin viết thường, không có dấu / cuối
         }
         $data['shipping_fee'] = (int) ($data['shipping_fee'] ?? 0);
         $data['point_spend'] = (int) ($data['point_spend'] ?? 0);
@@ -696,7 +707,7 @@ class StoreController
             $data['shipping_zones'] = array_map(fn ($z) => ['name' => $z['name'], 'fee' => (int) $z['fee'], 'provinces' => $z['provinces']], $data['shipping_zones'] ?? []);
         }
         $data = array_map(fn ($v) => $v ?? '', $data);
-        $missing = array_diff_key(array_filter(array_merge(Store::config(), $data), fn ($v) => $v === ''), ['enabled' => 0, 'logo' => 0, 'telegram_token' => 0, 'telegram_chat' => 0, 'zalo_app_id' => 0, 'zalo_confirmed_id' => 0, 'zalo_shipping_id' => 0, 'test_login' => 0]);
+        $missing = array_diff_key(array_filter(array_merge(Store::config(), $data), fn ($v) => $v === ''), ['enabled' => 0, 'logo' => 0, 'telegram_token' => 0, 'telegram_chat' => 0, 'zalo_app_id' => 0, 'zalo_confirmed_id' => 0, 'zalo_shipping_id' => 0, 'web_url' => 0, 'google_client_id' => 0, 'test_login' => 0]);
         if ($data['enabled'] && $missing) {
             throw ApiException::invalid('Muốn mở cửa hàng thì điền thêm: '.implode(', ', array_intersect_key($names, $missing)).'.');
         }

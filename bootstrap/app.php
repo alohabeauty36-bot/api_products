@@ -6,6 +6,7 @@ use App\Http\Middleware\ApiRule;
 use App\Http\Middleware\CheckAppVersion;
 use App\Http\Middleware\LogApi;
 use App\Http\Middleware\Shield;
+use App\Http\Middleware\StoreCors;
 use App\Http\Middleware\TokenAuth;
 use App\Services\ErrorLog;
 use Illuminate\Foundation\Application;
@@ -24,7 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias(['api.rule' => ApiRule::class, 'token' => TokenAuth::class, 'app.version' => CheckAppVersion::class]);
-        $middleware->prepend(LogApi::class);
+        $middleware->prepend([LogApi::class, StoreCors::class]);
         // Lấy đúng IP của khách khi có máy chủ trung gian: nội bộ của hosting, hoặc Cloudflare (cloudflare.com/ips).
         // Chỉ tin các địa chỉ này, nên người ngoài không tự khai IP khác được
         $middleware->trustProxies(at: ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '::1', 'fc00::/7',

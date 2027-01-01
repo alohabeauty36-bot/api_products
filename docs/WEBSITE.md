@@ -1,0 +1,52 @@
+# API cho website bán hàng
+
+Website dùng chung sản phẩm, giá, mã giảm giá, tin tức và đơn hàng với Zalo Mini App. Xem hàng, đánh giá, mã giảm giá, điểm: đọc [ZALO_MINI_APP.md](ZALO_MINI_APP.md), các API đó nhận phiên web như nhận phiên Zalo. File này chỉ ghi phần riêng của web.
+
+## Cài đặt
+
+Trang quản trị, **Bán lẻ → Cài đặt cửa hàng → Website bán hàng**:
+
+- **Địa chỉ website**: máy chủ chỉ cho trình duyệt gọi `/v1/store` từ đúng địa chỉ này (và từ Zalo). Có `www` hay không phải đúng như địa chỉ khách thấy.
+- **Client ID của Google**: tạo ở Google Cloud, loại Web application, Authorized JavaScript origins là địa chỉ website. Không cần Client Secret. Trống thì web không có nút đăng nhập, khách vẫn mua được.
+
+## Ba loại khách
+
+| Khách | `buyer` | Trang quản trị ghi |
+|---|---|---|
+| Đăng nhập Zalo | số Zalo | Tài khoản Zalo |
+| Đăng nhập Google | `web-...` | Tài khoản web |
+| Mua không tài khoản | `khach-...`, tính từ số điện thoại bằng băm có khóa | Mua trên web, không tài khoản |
+
+Nối tài khoản web với Zalo thì `buyer` đổi thành số Zalo, hai bên chung đơn và điểm. Đơn có cờ `source`: `zalo` hoặc `web`, ghi lúc đặt và không đổi về sau.
+
+## API
+
+| API | Việc | Phiên |
+|---|---|---|
+| `GET /store/web` | `{"google_client_id"}` | Không |
+| `POST /store/web/login` | Gửi `credential` là ID token của nút Google, nhận `{"token", "name", "linked"}` | Không |
+| `GET /store/web/me` | `{"name", "linked"}` | Web |
+| `DELETE /store/web/me` | Xóa tài khoản chưa có đơn. Có đơn thì lỗi `HAS_ORDERS`, cửa hàng xóa giúp | Web |
+| `POST /store/web/logout` | Đăng xuất mọi máy | Web |
+| `POST /store/web/orders` | Đặt hàng, cùng dữ liệu gửi như `POST /store/orders` | Tùy |
+| `POST /store/web/lookup` | `{"code", "phone"}`, trả đơn như `GET /store/orders/{code}` | Không |
+| `POST /store/web/cancel` | `{"code", "phone", "reason"}` | Không |
+| `POST /store/web/claim` | `{"code", "claim"}`: đưa đơn vừa đặt không tài khoản vào tài khoản đang đăng nhập | Web |
+| `POST /store/link-code` | Mini App xin mã nối, nhận `{"code", "expires_at"}`, dùng một lần trong 10 phút | Zalo |
+| `POST /store/web/link` | `{"code"}`: nối với Zalo | Web |
+
+- Phiên web dài 30 ngày, gửi ở `Authorization: Bearer`. Không dùng cookie.
+- `claim` chỉ có trong kết quả đặt hàng không tài khoản. Lưu trên máy khách, không đưa lên địa chỉ trang. Không thay bằng mã đơn và số điện thoại được, vì hai thứ này in trên phiếu giao.
+- Khách không tài khoản không đổi điểm, không có ưu đãi đơn đầu tiên, và không có điểm giới thiệu. Điểm của đơn chỉ dùng được sau khi đưa đơn vào tài khoản.
+- Tra sai 10 lần trong một giờ cho một số điện thoại thì bị chặn một giờ. Mỗi địa chỉ IP đặt tối đa 20 đơn không tài khoản mỗi giờ.
+- Đơn web luôn có `checkout` là `null`, vì không đi qua Checkout SDK của Zalo.
+
+| HTTP | `code` | Web làm gì |
+|---|---|---|
+| 401 | `GOOGLE_LOGIN_FAILED` | Hiện `message`, cho bấm đăng nhập lại |
+| 503 | `GOOGLE_LOGIN_OFF`, `GOOGLE_UNREACHABLE` | Hiện `message`, khách vẫn mua được |
+| 409 | `ALREADY_LINKED`, `ZALO_TAKEN`, `HAS_ORDERS` | Hiện `message` |
+
+## Dữ liệu cá nhân
+
+Bảng `store_accounts` chỉ có tên (mã hóa) và băm có khóa của mã tài khoản Google. Không lưu email, ảnh đại diện. Xóa dữ liệu khách (`StoreErasure`) và xóa dữ liệu test (`StoreTestData`) đều xóa bảng này.

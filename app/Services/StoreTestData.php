@@ -51,7 +51,7 @@ class StoreTestData
             $payments = DB::table('payments')->where(fn ($w) => $w->whereIn('store_order_id', $ids)->orWhereIn('id', $loose))->delete();
             $reviews = StoreReview::query()->whereIn('buyer', $buyers)->delete();
             StoreCoupon::query()->where(fn ($w) => $w->whereIn('buyer', $buyers)->orWhereIn('order_id', $ids))->delete();
-            foreach (['store_referrals', 'store_contacts'] as $table) {
+            foreach (['store_referrals', 'store_contacts', 'store_accounts'] as $table) {
                 DB::table($table)->whereIn('buyer', $buyers)->delete();
             }
             DB::table('store_spins')->whereIn('order_id', $ids)->delete();
