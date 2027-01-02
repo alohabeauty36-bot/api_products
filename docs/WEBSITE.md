@@ -4,7 +4,7 @@ Website dùng chung sản phẩm, giá, mã giảm giá, tin tức và đơn hà
 
 ## Cài đặt
 
-Trang quản trị, **Bán lẻ → Cài đặt cửa hàng → Website bán hàng**:
+Trang quản trị, **Bán lẻ → Cài đặt cửa hàng → Kết nối**:
 
 - **Địa chỉ website**: máy chủ chỉ cho trình duyệt gọi `/v1/store` từ đúng địa chỉ này (và từ Zalo). Có `www` hay không phải đúng như địa chỉ khách thấy.
 - **Client ID của Google**: tạo ở Google Cloud, loại Web application, Authorized JavaScript origins là địa chỉ website. Không cần Client Secret. Trống thì web không có nút đăng nhập, khách vẫn mua được.

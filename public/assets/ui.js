@@ -245,6 +245,15 @@ function tabs(items, start, onchange) {
     return self;
 }
 
+/** Phần đang mở của từng form dài, để lưu xong form vẽ lại vẫn đứng đúng chỗ. */
+const openParts = {};
+/** Chia form dài thành tab con, vẫn lưu chung một nút. groups: [[mã, nhãn, các ô]]. */
+function parts(name, groups) {
+    const items = groups.map(([key, label, nodes]) => ({ key, label, part: h('div', {}, clean(nodes)) }));
+    const view = tabs(items, openParts[name], (key) => { openParts[name] = key; });
+    return [h('div', { className: 'sub-tabs parts' }, view.bar), ...items.map((it) => it.part)];
+}
+
 // ------------------------------------------------------------------ bảng, danh sách
 /** rows: mảng ô, hoặc { cells, open } để bấm cả dòng. */
 function table(heads, rows, empty) {
