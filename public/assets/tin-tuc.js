@@ -54,14 +54,14 @@ function articleDialog(a, reload) {
         field('Link ảnh bìa', 'image', a.image, { maxLength: 500, hint: 'Không bắt buộc. File trên Drive phải chia sẻ cho Bất kỳ ai có đường liên kết' })),
     field('Tiêu đề', 'title', a.title, { required: true, maxLength: 150, placeholder: 'Cây tía tô: đặc điểm và cách dùng trong bếp' }),
     slugField(a.slug, 'tiêu đề'),
-    field('Tóm tắt', 'summary', a.summary, { maxLength: 300, hint: 'Một, hai câu hiện dưới tiêu đề ở danh sách' }),
+    field('Tóm tắt', 'summary', a.summary, { maxLength: 300, hint: 'Một, hai câu hiện dưới tiêu đề ở danh sách và trên Google. Mỗi bài nên viết khác nhau' }),
     ...writeField('Nội dung', 'body', a.body, { required: true, hint: 'Để một dòng trống là sang đoạn mới. Dòng có dấu ## ở đầu là tiêu đề mục, dấu - ở đầu là một ý.' },
         () => [h('p', { className: 'muted' }, TOPICS[box.elements.topic.value]), h('h1', {}, box.elements.title.value || 'Chưa có tiêu đề')]),
     field('Nguồn tham khảo', 'source', a.source, { maxLength: 300, hint: 'Tên sách, bài viết hoặc người đã hỏi. Khách thấy ở cuối bài. Nên có với bài thuốc và bài về sức khỏe' }),
     checkbox('Đăng lên Mini App', 'active', a.active, 'Chưa tích thì lưu làm bản nháp, khách chưa thấy.')], 'Lưu bài viết', async (data) => {
-        await api(a.id ? 'PUT' : 'POST', `/store/articles${a.id ? `/${a.id}` : ''}`, data);
+        const saved = await api(a.id ? 'PUT' : 'POST', `/store/articles${a.id ? `/${a.id}` : ''}`, data);
         delete box.dataset.dirty;
-        await done(data.active ? 'Đã đăng bài viết' : 'Đã lưu bản nháp');
+        await done(`${data.active ? 'Đã đăng bài viết' : 'Đã lưu bản nháp'}${saved.same_summary ? `. Tóm tắt đang giống bài "${saved.same_summary}", nên viết câu khác để Google phân biệt hai bài` : ''}`);
     }, a.id ? [button('Xóa', async () => {
         if (!(await ask('Xóa bài viết này?', 'Bài xóa rồi không lấy lại được. Muốn ẩn tạm thì bỏ tích Đăng lên Mini App.', 'Xóa', true))) return;
         await api('DELETE', `/store/articles/${a.id}`);

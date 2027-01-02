@@ -24,6 +24,13 @@ class StoreArticleTest extends TestCase
             'body' => 'Lá tía tô có mùi thơm.', 'source' => null, 'active' => true], $this->adminHeaders());
     }
 
+    public function test_nhac_khi_tom_tat_giong_bai_khac(): void
+    {
+        $this->article(['summary' => 'Đất và nắng.'])->assertOk()->assertJsonPath('same_summary', null);
+        $two = $this->article(['title' => 'Cây sen', 'summary' => 'Đất và nắng.'])->assertOk()->assertJsonPath('same_summary', 'Cây tía tô')->json('id');
+        $this->article(['title' => 'Cây sen', 'summary' => null], $two)->assertOk()->assertJsonPath('same_summary', null);
+    }
+
     public function test_noi_dung_doi_thanh_tung_khoi(): void
     {
         $body = "Đoạn một\ndòng hai\n\nĐoạn hai\n## Cách dùng\n- Rửa sạch\n- <b>Để ráo</b>\n\n[ảnh] https://drive.google.com/open?id=1LaTiaToTuoi\n-5 độ vẫn sống";

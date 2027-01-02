@@ -314,8 +314,9 @@ async function showCategories(box) {
     const draw = (list) => box.replaceChildren(
         h('div', { className: 'head' }, h('p', { className: 'muted' }, 'Thanh chọn loại hàng ở trang chủ Mini App, đứng sau mục Tất cả. Muốn xếp sản phẩm vào danh mục thì mở sản phẩm ở tab Sản phẩm.'),
             button('Thêm danh mục', () => categoryDialog({ position: list.reduce((top, c) => Math.max(top, c.position), 0) + 1 }, draw), 'primary')),
-        table(['Tên danh mục', 'Số sản phẩm', 'Thứ tự', 'Trên Mini App'], list.map((c) => ({ open: () => categoryDialog(c, draw), cells: [link(c.name, () => categoryDialog(c, draw)), num(c.products), num(c.position),
-            c.visible ? tag('Đang hiện', 'ok') : h('td', {}, tag('Chưa hiện', 'warn'), sub('Chưa có sản phẩm nào khách thấy được'))] })), 'Chưa có danh mục nào. Mini App xếp mọi sản phẩm vào mục Khác.'));
+        table(['Tên danh mục', 'Số sản phẩm', 'Thứ tự', 'Trên Mini App', 'Nội dung website'], list.map((c) => ({ open: () => categoryDialog(c, draw), cells: [link(c.name, () => categoryDialog(c, draw)), num(c.products), num(c.position),
+            c.visible ? tag('Đang hiện', 'ok') : h('td', {}, tag('Chưa hiện', 'warn'), sub('Chưa có sản phẩm nào khách thấy được')),
+            c.web_intro ? tag('Đã viết', 'ok') : tag('Chưa viết')] })), 'Chưa có danh mục nào. Mini App xếp mọi sản phẩm vào mục Khác.'));
     draw((await api('GET', '/store/categories')).items);
 }
 
@@ -323,11 +324,20 @@ async function showCategories(box) {
 const slugField = (slug, from, name = 'slug') => field('Đường dẫn trên website', name, slug, { maxLength: 120, autocapitalize: 'none', spellcheck: false, placeholder: 'tra-dinh-lang',
     hint: slug ? `Đang là ${settings.store?.web_url || ''}/${slug}.html. Gõ có dấu cũng được. Đổi xong thì xuất lại web để link mới mở được, link cũ tự chuyển sang.` : `Bỏ trống thì tự đặt theo ${from}` });
 
+/** Phần chỉ website dùng của danh mục. Ô nào trống thì web tự ghi theo tên và hàng trong danh mục. */
+const categoryWeb = (c, name) => [h('p', { className: 'muted' }, 'Khách hay tìm theo loại hàng, nên trang danh mục dễ được Google đưa lên nhất. Lưu xong thì xuất lại web để khách và Google thấy.'),
+    field('Tiêu đề trên Google', 'web_title', c.web_title, { maxLength: 60, placeholder: 'Trà hoa, trà thảo mộc túi lọc', hint: 'Dòng chữ xanh trên Google. Ghi loại hàng như khách hay tìm, tên cửa hàng tự thêm phía sau. Bỏ trống thì dùng tên danh mục' }),
+    field('Mô tả trên Google', 'web_description', c.web_description, { type: 'textarea', rows: 3, maxLength: 200, hint: 'Một, hai câu dưới tiêu đề, dài khoảng 150 chữ cái. Bỏ trống thì web ghi số món, giá thấp nhất và tên vài món' }),
+    ...writeField('Đoạn giới thiệu', 'web_intro', c.web_intro, { maxLength: 5000, hint: 'Hiện dưới danh sách sản phẩm. Nên viết 100 đến 300 từ: có những loại nào, khác nhau ra sao, chọn thế nào. Dòng có dấu ## ở đầu là tiêu đề mục, dấu - là một ý.' }, () => h('h1', {}, name() || 'Danh mục')),
+    h('p', { className: 'muted' }, 'Đừng viết trà chữa bệnh hay thay thuốc: trà là thực phẩm, viết vậy là vi phạm quy định quảng cáo.')];
+
 function categoryDialog(c, draw) {
-    const dlg = dialog(c.id ? c.name : 'Thêm danh mục');
+    if (!c.id) delete openParts['danh-muc'];      // thêm mới thì bắt đầu từ ô tên
+    const dlg = dialog(c.id ? c.name : 'Thêm danh mục', { tall: true });
     const done = (res, text) => { dlg.close(); draw(res.items); toast(text); };
-    const box = form([h('div', { className: 'grid' }, field('Tên danh mục', 'name', c.name, { required: true, maxLength: 40, placeholder: 'Bánh kẹo', hint: 'Khách thấy tên này. Nên ngắn, 1 đến 3 từ' }),
-        field('Thứ tự', 'position', c.position, { type: 'number', required: true, min: 1, hint: 'Số nhỏ đứng trước' }), slugField(c.slug, 'tên danh mục'))], 'Lưu danh mục', async (data) => {
+    const box = form(parts('danh-muc', [['chung', 'Thông tin chung', [h('div', { className: 'grid' }, field('Tên danh mục', 'name', c.name, { required: true, maxLength: 40, placeholder: 'Bánh kẹo', hint: 'Khách thấy tên này. Nên ngắn, 1 đến 3 từ' }),
+        field('Thứ tự', 'position', c.position, { type: 'number', required: true, min: 1, hint: 'Số nhỏ đứng trước' }), slugField(c.slug, 'tên danh mục'))]],
+    ['web', 'Nội dung website', categoryWeb(c, () => box.elements.name.value)]]), 'Lưu danh mục', async (data) => {
         const res = await api(c.id ? 'PUT' : 'POST', `/store/categories${c.id ? `/${c.id}` : ''}`, data);
         delete box.dataset.dirty;
         done(res, 'Đã lưu danh mục');

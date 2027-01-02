@@ -236,8 +236,20 @@ class StoreController
     public function saveCategory(Request $request, ?int $category = null): JsonResponse
     {
         $order = 'Thứ tự là số từ 1.';
-        $data = $request->validate(['name' => 'required|string|max:40', 'position' => 'required|integer|min:1|max:1000000', 'slug' => 'sometimes|nullable|string|max:120'],
-            ['position.required' => $order, 'position.integer' => $order, 'position.min' => $order], ['name' => 'tên danh mục', 'position' => 'thứ tự', 'slug' => 'đường dẫn']);
+        $data = $request->validate(['name' => 'required|string|max:40', 'position' => 'required|integer|min:1|max:1000000', 'slug' => 'sometimes|nullable|string|max:120',
+            'web_title' => 'sometimes|nullable|string|max:60', 'web_description' => 'sometimes|nullable|string|max:200', 'web_intro' => 'sometimes|nullable|string|max:5000'],
+            ['position.required' => $order, 'position.integer' => $order, 'position.min' => $order],
+            ['name' => 'tên danh mục', 'position' => 'thứ tự', 'slug' => 'đường dẫn', 'web_title' => 'tiêu đề trên Google', 'web_description' => 'mô tả trên Google', 'web_intro' => 'đoạn giới thiệu']);
+        foreach (array_intersect(['web_title', 'web_description'], array_keys($data)) as $key) {
+            $data[$key] = (string) $data[$key];
+        }
+        if (isset($data['web_intro'])) {
+            try {
+                $data['web_intro'] = StoreArticle::cleanBody($data['web_intro']);
+            } catch (ApiException $e) {
+                throw ValidationException::withMessages(['web_intro' => $e->getMessage()]);
+            }
+        }
         $slug = array_key_exists('slug', $data) ? (string) $data['slug'] : null;
         unset($data['slug']);
         $all = DB::table('store_categories')->pluck('name', 'id');
