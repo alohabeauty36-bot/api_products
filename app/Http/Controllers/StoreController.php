@@ -9,6 +9,7 @@ use App\Models\StoreCoupon;
 use App\Models\StoreOrder;
 use App\Models\StoreReview;
 use App\Models\StoreVariant;
+use App\Services\IpGuard;
 use App\Services\MediaLink;
 use App\Services\Store;
 use App\Services\StoreProductWeb;
@@ -343,7 +344,7 @@ class StoreController
                     Store::tellZalo($order, -1);
                 }
                 Telegram::send("Khách đã hủy đơn {$order->code}. Lý do: {$order->cancel_reason}.".match (true) {
-                    $order->payment === 'paid' => ' Đơn đã thu tiền, cần chuyển trả khách '.number_format($order->total, 0, ',', '.').'đ rồi bấm Đã hoàn tiền: '.url('quan-tri#store/don-hang'),
+                    $order->payment === 'paid' => ' Đơn đã thu tiền, cần chuyển trả khách '.number_format($order->total, 0, ',', '.').'đ rồi bấm Đã hoàn tiền: '.Telegram::adminPage('store/don-hang', 'Bán lẻ, tab Đơn hàng'),
                     $order->method === 'bank' => ' Đơn chuyển khoản chưa ghi nhận tiền, kiểm tra app ngân hàng xem khách đã chuyển chưa.',
                     default => '',
                 });
@@ -455,7 +456,7 @@ class StoreController
         $create = fn () => DB::transaction(fn () => $this->create($buyer, $data), 3);
         if (! $order = $old()) {
             self::checkProvince($data);
-            if ($guest && ! RateLimiter::attempt('store-guest:'.$request->ip(), self::GUEST_PER_HOUR, fn () => true, 3600)) {
+            if ($guest && ! RateLimiter::attempt('store-guest:'.IpGuard::key((string) $request->ip()), self::GUEST_PER_HOUR, fn () => true, 3600)) {
                 throw new ApiException(429, 'RATE_LIMITED', 'Mạng này vừa đặt nhiều đơn không tài khoản. Đăng nhập rồi đặt tiếp, hoặc gọi cửa hàng.');
             }
             // Từng đơn một cho mỗi khách, không thì nhiều đơn gửi cùng lúc đều thấy chưa đủ số đơn chờ tối đa
@@ -508,7 +509,7 @@ class StoreController
             $lines[] = "- {$i['name']} x {$i['quantity']}".($left !== null && $left <= $low ? " (kho còn $left)" : '');
         }
 
-        return implode("\n", [...$lines, 'Xử lý: '.url('quan-tri#store/don-hang')]);
+        return implode("\n", [...$lines, 'Xử lý: '.Telegram::adminPage('store/don-hang', 'Bán lẻ, tab Đơn hàng')]);
     }
 
     private function create(string $buyer, array $data): StoreOrder

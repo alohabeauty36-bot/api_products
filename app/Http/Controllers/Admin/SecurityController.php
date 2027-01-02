@@ -8,6 +8,7 @@ use App\Models\Setting;
 use App\Models\Token;
 use App\Services\IpGuard;
 use App\Services\Security;
+use App\Services\Telegram;
 use App\Services\Totp;
 use App\Services\Vault;
 use Illuminate\Http\JsonResponse;
@@ -147,6 +148,7 @@ class SecurityController
             $check((bool) Security::get('require_signature'), 'App phải ký từng lượt gọi', 'Bật ở tab Chống tấn công. Tắt thì người lấy được token gọi được API từ máy khác.'),
             $check((bool) Security::get('auto_block'), 'Tự chặn nơi gọi sai liên tục', 'Bật ở tab Chống tấn công.'),
             $check(! config('app.debug'), 'Không lộ chi tiết lỗi ra ngoài', 'Đặt APP_DEBUG=false trong file .env.'),
+            $check(parse_url(Telegram::baseUrl(), PHP_URL_HOST) === $request->getHost(), 'Địa chỉ máy chủ đã khai đúng', 'Đặt APP_URL='.$request->getSchemeAndHttpHost().' trong file .env, để tin Telegram báo đơn có link mở trang này.'),
             $check(config('shoppe.setup_key') === '', 'Trang cài đặt đã đóng', 'Xóa trống dòng SETUP_KEY= trong file .env.'),
             $check($saved === $print, 'Khóa mã hóa dữ liệu khách còn nguyên', 'File storage/app/khoa-ma-hoa.php đã bị thay. Chép lại file từ bản sao lưu, nếu không họ tên và ghi chú của khách không đọc được.'),
             $check(Vault::private() !== false, 'Chỉ phần mềm đọc được file khóa', 'Đặt quyền 600 cho storage/app/khoa-ma-hoa.php trong trình quản lý file của hosting.'),

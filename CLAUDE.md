@@ -22,5 +22,6 @@ API tài khoản, kho sản phẩm và trang quản trị cho app Windows ở re
 - Thông tin cá nhân của khách lưu qua cast `Sealed` (mã hóa bằng `Vault`), nên không `where`/`like` trên cột đó được. Tìm đơn theo số điện thoại qua `store_orders.phone_key` (`StoreOrder::phoneKey`, băm có khóa bằng `Vault::index`); xóa dữ liệu khách thì xóa cả cột này. Không đưa file khóa `storage/app/khoa-ma-hoa.php` vào git.
 - Sao lưu: `Backup` ghi mọi bảng vào zip khóa AES-256; bảng mới tự có mặt, bảng nào chỉ chứa nhật ký hay phiên thì thêm vào danh sách bỏ dữ liệu ở đó.
 - Nhắn Zalo cho khách: `ZaloMessage`, mặc định tắt vì mỗi tin tốn tiền. Refresh token chỉ dùng được một lần nên luôn đổi trong khóa dòng `settings.zalo_oa`. Thêm thông tin gửi cho Zalo thì sửa cả chính sách bảo mật bên `zalo-app-mini`.
+- Giới hạn số lần thử mật khẩu, mã xác minh, mã đơn: dùng `Attempts::take` (đếm trước khi kiểm tra). Đếm theo IP thì qua `IpGuard::key`. Link trong tin gửi ra ngoài lấy từ `APP_URL` (`Telegram::adminPage`), không dùng `url()` vì người gọi khai được tên miền giả.
 - Không ghi mật khẩu, token, khóa Google vào log. Lượt gọi API ghi ở `ApiLog` (sau khi đã trả lời), lỗi 500 ghi ở `ErrorLog`; ghi hỏng thì bỏ qua, không làm hỏng API.
 - Test: `vendor/bin/phpunit` (cần database `shoppe_test`).

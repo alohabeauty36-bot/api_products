@@ -18,14 +18,15 @@ class LoginService
         $data = $request->validate(['username' => 'required|string|max:100', 'password' => 'required|string|max:200']);
         $username = AdminAccount::normalize($data['username']);
         $request->attributes->set('tried', $username);      // cho nhật ký, kể cả khi bị từ chối
+        $ip = IpGuard::key((string) $request->ip());
+        $seconds = config('shoppe.login_minutes') * 60;
         $keys = [
-            'login:'.sha1($username.'|'.$request->ip()) => config('shoppe.login_tries'),
-            'login-ip:'.$request->ip() => config('shoppe.login_tries') * 10,     // một máy dò nhiều tên
+            'login:'.sha1($username.'|'.$ip) => config('shoppe.login_tries'),
+            'login-ip:'.$ip => config('shoppe.login_tries') * 10,     // một máy dò nhiều tên
         ];
         foreach ($keys as $key => $max) {
-            if (RateLimiter::tooManyAttempts($key, $max)) {
-                $minutes = max(1, (int) ceil(RateLimiter::availableIn($key) / 60));
-                throw new ApiException(429, 'RATE_LIMITED', "Thử sai quá nhiều lần. Chờ $minutes phút rồi thử lại.");
+            if (! Attempts::take($key, $max, $seconds)) {
+                throw new ApiException(429, 'RATE_LIMITED', 'Thử sai quá nhiều lần. Chờ '.Attempts::minutesLeft($key).' phút rồi thử lại.');
             }
         }
 
@@ -33,12 +34,11 @@ class LoginService
         // Tên không có vẫn băm một lần, để thời gian trả lời không lộ tên nào có thật
         $ok = Hash::check($data['password'], $account?->password_hash ?? self::DUMMY_HASH);
         if (! $account || ! $ok) {
-            foreach (array_keys($keys) as $key) {
-                RateLimiter::hit($key, config('shoppe.login_minutes') * 60);
-            }
             throw new ApiException(401, 'INVALID_CREDENTIALS', 'Sai tên đăng nhập hoặc mật khẩu.');
         }
-        RateLimiter::clear(array_key_first($keys));
+        [$mine, $all] = array_keys($keys);
+        RateLimiter::clear($mine);
+        Attempts::giveBack($all, $seconds);      // đăng nhập đúng thì không tính
 
         return $account;
     }

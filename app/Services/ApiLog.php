@@ -38,7 +38,7 @@ class ApiLog
             if ((($admin && $request->isMethodSafe()) || $route === 'v1/app/errors') && $status < 400) {
                 return;
             }
-            if (! $account && ! RateLimiter::attempt('log:'.$request->ip(), self::ANONYMOUS_PER_MINUTE, fn () => true)) {
+            if (! $account && ! RateLimiter::attempt('log:'.IpGuard::key((string) $request->ip()), self::ANONYMOUS_PER_MINUTE, fn () => true)) {
                 return;
             }
             self::insert([self::who($request, $account) + [
