@@ -33,7 +33,7 @@ async function productDialog(id, reload, tab = '', retailOnly = false) {
         field('Thư mục Google Drive', 'drive_folder', p.drive_folder_id && `https://drive.google.com/drive/folders/${p.drive_folder_id}`, { placeholder: 'https://drive.google.com/drive/folders/...', hint: 'Bên trong có 3 thư mục con: anh-dai-dien, anh-san-pham, video' }),
         checkbox('Đang bán', 'active', p.active, 'Bỏ tích là ẩn khỏi cả App Shoppe và Mini App'),
         checkbox('Chỉ bán trên Mini App', 'retail_only', p.retail_only, 'Không gửi cho khách dùng App Shoppe để đăng Shopee'),
-        !id && can('catalog') && h('div', {}, h('h3', {}, 'Bán trên Zalo Mini App'), h('p', { className: 'muted' }, 'Không bán lẻ thì bỏ trống. Sửa lại được ở tab Bán lẻ. Khách thấy sản phẩm sau khi có tên và mô tả.'), retailFields(p, categories, plants)));
+        !id && can('catalog') && h('div', {}, h('h3', {}, 'Bán trên Zalo Mini App'), h('p', { className: 'muted' }, 'Không bán lẻ thì bỏ trống. Sửa lại được ở tab Bán lẻ. Khách thấy sản phẩm sau khi có tên và mô tả.'), retailFields(p, categories), plantFields([], plants)));
     const detail = h('div', {}, grid(text('Thương hiệu', 'brand', { maxLength: 80 }), text('Xuất xứ', 'origin', { maxLength: 80, placeholder: 'Việt Nam' }), text('Hạn sử dụng', 'shelf_life', { placeholder: '12 tháng' }),
         text('Quy cách', 'pack_spec', { placeholder: '30 gói x 3 gam' }), text('Tổ chức sản xuất', 'maker_name', { maxLength: 80 }), text('Địa chỉ sản xuất', 'maker_address', { maxLength: 80 })),
     text('Thành phần', 'ingredients', { type: 'textarea' }),

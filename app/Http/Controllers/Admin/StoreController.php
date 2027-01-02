@@ -13,6 +13,7 @@ use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Payment;
 use App\Services\Store;
+use App\Services\StoreProductWeb;
 use App\Services\StoreSlug;
 use App\Services\StoreCare;
 use App\Services\StoreErasure;
@@ -489,12 +490,13 @@ class StoreController
         $retail = DB::table('store_products')->get()->keyBy('product_id');
         $variants = StoreVariant::query()->orderBy('position')->get()->groupBy('product_id');
         $articles = DB::table('store_product_articles')->orderBy('position')->get()->groupBy('product_id');
+        $web = DB::table('store_product_web')->get()->keyBy('product_id');
         $categories = DB::table('store_categories')->pluck('name', 'id');
         $low = Store::config()['low_stock'];
         $all = Product::query()->withCurrentContents()
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereAny(['id', 'sku'], 'like', $like)
                 ->orWhereHas('contents', fn ($c) => $c->where('name', 'like', $like))))
-            ->orderBy('id')->get()->map(function (Product $p) use ($retail, $variants, $articles, $categories, $low) {
+            ->orderBy('id')->get()->map(function (Product $p) use ($retail, $variants, $articles, $web, $categories, $low) {
                 $name = $p->currentContents()->first()?->name;
                 $sale = $retail[$p->id] ?? null;
                 $kinds = $variants[$p->id] ?? collect();
@@ -509,6 +511,7 @@ class StoreController
                     'product_line' => (string) $p->product_line, 'category' => $categories[$sale?->category_id] ?? '',
                     'retail_only' => $p->retail_only,
                     'retail' => $sale ? self::retail($sale, $kinds, $articles[$p->id] ?? collect()) : null,
+                    'web' => StoreProductWeb::form($web[$p->id] ?? null),
                     'low' => $sale && $problem === '' && $sale->stock > 0 && ($sale->stock <= $low || $kinds->contains('stock', '<=', $low)),
                     'state' => match (true) {
                         ! $sale => 'none',
@@ -543,21 +546,25 @@ class StoreController
             'slug' => 'sometimes|nullable|string|max:120', 'article_ids' => 'sometimes|list|max:'.StoreArticle::MAX_PLANTS, 'article_ids.*' => 'integer|distinct',
             'variant_name' => 'nullable|string|max:30', 'variants' => 'sometimes|list|max:'.StoreVariant::MAX, 'variants.*.id' => 'nullable|integer|distinct',
             'variants.*.name' => 'required|string|max:40|distinct:ignore_case', 'variants.*.price' => 'required|integer|min:1000|max:1000000000',
-            'variants.*.sale_price' => 'nullable|integer|min:1000|lt:variants.*.price', 'variants.*.stock' => 'required|integer|min:0|max:1000000', 'variants.*.stock_was' => 'nullable|integer|min:0'],
+            'variants.*.sale_price' => 'nullable|integer|min:1000|lt:variants.*.price', 'variants.*.stock' => 'required|integer|min:0|max:1000000', 'variants.*.stock_was' => 'nullable|integer|min:0'] + StoreProductWeb::RULES,
             ['category_id' => 'Danh mục này đã bị xóa. Đóng cửa sổ rồi mở lại để chọn danh mục khác.', 'sale_price.lt' => 'Giá khuyến mãi phải thấp hơn giá bán lẻ.',
                 'variants.*.name.distinct' => 'Có hai phân loại trùng tên. Đặt tên khác nhau.', 'variants.*.sale_price.lt' => 'Giá khuyến mãi của phân loại phải thấp hơn giá bán của loại đó.',
                 'article_ids.max' => 'Mỗi sản phẩm gắn tối đa '.StoreArticle::MAX_PLANTS.' bài về thảo mộc. Bỏ tích bớt rồi lưu lại.',
-                'sale_until' => 'Ngày hết khuyến mãi phải từ hôm nay trở đi. Bỏ trống nếu chưa định ngày.'],
+                'sale_until' => 'Ngày hết khuyến mãi phải từ hôm nay trở đi. Bỏ trống nếu chưa định ngày.',
+                'faqs.max' => 'Mỗi sản phẩm có tối đa '.StoreProductWeb::MAX_FAQS.' câu hỏi. Xóa bớt rồi lưu lại.'],
             ['slug' => 'đường dẫn', 'price' => 'giá bán lẻ', 'stock' => 'tồn kho', 'sale_price' => 'giá khuyến mãi', 'variant_name' => 'tên nhóm phân loại', 'variants' => 'phân loại', 'variants.*.name' => 'tên phân loại',
-                'variants.*.price' => 'giá của phân loại', 'variants.*.sale_price' => 'giá khuyến mãi của phân loại', 'variants.*.stock' => 'tồn kho của phân loại']);
+                'variants.*.price' => 'giá của phân loại', 'variants.*.sale_price' => 'giá khuyến mãi của phân loại', 'variants.*.stock' => 'tồn kho của phân loại',
+                'web_description' => 'mô tả riêng cho website', 'faqs' => 'câu hỏi thường gặp', 'faqs.*.q' => 'câu hỏi', 'faqs.*.a' => 'câu trả lời']);
+        $web = StoreProductWeb::clean($data);
         $variants = $data['variants'] ?? null;
         $articles = $data['article_ids'] ?? null;
         $slug = array_key_exists('slug', $data) ? (string) $data['slug'] : null;
-        unset($data['variants'], $data['article_ids'], $data['slug']);
+        unset($data['variants'], $data['article_ids'], $data['slug'], $data['web_description'], $data['faqs']);
         $data['variant_name'] = $variants ? (string) ($data['variant_name'] ?? '') : '';
         if ($variants || ($data['price'] ?? null) !== null) {
             DB::transaction(fn () => StoreSlug::save(StoreSlug::PRODUCT, $product->id, $slug, $product->id));       // sai đường dẫn thì dừng trước khi đổi giá, kho
         }
+        StoreProductWeb::save($product->id, $web);
         if ($variants) {
             $this->saveVariants($product, $data, $variants);
         } elseif (($data['price'] ?? null) === null) {

@@ -11,6 +11,7 @@ use App\Models\StoreReview;
 use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Store;
+use App\Services\StoreProductWeb;
 use App\Services\StoreSlug;
 use App\Services\StoreCare;
 use App\Services\StoreLoyalty;
@@ -153,7 +154,8 @@ class StoreController
         $p = $this->onSale()->find($id) ?? throw ApiException::notFound('Sản phẩm này không còn bán. Bạn xem sản phẩm khác nhé.');
 
         return response()->json($this->card($p) + ['description' => Product::firstVariant($p->currentContents()->first()->description),
-            'images' => $this->photos($p), 'plants' => StoreArticle::query()->ofProduct($p->id)->where('active', true)->get()->map->plantCard()->all()]
+            'images' => $this->photos($p), 'plants' => StoreArticle::query()->ofProduct($p->id)->where('active', true)->get()->map->plantCard()->all(),
+            'web' => StoreProductWeb::toApi($p->id)]
             + array_map(strval(...), $p->only(['ingredients', 'pack_spec', 'weight', 'brand', 'origin', 'shelf_life', 'maker_name', 'maker_address'])));
     }
 

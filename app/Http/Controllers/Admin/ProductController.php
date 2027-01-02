@@ -9,6 +9,7 @@ use App\Models\ProductContent;
 use App\Models\ProductMedia;
 use App\Services\DriveSync;
 use App\Services\MediaLink;
+use App\Services\StoreProductWeb;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -198,6 +199,7 @@ class ProductController
             'contents' => (object) $p->contents->groupBy('batch_id')
                 ->map(fn ($rows) => $rows->map->only(['name', 'description']))->all(),
             'media' => $media,
-            'retail' => ($sale = DB::table('store_products')->where('product_id', $id)->first()) ? StoreController::retail($sale) : null];
+            'retail' => ($sale = DB::table('store_products')->where('product_id', $id)->first()) ? StoreController::retail($sale) : null,
+            'web' => StoreProductWeb::form(DB::table('store_product_web')->where('product_id', $id)->first())];
     }
 }

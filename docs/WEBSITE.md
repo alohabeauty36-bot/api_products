@@ -27,6 +27,12 @@ Mọi trang web một cấp, đuôi `.html`, ví dụ `tenmien.vn/tra-dinh-lang.
 - Ba loại dùng chung bảng `store_slugs` nên không trùng nhau, và không trùng trang có sẵn của web (`StoreSlug::PAGES`, khớp `PAGES` ở `src/lib/utils/urls.ts` bên `web-tra-moc-tam`).
 - Đổi tên không đổi đường dẫn. Đổi đường dẫn thì đường dẫn cũ được giữ, `GET /store/web/moved` trả `{"items": [{"from", "to"}]}` để web chuyển hướng hẳn. Trong đó có cả mã sản phẩm, vì đơn hàng và đánh giá chỉ có `product_id`.
 
+## Nội dung riêng của sản phẩm
+
+`GET /store/products/{id}` có trường `web`: `{"blocks", "faqs": [{"q", "a"}]}`. `blocks` cùng dạng với nội dung bài viết; trống thì web dùng `description`. `faqs` trống thì web ẩn mục Câu hỏi thường gặp. Mini App bỏ qua trường này. Lưu ở bảng `store_product_web`, thôi bán lẻ vẫn giữ.
+
+Trang quản trị lưu qua `PUT /v1/admin/products/{id}/retail`: `web_description` (tối đa 20.000 chữ), `faqs` (tối đa 10 câu). Không gửi thì giữ nguyên.
+
 ## Ba loại khách
 
 | Khách | `buyer` | Trang quản trị ghi |
