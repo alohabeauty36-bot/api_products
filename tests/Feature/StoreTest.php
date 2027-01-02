@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Product;
 use App\Models\StoreOrder;
 use App\Services\Store;
+use App\Services\StoreSite;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -72,7 +73,7 @@ class StoreTest extends TestCase
         $this->getJson('/v1/admin/settings', $this->adminHeaders())->assertOk()->assertJsonMissingPath('store_json');
         $this->shop(['app_secret' => null, 'private_key' => null]);
         $this->assertSame('khoa-rieng', Store::config()['private_key'], 'Bỏ trống ô khóa là giữ khóa cũ');
-        $this->getJson('/v1/store')->assertExactJson(['logo' => '', 'name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000, 'free_ship_from' => 0, 'shipping_zones' => [], 'first_order' => null, 'referral' => null, 'wheel' => null, 'offers' => true, 'point_spend' => 0]);
+        $this->getJson('/v1/store')->assertExactJson(['logo' => '', 'name' => 'Trà Mộc Tâm', 'phone' => '0900000001', 'shipping_fee' => 20000, 'free_ship_from' => 0, 'shipping_zones' => [], 'first_order' => null, 'referral' => null, 'wheel' => null, 'offers' => true, 'point_spend' => 0, 'web' => StoreSite::show(Store::config())]);
     }
 
     public function test_doi_logo_cua_hang(): void

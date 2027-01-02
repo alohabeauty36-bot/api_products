@@ -164,6 +164,8 @@ Phần riêng cho người mua lẻ, tách khỏi App Shoppe: API ở `/v1/store
 
 **Đơn từ Zalo hay từ Web.** Mỗi đơn có nhãn **Zalo** hoặc **Web** ở danh sách, trong cửa sổ đơn, tin Telegram và file Excel; ô chọn cạnh ô tìm lọc theo nguồn. Tab Khách hàng cũng có nhãn và ô lọc này, kèm loại khách: tài khoản Zalo, tài khoản web, đã nối cả hai, hoặc mua trên web không tài khoản. Đơn có trước khi mở website đều ghi Zalo. Cách nối website: mục **Website bán hàng** trong Cài đặt cửa hàng; API ở [docs/WEBSITE.md](docs/WEBSITE.md).
 
+**Giao diện website.** Tab **Website** đổi được tên thương hiệu, logo, biểu tượng, màu, dòng thông báo, liên hệ, mạng xã hội, thông tin người bán, tiêu đề và mô tả trên Google; ẩn hiện, đổi chỗ từng phần ở trang chủ. Chỉ áp dụng cho website, không đổi Mini App. Lưu xong, khách mở lại web là thấy; tiêu đề, mô tả trên Google, ảnh chia sẻ và biểu tượng đổi ở lần xuất web kế tiếp.
+
 **Xử lý đơn.** Mở một đơn để in phiếu giao, sửa người nhận (trước khi gửi hàng), ghi mã vận đơn, ghi chú nội bộ, xem ai đã đổi gì lúc nào. Hủy đơn phải chọn lý do, khách thấy lý do này. Đơn đã giao mà khách trả thì bấm **Khách trả hàng**, chọn có cho hàng về kho hay không.
 
 **Xử lý nhiều đơn một lúc.** Ở danh sách đơn, tích các đơn cần làm (ô ở đầu bảng chọn cả trang), rồi bấm **In phiếu giao** hoặc **Xác nhận**. Mỗi phiếu in ra một trang. Trước khi xác nhận, cửa sổ hỏi lại báo có bao nhiêu đơn chưa nhận được tiền. Đơn khách vừa hủy thì được bỏ qua và báo lý do.

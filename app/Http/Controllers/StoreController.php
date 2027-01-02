@@ -15,6 +15,7 @@ use App\Services\StoreCare;
 use App\Services\StoreLoyalty;
 use App\Services\StoreErasure;
 use App\Services\StoreWeb;
+use App\Services\StoreSite;
 use App\Services\StoreWheel;
 use App\Services\Telegram;
 use Illuminate\Database\Eloquent\Builder;
@@ -71,7 +72,7 @@ class StoreController
         $config = Store::open();
 
         return response()->json(['logo' => MediaLink::imageUrl($config['logo'], self::LOGO_WIDTH)] + array_intersect_key($config, array_flip(['name', 'phone', 'shipping_fee', 'free_ship_from', 'shipping_zones']))
-            + ['first_order' => Store::firstOrder(), 'referral' => StoreLoyalty::referral(), 'wheel' => StoreWheel::show(), 'offers' => true, 'point_spend' => $config['point_spend']]);
+            + ['first_order' => Store::firstOrder(), 'referral' => StoreLoyalty::referral(), 'wheel' => StoreWheel::show(), 'offers' => true, 'point_spend' => $config['point_spend'], 'web' => StoreSite::show($config)]);
     }
 
     /** Banner đang bật. Trỏ tới sản phẩm đã thôi bán lẻ hoặc danh mục đã xóa thì vẫn hiện ảnh nhưng không mở gì. */

@@ -97,22 +97,23 @@ async function showStore(main, tab) {
     const groups = h('div');
     const report = h('div');
     const news = h('div');
+    const site = h('div');
     // Tải lại mỗi lần mở tab: xếp sản phẩm, sửa danh mục ở tab này làm đổi số liệu ở tab kia
     const refresh = (key) => {
         if (key === 'san-pham') goods.load().catch((err) => toast(err.message, true));
         if (key === 'don-hang') checkLate();
         if (key === 'danh-gia') reviews.load().catch((err) => toast(err.message, true));
-        const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners], 'ma-giam-gia': [coupons, showCoupons], 'doanh-thu': [report, showReport], 'tin-tuc': [news, showArticles] }[key] ?? [];
+        const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners], 'ma-giam-gia': [coupons, showCoupons], 'doanh-thu': [report, showReport], 'tin-tuc': [news, showArticles], website: [site, showSite] }[key] ?? [];
         show?.(box).catch((err) => box.replaceChildren(h('p', { className: 'notice error' }, err.message)));
     };
     const setup = owner && h('div', {}, storeSettingsForm(conf, () => open('store', 'cai-dat')), clean([conf.dev_machine && testTokenBox()]));
     const view = tabs([can('orders') && { key: 'don-hang', label: 'Đơn hàng', panel: list }, can('catalog') && { key: 'san-pham', label: 'Sản phẩm', panel: items }, can('catalog') && { key: 'danh-muc', label: 'Danh mục', panel: groups },
         can('orders') && { key: 'khach-hang', label: 'Khách hàng', panel: people }, can('orders') && { key: 'danh-gia', label: 'Đánh giá', panel: opinions }, can('report') && { key: 'doanh-thu', label: 'Doanh thu', panel: report },
-        can('catalog') && { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, can('catalog') && { key: 'ma-giam-gia', label: 'Mã giảm giá', panel: coupons }, can('catalog') && { key: 'banner', label: 'Banner', panel: banners }, owner && { key: 'tin-tuc', label: 'Tin tức', panel: news },
+        can('catalog') && { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, can('catalog') && { key: 'ma-giam-gia', label: 'Mã giảm giá', panel: coupons }, can('catalog') && { key: 'banner', label: 'Banner', panel: banners }, owner && { key: 'tin-tuc', label: 'Tin tức', panel: news }, owner && { key: 'website', label: 'Website', panel: site },
         owner && { key: 'cai-dat', label: conf.enabled ? 'Cài đặt cửa hàng' : 'Cài đặt cửa hàng (chưa mở)', panel: setup }], tab, (key) => { setTab('store', key); refresh(key); });
     if (view.current !== 'san-pham') refresh(view.current);
     const shown = [[list, 'orders'], [items, 'catalog'], [groups, 'catalog'], [people, 'orders'], [opinions, 'orders'], [report, 'report'], [gifts, 'catalog'], [coupons, 'catalog'], [banners, 'catalog']].filter(([, need]) => can(need)).map(([panel]) => panel);
-    main.replaceChildren(pageHead('Bán lẻ', `Sản phẩm và đơn hàng trên Zalo Mini App và website.${can('orders') ? ' Danh sách đơn tự cập nhật 30 giây một lần.' : ''}`), view.bar, ...shown, ...clean([owner && news, setup]));
+    main.replaceChildren(pageHead('Bán lẻ', `Sản phẩm và đơn hàng trên Zalo Mini App và website.${can('orders') ? ' Danh sách đơn tự cập nhật 30 giây một lần.' : ''}`), view.bar, ...shown, ...clean([owner && news, owner && site, setup]));
     clearInterval(logTimer);
     if (can('orders')) logTimer = setInterval(() => orders.load().catch(() => { /* mất mạng: lần sau thử lại */ }), 30000);
 }
@@ -556,6 +557,7 @@ function storeSettingsForm(c, reload) {
         h('ol', { className: 'steps' }, h('li', {}, 'Vào console.cloud.google.com, mục APIs & Services, Credentials, tạo OAuth client ID loại Web application.'),
             h('li', {}, 'Ô Authorized JavaScript origins dán đúng địa chỉ website điền dưới đây.'), h('li', {}, 'Chép Client ID về đây. Không cần Client Secret.')),
         h('div', { className: 'grid' }, field('Địa chỉ website', 'web_url', c.web_url, { placeholder: 'https://tramoctam.vn', maxLength: 200, hint: 'Chỉ gồm https và tên miền. Có www hay không phải đúng như địa chỉ khách thấy' }), field('Client ID của Google', 'google_client_id', c.google_client_id, { maxLength: 200, autocomplete: 'off' })),
+        h('p', { className: 'muted' }, 'Logo, tên, màu và các phần ẩn hiện của website: xem tab Website.'),
         h('h3', {}, 'Nối Zalo'),
         h('ol', { className: 'steps' },
             h('li', {}, 'Trong trang quản lý Mini App, mở Checkout SDK, thêm hai cách thanh toán: COD và Chuyển khoản ngân hàng (điền đúng tài khoản ở trên).'),

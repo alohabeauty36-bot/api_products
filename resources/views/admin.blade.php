@@ -20,6 +20,7 @@
     <script src="assets/don-hang.js?v={{ filemtime(public_path("assets/don-hang.js")) }}" defer></script>
     <script src="assets/ban-le.js?v={{ filemtime(public_path("assets/ban-le.js")) }}" defer></script>
     <script src="assets/tin-tuc.js?v={{ filemtime(public_path("assets/tin-tuc.js")) }}" defer></script>
+    <script src="assets/website.js?v={{ filemtime(public_path("assets/website.js")) }}" defer></script>
     <script src="assets/du-lieu-test.js?v={{ filemtime(public_path("assets/du-lieu-test.js")) }}" defer></script>
     <script src="assets/nhat-ky.js?v={{ filemtime(public_path("assets/nhat-ky.js")) }}" defer></script>
     <script src="assets/admin.js?v={{ filemtime(public_path("assets/admin.js")) }}" defer></script>
