@@ -12,7 +12,7 @@ return new class extends Migration
         Schema::create('store_product_web', function (Blueprint $t) {
             $t->string('product_id', 100)->primary();
             $t->mediumText('description');      // chữ chủ gõ, trống thì web dùng mô tả của bộ 1
-            $t->json('faqs');                   // [{"q", "a"}]
+            $t->mediumText('faqs');             // JSON [{"q", "a"}], không dùng cột json vì MySQL tự đổi thứ tự khóa
             $t->foreign('product_id')->references('id')->on('products')->cascadeOnDelete();
         });
     }
