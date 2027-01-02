@@ -105,8 +105,9 @@ class StoreController
         Store::open();
 
         return response()->json(['items' => DB::table('store_categories')->whereIn('id', Product::query()->retail()->select('store_products.category_id'))
-            ->orderBy('position')->orderBy('id')->get(['id', 'name'])
-            ->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'slug' => StoreSlug::of(StoreSlug::CATEGORY, $c->id)])]);
+            ->orderBy('position')->orderBy('id')->get()
+            ->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'slug' => StoreSlug::of(StoreSlug::CATEGORY, $c->id),
+                'web' => ['title' => $c->web_title, 'description' => $c->web_description, 'blocks' => StoreArticle::blocks((string) $c->web_intro)]])]);
     }
 
     public function products(): JsonResponse

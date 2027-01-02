@@ -62,7 +62,10 @@ class ArticleController
             StoreSlug::save(StoreSlug::ARTICLE, $row->id, $slug, $row->title);
         });
 
-        return response()->json($this->row($row));
+        // Google lấy tóm tắt làm mô tả của trang, hai bài giống nhau thì khó phân biệt. Chỉ nhắc, không chặn
+        $same = $row->summary === '' ? null : StoreArticle::query()->where('id', '<>', $row->id)->where('summary', $row->summary)->value('title');
+
+        return response()->json($this->row($row) + ['same_summary' => $same]);
     }
 
     /** Vẽ thử nội dung đang gõ, không lưu. */

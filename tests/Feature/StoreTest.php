@@ -565,6 +565,25 @@ class StoreTest extends TestCase
         return $this->json($id ? 'PUT' : 'POST', '/v1/admin/store/categories'.($id ? "/$id" : ''), $data + ['position' => 1], $this->adminHeaders());
     }
 
+    public function test_noi_dung_website_cua_danh_muc(): void
+    {
+        $this->shop();
+        $this->onSale();
+        $tea = $this->categoryId('Trà');
+        $this->putJson('/v1/admin/products/tra-hoa-cuc/retail', ['price' => 150000, 'stock' => 10, 'category_id' => $tea], $this->adminHeaders())->assertOk();
+        $web = ['web_title' => 'Trà hoa, trà thảo mộc', 'web_description' => 'Trà gói tại xưởng.', 'web_intro' => "Có hai loại.\n\n## Chọn trà\n- Trà hoa"];
+        $this->category(['name' => 'Trà'] + $web, $tea)->assertOk()->assertJsonFragment($web);
+        $sent = ['title' => 'Trà hoa, trà thảo mộc', 'description' => 'Trà gói tại xưởng.', 'blocks' => [['type' => 'text', 'text' => 'Có hai loại.'], ['type' => 'heading', 'text' => 'Chọn trà'], ['type' => 'list', 'items' => ['Trà hoa']]]];
+        $this->getJson('/v1/store/categories')->assertOk()->assertJsonPath('items.0.web', $sent);
+
+        $this->category(['name' => 'Trà'], $tea)->assertOk();       // không gửi thì giữ nguyên
+        $this->getJson('/v1/store/categories')->assertJsonPath('items.0.web', $sent);
+        $this->assertApiError($this->category(['name' => 'Trà', 'web_title' => str_repeat('a', 61)], $tea), 422, 'INVALID_INPUT');
+        $this->assertApiError($this->category(['name' => 'Trà', 'web_intro' => '[ảnh] http://anh.vn/khong-khoa.jpg'], $tea), 422, 'INVALID_INPUT');
+        $this->category(['name' => 'Trà', 'web_title' => null, 'web_description' => null, 'web_intro' => null], $tea)->assertOk();
+        $this->getJson('/v1/store/categories')->assertJsonPath('items.0.web', ['title' => '', 'description' => '', 'blocks' => []]);
+    }
+
     public function test_danh_muc_them_sua_xoa_va_menu_mini_app(): void
     {
         $admin = $this->adminHeaders();
@@ -581,7 +600,7 @@ class StoreTest extends TestCase
         $put('tra-hoa-cuc', ['category_id' => $tea])->assertOk();
         $put('tra-hoa-cuc', ['stock' => 5])->assertOk()->assertJsonPath('retail.category_id', $tea);      // không gửi thì giữ nguyên
         $this->assertApiError($put('tra-hoa-cuc', ['category_id' => 999999]), 422, 'INVALID_INPUT');
-        $this->getJson('/v1/store/categories')->assertExactJson(['items' => [['id' => $tea, 'name' => 'Trà', 'slug' => 'tra'], ['id' => $cake, 'name' => 'Bánh kẹo', 'slug' => 'banh-keo']]]);
+        $this->getJson('/v1/store/categories')->assertExactJson(['items' => [['id' => $tea, 'name' => 'Trà', 'slug' => 'tra', 'web' => $none = ['title' => '', 'description' => '', 'blocks' => []]], ['id' => $cake, 'name' => 'Bánh kẹo', 'slug' => 'banh-keo', 'web' => $none]]]);
         $this->getJson('/v1/store/products/banh-dau')->assertJsonPath('product_line', 'Bánh kẹo');
 
         // Đổi tên, đổi thứ tự: menu, sản phẩm và banner theo ngay

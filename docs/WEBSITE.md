@@ -33,6 +33,12 @@ Mọi trang web một cấp, đuôi `.html`, ví dụ `tenmien.vn/tra-dinh-lang.
 
 Trang quản trị lưu qua `PUT /v1/admin/products/{id}/retail`: `web_description` (tối đa 20.000 chữ), `faqs` (tối đa 10 câu). Không gửi thì giữ nguyên.
 
+## Nội dung riêng của danh mục
+
+`GET /store/categories` có trường `web` ở mỗi danh mục: `{"title", "description", "blocks"}`. `title`, `description` là tiêu đề và mô tả trên Google, trống thì web tự ghi. `blocks` là đoạn giới thiệu dưới danh sách sản phẩm, cùng dạng với nội dung bài viết, trống thì ẩn. Mini App bỏ qua trường này.
+
+Trang quản trị lưu qua `POST`, `PUT /v1/admin/store/categories`: `web_title` (tối đa 60 chữ cái), `web_description` (200), `web_intro` (5.000). Không gửi thì giữ nguyên.
+
 ## Ba loại khách
 
 | Khách | `buyer` | Trang quản trị ghi |
