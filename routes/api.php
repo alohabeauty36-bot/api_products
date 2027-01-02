@@ -78,6 +78,7 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     // Website bán hàng (docs/WEBSITE.md): đăng nhập riêng, không dùng phiên Zalo
     Route::post('link-code', [StoreWebController::class, 'linkCode']);
     Route::get('web', [StoreWebController::class, 'show']);
+    Route::get('web/moved', [StoreWebController::class, 'moved']);
     Route::post('web/login', [StoreWebController::class, 'login']);
     Route::get('web/me', [StoreWebController::class, 'me']);
     Route::delete('web/me', [StoreWebController::class, 'destroy']);

@@ -47,6 +47,7 @@ function articleDialog(a, reload) {
     const box = form([h('div', { className: 'grid' }, field('Mục', 'topic', a.topic, { options: Object.entries(TOPICS), onchange: (e) => pick(e.target.value) }), plant,
         field('Link ảnh bìa', 'image', a.image, { maxLength: 500, hint: 'Không bắt buộc. File trên Drive phải chia sẻ cho Bất kỳ ai có đường liên kết' })),
     field('Tiêu đề', 'title', a.title, { required: true, maxLength: 150, placeholder: 'Cây tía tô: đặc điểm và cách dùng trong bếp' }),
+    slugField(a.slug, 'tiêu đề'),
     field('Tóm tắt', 'summary', a.summary, { maxLength: 300, hint: 'Một, hai câu hiện dưới tiêu đề ở danh sách' }),
     h('div', { className: 'bar tools' }, button('Thêm tiêu đề mục', () => insert('## ', '\n\n')), button('Thêm ý', () => insert('- ')), button('Thêm ảnh', () => insert('[ảnh] https://', '\n\n')), button('Xem thử', () => previewArticle(box))),
     body,

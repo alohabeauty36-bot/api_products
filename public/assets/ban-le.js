@@ -319,11 +319,15 @@ async function showCategories(box) {
     draw((await api('GET', '/store/categories')).items);
 }
 
+/** Ô đường dẫn trên website, dùng chung cho sản phẩm, danh mục, bài viết. */
+const slugField = (slug, from, name = 'slug') => field('Đường dẫn trên website', name, slug, { maxLength: 120, autocapitalize: 'none', spellcheck: false, placeholder: 'tra-dinh-lang',
+    hint: slug ? `Đang là ${settings.store?.web_url || ''}/${slug}.html. Gõ có dấu cũng được. Đổi xong thì xuất lại web để link mới mở được, link cũ tự chuyển sang.` : `Bỏ trống thì tự đặt theo ${from}` });
+
 function categoryDialog(c, draw) {
     const dlg = dialog(c.id ? c.name : 'Thêm danh mục');
     const done = (res, text) => { dlg.close(); draw(res.items); toast(text); };
     const box = form([h('div', { className: 'grid' }, field('Tên danh mục', 'name', c.name, { required: true, maxLength: 40, placeholder: 'Bánh kẹo', hint: 'Khách thấy tên này. Nên ngắn, 1 đến 3 từ' }),
-        field('Thứ tự', 'position', c.position, { type: 'number', required: true, min: 1, hint: 'Số nhỏ đứng trước' }))], 'Lưu danh mục', async (data) => {
+        field('Thứ tự', 'position', c.position, { type: 'number', required: true, min: 1, hint: 'Số nhỏ đứng trước' }), slugField(c.slug, 'tên danh mục'))], 'Lưu danh mục', async (data) => {
         const res = await api(c.id ? 'PUT' : 'POST', `/store/categories${c.id ? `/${c.id}` : ''}`, data);
         delete box.dataset.dirty;
         done(res, 'Đã lưu danh mục');
@@ -579,7 +583,7 @@ function retailFields(p, categories, plants) {
     return h('div', {}, split, kinds, h('div', { className: 'grid' }, single,
         field('Giảm đến hết ngày', 'retail_sale_until', p.retail?.on_sale ? p.retail.sale_until : '', { type: 'date', hint: 'Bỏ trống là giảm tới khi bạn xóa giá khuyến mãi' }),
         field('Danh mục trên Mini App', 'retail_category', current, { options: [['', 'Chưa xếp'], ...categories.map((c) => [c.id, c.name]), ['new', '+ Thêm danh mục mới']],
-            onchange: (e) => pick(e.target.value), hint: 'Chưa xếp thì Mini App để ở mục Khác' }), name), plantFields(p.retail?.article_ids ?? [], plants));
+            onchange: (e) => pick(e.target.value), hint: 'Chưa xếp thì Mini App để ở mục Khác' }), name, slugField(p.retail?.slug, 'mã sản phẩm', 'retail_slug')), plantFields(p.retail?.article_ids ?? [], plants));
 }
 
 /** Bài Cỏ cây để gắn vào sản phẩm. */
@@ -656,7 +660,7 @@ function takeVariants(stop) {
 
 /** Lấy các ô bán lẻ ra khỏi data của form, tạo danh mục mới nếu cần. Trả dữ liệu cho API retail. */
 async function takeRetail(data, creating = false) {
-    const { retail_price: price, retail_stock: stock, retail_category: category, retail_category_name: name, retail_sale: sale, retail_sale_until: until, retail_split: split, retail_variant_name: group } = data;
+    const { retail_price: price, retail_stock: stock, retail_category: category, retail_category_name: name, retail_sale: sale, retail_sale_until: until, retail_split: split, retail_variant_name: group, retail_slug: slug } = data;
     for (const key of Object.keys(data)) if (key.startsWith('retail_')) delete data[key];
     const stop = (text, input) => { throw Object.assign(new Error(text), { input: typeof input === 'string' ? document.querySelector(`dialog[open] [name=${input}]`) : input }); };
     const variants = split ? takeVariants(stop) : [];
@@ -678,8 +682,8 @@ async function takeRetail(data, creating = false) {
         id ??= find((await api('POST', '/store/categories', { name, position: items.reduce((top, c) => Math.max(top, c.position), 0) + 1 })).items);
     }
     const article_ids = document.querySelector('dialog[open] .plants').picked();
-    if (split) return { variant_name: group, variants, category_id: id, sale_until: until, article_ids };
-    return { article_ids, price: price && Number(price), stock: stock && Number(stock), category_id: id, sale_price: sale && Number(sale), sale_until: until, variants };
+    if (split) return { slug, variant_name: group, variants, category_id: id, sale_until: until, article_ids };
+    return { slug, article_ids, price: price && Number(price), stock: stock && Number(stock), category_id: id, sale_price: sale && Number(sale), sale_until: until, variants };
 }
 
 /** Tab Bán lẻ trong cửa sổ sản phẩm của Kho hàng, và cửa sổ ở tab Sản phẩm của trang Bán lẻ. */

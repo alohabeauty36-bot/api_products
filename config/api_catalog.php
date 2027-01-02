@@ -78,6 +78,8 @@ return [
         'off_warning' => 'Khách không nối được tài khoản web với Zalo.'],
     'GET v1/store/web' => ['name' => 'Cấu hình website', 'about' => 'Website hỏi Client ID để hiện nút đăng nhập Google', 'auth' => 'none', 'per' => 'ip', 'limit' => 300, 'off' => true,
         'off_warning' => 'Website không hiện nút đăng nhập Google. Khách vẫn mua được không cần tài khoản.'],
+    'GET v1/store/web/moved' => ['name' => 'Địa chỉ cũ của website', 'about' => 'Chuyển đường dẫn cũ của sản phẩm, danh mục, bài viết sang đường dẫn mới', 'auth' => 'none', 'per' => 'ip', 'limit' => 300, 'off' => true,
+        'off_warning' => 'Link cũ đã đổi đường dẫn sẽ báo không tìm thấy trang.'],
     'POST v1/store/web/login' => ['name' => 'Đăng nhập website', 'about' => 'Xác nhận tài khoản Google của người mua', 'auth' => 'none', 'per' => 'ip', 'limit' => 60, 'off' => true,
         'off_warning' => 'Không ai đăng nhập mới được trên website. Khách vẫn mua được không cần tài khoản.'],
     'GET v1/store/web/me' => ['name' => 'Tài khoản website', 'about' => 'Tên khách và đã nối Zalo chưa', 'auth' => 'web', 'per' => 'ip', 'limit' => 120, 'off' => true,

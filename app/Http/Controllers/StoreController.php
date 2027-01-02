@@ -11,6 +11,7 @@ use App\Models\StoreReview;
 use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Store;
+use App\Services\StoreSlug;
 use App\Services\StoreCare;
 use App\Services\StoreLoyalty;
 use App\Services\StoreErasure;
@@ -102,7 +103,8 @@ class StoreController
         Store::open();
 
         return response()->json(['items' => DB::table('store_categories')->whereIn('id', Product::query()->retail()->select('store_products.category_id'))
-            ->orderBy('position')->orderBy('id')->get(['id', 'name'])]);
+            ->orderBy('position')->orderBy('id')->get(['id', 'name'])
+            ->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'slug' => StoreSlug::of(StoreSlug::CATEGORY, $c->id)])]);
     }
 
     public function products(): JsonResponse
@@ -614,7 +616,7 @@ class StoreController
         $variants = $this->variants($p);
         $shown = self::cheapest($variants) ?? $this->price($p, (int) $p->store_price, (int) $p->full_price, (int) $p->store_stock);
 
-        return ['id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? ''] + array_diff_key($shown, ['name' => 0])
+        return ['id' => $p->id, 'slug' => StoreSlug::of(StoreSlug::PRODUCT, $p->id), 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? ''] + array_diff_key($shown, ['name' => 0])
             + ['product_line' => (string) $p->store_category, 'variant_name' => $variants ? $p->variant_name : '', 'variants' => $variants,
                 'sold' => ($this->soldAll ??= $this->sold())[$p->id] ?? 0, 'rating' => ['average' => round((float) $p->review_average, 1), 'total' => (int) $p->review_total]];
     }

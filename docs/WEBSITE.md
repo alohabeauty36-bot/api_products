@@ -20,6 +20,13 @@ Chủ đặt ở menu **Website**, web đọc ở trường `web` của `GET /st
 - `benefits`: `[{"icon", "text"}]`, trống thì web tự ghi theo phí giao và điểm.
 - `notice_on`, `notice`, `notice_link`: dòng thông báo trên cùng. Các trường còn lại là chữ hoặc link, trống thì web không hiện.
 
+## Đường dẫn
+
+Mọi trang web một cấp, đuôi `.html`, ví dụ `tenmien.vn/tra-dinh-lang.html`. Sản phẩm, danh mục, bài viết có trường `slug` ở `GET /store/products`, `/products/{id}`, `/best-sellers`, `/categories`, `/articles`, `/articles/{id}` và ở `plants`. Chủ đổi ở ô **Đường dẫn trên website** trong form của từng mục; bỏ trống thì máy chủ tự đặt theo mã sản phẩm, tên danh mục, tiêu đề bài.
+
+- Ba loại dùng chung bảng `store_slugs` nên không trùng nhau, và không trùng trang có sẵn của web (`StoreSlug::PAGES`, khớp `PAGES` ở `src/lib/utils/urls.ts` bên `web-tra-moc-tam`).
+- Đổi tên không đổi đường dẫn. Đổi đường dẫn thì đường dẫn cũ được giữ, `GET /store/web/moved` trả `{"items": [{"from", "to"}]}` để web chuyển hướng hẳn. Trong đó có cả mã sản phẩm, vì đơn hàng và đánh giá chỉ có `product_id`.
+
 ## Ba loại khách
 
 | Khách | `buyer` | Trang quản trị ghi |
@@ -35,6 +42,7 @@ Nối tài khoản web với Zalo thì `buyer` đổi thành số Zalo, hai bên
 | API | Việc | Phiên |
 |---|---|---|
 | `GET /store/web` | `{"google_client_id"}` | Không |
+| `GET /store/web/moved` | Đường dẫn cũ và đường dẫn đang dùng | Không |
 | `POST /store/web/login` | Gửi `credential` là ID token của nút Google, nhận `{"token", "name", "linked"}` | Không |
 | `GET /store/web/me` | `{"name", "linked"}` | Web |
 | `DELETE /store/web/me` | Xóa tài khoản chưa có đơn. Có đơn thì lỗi `HAS_ORDERS`, cửa hàng xóa giúp | Web |
