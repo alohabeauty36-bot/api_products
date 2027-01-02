@@ -4,16 +4,16 @@ Website dùng chung sản phẩm, giá, mã giảm giá, tin tức và đơn hà
 
 ## Cài đặt
 
-Trang quản trị, **Bán lẻ → Cài đặt cửa hàng → Kết nối**:
+Trang quản trị, **Website → Kết nối**:
 
 - **Địa chỉ website**: máy chủ chỉ cho trình duyệt gọi `/v1/store` từ đúng địa chỉ này (và từ Zalo). Có `www` hay không phải đúng như địa chỉ khách thấy.
 - **Client ID của Google**: tạo ở Google Cloud, loại Web application, Authorized JavaScript origins là địa chỉ website. Không cần Client Secret. Trống thì web không có nút đăng nhập, khách vẫn mua được.
 
 ## Giao diện web
 
-Chủ đặt ở **Bán lẻ → Website**, web đọc ở trường `web` của `GET /store`. Mini App bỏ qua trường này.
+Chủ đặt ở menu **Website**, web đọc ở trường `web` của `GET /store`. Mini App bỏ qua trường này.
 
-- `name`, `logo`: trống ở tab Website thì máy chủ gửi tên và logo của cửa hàng. `show_name` là `false` khi logo đã có chữ.
+- `name`, `logo`: trống ở trang Website thì máy chủ gửi tên và logo của cửa hàng. `show_name` là `false` khi logo đã có chữ.
 - `color` (nền chữ trắng) và `accent` (nền chữ đen) dạng `#rrggbb`, máy chủ chỉ nhận màu đủ tương phản 4.5.
 - `sections`: `[{"key", "on", "title"}]` theo thứ tự hiện ở trang chủ. `key`: `hero`, `categories`, `benefits`, `sale`, `best`, `news`. `title` trống thì web dùng tên có sẵn.
 - `hidden`: mã các phần đang ẩn, gồm `tiles`, `news`, `points`, `coupons`, `lookup`, `zalo`, `login`, `reviews`, `sold`, `related`.

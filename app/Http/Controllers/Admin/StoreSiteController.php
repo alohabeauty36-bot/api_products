@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-/** Bán lẻ, tab Website: giao diện website bán hàng. */
+/** Trang Website: giao diện website bán hàng. */
 class StoreSiteController
 {
     private const NAMES = ['name' => 'tên thương hiệu', 'logo' => 'link logo', 'icon' => 'link biểu tượng', 'share_image' => 'link ảnh chia sẻ', 'tagline' => 'khẩu hiệu', 'intro' => 'lời giới thiệu', 'color' => 'màu chính', 'accent' => 'màu nhấn',
@@ -25,7 +25,7 @@ class StoreSiteController
         $store = Store::config();
         $shown = StoreSite::show($store);
 
-        return response()->json($config + ['store_name' => $store['name'], 'web_url' => $store['web_url'], 'previews' => array_intersect_key($shown, StoreSite::IMAGES),
+        return response()->json($config + ['store_name' => $store['name'], 'web_url' => $store['web_url'], 'google_client_id' => $store['google_client_id'], 'previews' => array_intersect_key($shown, StoreSite::IMAGES),
             'section_names' => StoreSite::SECTIONS, 'part_names' => StoreSite::PARTS, 'icon_names' => StoreSite::ICONS, 'default_colors' => array_intersect_key(StoreSite::DEFAULTS, ['color' => 0, 'accent' => 0])]);
     }
 

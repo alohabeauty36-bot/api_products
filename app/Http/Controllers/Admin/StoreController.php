@@ -646,7 +646,7 @@ class StoreController
             'silver_from' => 'mức hạng Bạc', 'silver_bonus' => 'điểm cộng thêm hạng Bạc', 'gold_from' => 'mức hạng Vàng', 'gold_bonus' => 'điểm cộng thêm hạng Vàng', 'hold_hours' => 'số giờ giữ hàng', 'low_stock' => 'mức sắp hết hàng', 'telegram_token' => 'Bot token', 'telegram_chat' => 'Chat ID',
             'zalo_app_id' => 'ID ứng dụng Zalo', 'zalo_refresh_token' => 'refresh token', 'zalo_confirmed_id' => 'mã mẫu tin đơn đã xác nhận', 'zalo_shipping_id' => 'mã mẫu tin đơn đã gửi', 'web_url' => 'địa chỉ website', 'google_client_id' => 'Client ID của Google',
             'shipping_zones.*.name' => 'tên khu vực', 'shipping_zones.*.fee' => 'phí giao của khu vực', 'shipping_zones.*.provinces' => 'tỉnh thành của khu vực', 'shipping_zones.*.provinces.*' => 'tỉnh thành'];
-        $data = $request->validate(['enabled' => 'required|boolean', 'sandbox' => 'required|boolean', 'name' => 'nullable|string|max:100', 'logo' => 'nullable|string|max:500',
+        $data = $request->validate(['enabled' => 'sometimes|required|boolean', 'sandbox' => 'sometimes|required|boolean', 'name' => 'nullable|string|max:100', 'logo' => 'nullable|string|max:500',
             'phone' => ['nullable', 'string', 'regex:/^0\d{8,10}$/'], 'shipping_fee' => 'nullable|integer|min:0|max:10000000',
             'point_spend' => 'nullable|integer|min:0|max:1000000000',
             'bank_bin' => ['nullable', Rule::in(array_keys(Payment::BANKS))], 'account_no' => ['nullable', 'string', 'regex:/^[0-9]{4,20}$/'],
@@ -686,16 +686,17 @@ class StoreController
         if (isset($data['web_url'])) {
             $data['web_url'] = strtolower(rtrim($data['web_url'], '/'));       // trình duyệt gửi Origin viết thường, không có dấu / cuối
         }
-        $data['shipping_fee'] = (int) ($data['shipping_fee'] ?? 0);
-        $data['point_spend'] = (int) ($data['point_spend'] ?? 0);
-        $data['account_name'] = strtoupper(Str::ascii((string) ($data['account_name'] ?? '')));
+        // Trang Bán lẻ, Website, Zalo Mini App mỗi nơi lưu một phần: mục không gửi thì giữ nguyên
+        if (array_key_exists('account_name', $data)) {
+            $data['account_name'] = strtoupper(Str::ascii((string) $data['account_name']));
+        }
         if (array_key_exists('thanks_days', $data)) {
             $data['thanks_days'] ??= Store::DEFAULTS['thanks_days'];
         }
         if (array_key_exists('wheel_days', $data)) {
             $data['wheel_days'] ??= Store::DEFAULTS['wheel_days'];
         }
-        foreach (['wheel_days', 'wheel_budget', 'free_ship_from', 'first_discount', 'first_min', 'thanks_discount', 'thanks_min', 'thanks_days', 'referral_points', 'referral_min', 'silver_from', 'silver_bonus', 'gold_from', 'gold_bonus', 'hold_hours', 'low_stock'] as $key) {
+        foreach (['shipping_fee', 'point_spend', 'wheel_days', 'wheel_budget', 'free_ship_from', 'first_discount', 'first_min', 'thanks_discount', 'thanks_min', 'thanks_days', 'referral_points', 'referral_min', 'silver_from', 'silver_bonus', 'gold_from', 'gold_bonus', 'hold_hours', 'low_stock'] as $key) {
             if (array_key_exists($key, $data)) {
                 $data[$key] = (int) $data[$key];
             }
@@ -708,10 +709,13 @@ class StoreController
         }
         $data = array_map(fn ($v) => $v ?? '', $data);
         $missing = array_diff_key(array_filter(array_merge(Store::config(), $data), fn ($v) => $v === ''), ['enabled' => 0, 'logo' => 0, 'telegram_token' => 0, 'telegram_chat' => 0, 'zalo_app_id' => 0, 'zalo_confirmed_id' => 0, 'zalo_shipping_id' => 0, 'web_url' => 0, 'google_client_id' => 0, 'test_login' => 0]);
-        if ($data['enabled'] && $missing) {
-            throw ApiException::invalid('Muốn mở cửa hàng thì điền thêm: '.implode(', ', array_intersect_key($names, $missing)).'.');
-        }
         $config = array_merge(Store::config(), $data);
+        $missing = isset($data['enabled']) ? $missing : array_intersect_key($missing, $data);
+        if ($config['enabled'] && $missing) {
+            $zalo = array_intersect_key($missing, ['app_id' => 0, 'app_secret' => 0, 'private_key' => 0]);
+            throw ApiException::invalid((isset($data['enabled']) ? 'Muốn mở cửa hàng thì điền thêm: ' : 'Cửa hàng đang mở nên không bỏ trống được: ').implode(', ', array_intersect_key($names, $missing)).'.'
+                .($zalo && isset($data['enabled']) ? ' '.implode(', ', array_intersect_key($names, $zalo)).' điền ở menu Zalo Mini App.' : ''));
+        }
         if ($config['first_discount'] > 0 && $config['first_min'] <= $config['first_discount']) {
             throw ValidationException::withMessages(['first_min' => 'Đơn tối thiểu phải lớn hơn số tiền giảm. Tăng đơn tối thiểu, hoặc bỏ trống số tiền giảm để tắt ưu đãi.']);
         }

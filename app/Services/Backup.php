@@ -33,7 +33,7 @@ class Backup
         4. Điền SETUP_KEY trong .env, mở trang /cai-dat, bỏ trống tên và mật khẩu, bấm Cài đặt để cập nhật bảng,
            rồi xóa trống SETUP_KEY.
         5. Đăng nhập lại trang quản trị. Mọi app của khách cũng phải đăng nhập lại.
-        6. Có nhắn tin Zalo cho khách thì dán refresh token mới ở Bán lẻ, Cài đặt cửa hàng.
+        6. Có nhắn tin Zalo cho khách thì dán refresh token mới ở menu Zalo Mini App, phần Nhắn tin.
         7. Khách nào yêu cầu xóa dữ liệu sau ngày sao lưu thì xóa lại.
 
         Mật khẩu trang quản trị là mật khẩu tại lúc sao lưu.

@@ -1,13 +1,13 @@
 'use strict';
-// Bán lẻ, tab Website: thương hiệu, màu, liên hệ, phần nào hiện và thứ tự trên website bán hàng.
+// Trang Website: thương hiệu, màu, liên hệ, phần nào hiện và thứ tự trên website bán hàng.
 
-/** Mở lại tab khi đang sửa dở thì giữ nguyên các ô đang sửa. */
-async function showSite(box) {
-    if (box.querySelector(DIRTY)) return;
-    box.replaceChildren(siteForm(await api('GET', '/store/site'), box));
+async function showWebsite(main, tab) {
+    openParts.website = tab || openParts.website;
+    const box = h('div', { className: 'card' }, siteForm(await api('GET', '/store/site')));
+    main.replaceChildren(pageHead('Website', 'Giao diện và kết nối riêng của website. Sản phẩm, đơn hàng, phí giao, ưu đãi dùng chung với Zalo Mini App, xem ở Bán lẻ.'), box);
 }
 
-function siteForm(c, box) {
+function siteForm(c) {
     const sections = sectionEditor(c);
     const benefits = benefitEditor(c);
     const hidden = new Set(c.hidden);
@@ -21,14 +21,14 @@ function siteForm(c, box) {
         out.dataset.dirty = '1';
     } }, 'Về màu gốc');
     const out = form(clean([
-        h('p', {}, 'Mọi thứ ở đây chỉ áp dụng cho website, không đổi Mini App. Lưu xong, mở lại website là thấy. Riêng tiêu đề, mô tả trên Google, ảnh chia sẻ và biểu tượng cập nhật ở lần xuất web kế tiếp.'),
-        !c.web_url && h('p', { className: 'notice' }, 'Chưa điền Địa chỉ website ở tab Cài đặt cửa hàng, nên website chưa lấy được thay đổi.'),
+        h('p', {}, 'Lưu xong, mở lại website là thấy. Riêng tiêu đề, mô tả trên Google, ảnh chia sẻ và biểu tượng cập nhật ở lần xuất web kế tiếp.'),
+        !c.web_url && h('p', { className: 'notice' }, 'Chưa điền Địa chỉ website ở phần Kết nối, nên website chưa lấy được thay đổi.'),
         parts('website', [
             ['thuong-hieu', 'Thương hiệu', [
                 h('h3', {}, 'Thương hiệu'),
-                grid(field('Tên thương hiệu', 'name', c.name, { maxLength: 100, placeholder: c.store_name, hint: 'Bỏ trống thì dùng Tên cửa hàng ở tab Cài đặt cửa hàng' }),
+                grid(field('Tên thương hiệu', 'name', c.name, { maxLength: 100, placeholder: c.store_name, hint: 'Bỏ trống thì dùng Tên cửa hàng ở Bán lẻ, Cài đặt cửa hàng' }),
                     field('Khẩu hiệu', 'tagline', c.tagline, { maxLength: 100, placeholder: 'Trà, cà phê, bánh mứt và quà tặng', hint: 'Đi sau tên thương hiệu trên Google' }),
-                    field('Link logo', 'logo', c.logo, { maxLength: 500, hint: `Nằm trên nền màu chính nên dùng ảnh nền trong suốt. ${drive} Bỏ trống thì dùng logo ở tab Cài đặt cửa hàng` }),
+                    field('Link logo', 'logo', c.logo, { maxLength: 500, hint: `Nằm trên nền màu chính nên dùng ảnh nền trong suốt. ${drive} Bỏ trống thì dùng logo ở Bán lẻ, Cài đặt cửa hàng` }),
                     field('Link biểu tượng', 'icon', c.icon, { maxLength: 500, hint: 'Ảnh vuông nhỏ trên thẻ trình duyệt và trên Google. Bỏ trống thì dùng biểu tượng có sẵn' }),
                     field('Link ảnh chia sẻ', 'share_image', c.share_image, { maxLength: 500, hint: 'Hiện khi gửi link web qua Zalo, Facebook. Ảnh ngang 1200 x 630' })),
                 shown(c.previews.logo),
@@ -54,7 +54,7 @@ function siteForm(c, box) {
                 grid(field('Nội dung', 'notice', c.notice, { maxLength: 160 }), field('Bấm vào mở', 'notice_link', c.notice_link, { maxLength: 300, placeholder: '/giam-gia', hint: 'Trang trong web bắt đầu bằng dấu /. Bỏ trống thì không bấm được' }))]],
             ['lien-he', 'Liên hệ, người bán', [
                 h('h3', {}, 'Liên hệ và mạng xã hội'),
-                h('p', { className: 'muted' }, 'Số điện thoại lấy từ tab Cài đặt cửa hàng. Ô nào trống thì web không hiện.'),
+                h('p', { className: 'muted' }, 'Số điện thoại lấy từ Bán lẻ, Cài đặt cửa hàng. Ô nào trống thì web không hiện.'),
                 grid(field('Email', 'email', c.email, { type: 'email', maxLength: 100 }), field('Giờ làm việc', 'hours', c.hours, { maxLength: 100, placeholder: '8h đến 21h mỗi ngày' }),
                     field('Link Zalo', 'zalo_url', c.zalo_url, { maxLength: 300, placeholder: 'https://zalo.me/...', hint: 'Bỏ trống thì nút nhắn Zalo dùng số điện thoại cửa hàng' }),
                     field('Facebook', 'facebook', c.facebook, { maxLength: 300, placeholder: 'https://www.facebook.com/...' }), field('TikTok', 'tiktok', c.tiktok, { maxLength: 300, placeholder: 'https://www.tiktok.com/@...' }),
@@ -67,13 +67,22 @@ function siteForm(c, box) {
                 h('h3', {}, 'Trang chủ trên Google'),
                 grid(field('Tiêu đề', 'home_title', c.home_title, { maxLength: 100, hint: 'Nên dưới 60 chữ cái. Bỏ trống thì ghép tên và khẩu hiệu' })),
                 field('Mô tả', 'home_description', c.home_description, { type: 'textarea', rows: 2, maxLength: 300, hint: 'Nên dưới 160 chữ cái. Bỏ trống thì web tự ghi theo danh mục' })]],
-        ]),
-    ]), 'Lưu giao diện website', async (data) => {
+            ['ket-noi', 'Kết nối', [
+                h('h3', {}, 'Website bán hàng'),
+                h('p', { className: 'muted' }, 'Để website gọi được máy chủ này và khách đăng nhập được bằng Google. Chưa có Client ID thì khách vẫn mua được không cần tài khoản.'),
+                h('ol', { className: 'steps' }, h('li', {}, 'Vào console.cloud.google.com, mục APIs & Services, Credentials, tạo OAuth client ID loại Web application.'),
+                    h('li', {}, 'Ô Authorized JavaScript origins dán đúng địa chỉ website điền dưới đây.'), h('li', {}, 'Chép Client ID về đây. Không cần Client Secret.')),
+                h('div', { className: 'grid' }, field('Địa chỉ website', 'web_url', c.web_url, { placeholder: 'https://tramoctam.vn', maxLength: 200, hint: 'Chỉ gồm https và tên miền. Có www hay không phải đúng như địa chỉ khách thấy' }), field('Client ID của Google', 'google_client_id', c.google_client_id, { maxLength: 200, autocomplete: 'off' }))]],
+        ], (key) => setTab('website', key)),
+    ]), 'Lưu cài đặt website', async (data) => {
         data.hidden = Object.keys(c.part_names).filter((key) => !data[`part_${key}`]);
         for (const key of Object.keys(data)) if (key.startsWith('part_')) delete data[key];
-        const saved = await api('PUT', '/store/site', { ...data, sections: sections.read(), benefits: benefits.read() });
-        box.replaceChildren(siteForm(saved, box));
+        const { web_url, google_client_id, ...site } = data;
+        if ((web_url ?? '') !== c.web_url || (google_client_id ?? '') !== c.google_client_id) await api('PUT', '/store/settings', { web_url, google_client_id });
+        await api('PUT', '/store/site', { ...site, sections: sections.read(), benefits: benefits.read() });
+        delete out.dataset.dirty;
         toast('Đã lưu. Mở lại website để xem.');
+        await open('website', openParts.website);
     }, c.web_url ? [h('a', { href: c.web_url, target: '_blank', rel: 'noopener' }, 'Mở website')] : []);
     return out;
 }

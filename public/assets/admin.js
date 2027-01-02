@@ -10,13 +10,14 @@ const PAGES = {
     app: ['Cài đặt app', 'sliders', (m, tab) => showAppSettings(m, tab)],
     products: ['Sản phẩm', 'box', (m) => showProducts(m)], batches: ['Đợt nội dung', 'layers', (m) => showBatches(m)],
     store: ['Bán lẻ', 'money', (m, tab) => showStore(m, tab)],
+    website: ['Website', 'globe', (m, tab) => showWebsite(m, tab)], zalo: ['Zalo Mini App', 'chat', (m, tab) => showZalo(m, tab)],
     settings: ['Hệ thống', 'server', (m, tab) => showSettings(m, tab)], apis: ['Quản lý API', 'shield', (m, tab) => showApis(m, tab)], logs: ['Nhật ký', 'log', (m, tab) => showLogs(m, tab)],
 };
 /** Quyền cần có để mở trang; trang không có trong đây chỉ chủ (toàn quyền) mở được. */
 const PAGE_NEEDS = { home: [], products: ['products'], batches: ['products'], store: ['orders', 'catalog', 'report'] };
 const can = (permission) => !settings.permissions || settings.permissions.includes(permission);
 const canOpen = (page) => !settings.permissions || PAGE_NEEDS[page]?.length === 0 || Boolean(PAGE_NEEDS[page]?.some(can));
-const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'posts', 'revenue', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']], ['Zalo Mini App', ['store']]];
+const MENU = [['', ['home']], ['Khách hàng', ['accounts', 'posts', 'revenue', 'devices', 'plans']], ['Phần mềm', ['app', 'apis', 'logs', 'settings']], ['Kho hàng', ['products', 'batches']], ['Bán hàng', ['store', 'website', 'zalo']]];
 
 // ------------------------------------------------------------------ đăng nhập
 function brand() {

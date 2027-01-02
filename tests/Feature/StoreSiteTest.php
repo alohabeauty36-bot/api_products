@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Services\StoreSite;
 use Tests\TestCase;
 
-/** Bán lẻ, tab Website: giao diện website chủ đặt ở trang quản trị. */
+/** Trang Website: giao diện website chủ đặt ở trang quản trị. */
 class StoreSiteTest extends TestCase
 {
     private array $admin;
@@ -64,6 +64,19 @@ class StoreSiteTest extends TestCase
         }
         $this->save(['notice_link' => '//lua-dao.com'])->assertStatus(422);
         $this->assertSame('#08803f', $this->site()['color']);
+    }
+
+    public function test_luu_rieng_tung_trang_khong_dung_phan_khac(): void
+    {
+        $before = $this->getJson('/v1/admin/store/settings', $this->admin)->json();
+        $this->putJson('/v1/admin/store/settings', ['web_url' => 'https://tramoctam.vn', 'google_client_id' => null], $this->admin)->assertOk();
+        $this->putJson('/v1/admin/store/settings', ['app_id' => '987654321', 'app_secret' => null, 'sandbox' => true], $this->admin)->assertOk();
+        $after = $this->getJson('/v1/admin/store/settings', $this->admin)->json();
+        $this->assertSame(['web_url' => 'https://tramoctam.vn', 'app_id' => '987654321', 'sandbox' => true] + $before, array_merge(['web_url' => '', 'app_id' => '', 'sandbox' => ''], $after));
+        $this->getJson('/v1/admin/store/site', $this->admin)->assertJsonPath('web_url', 'https://tramoctam.vn');
+
+        $bad = $this->putJson('/v1/admin/store/settings', ['app_id' => null], $this->admin)->assertStatus(422);
+        $this->assertStringContainsString('Cửa hàng đang mở', $bad->json('error.message'));
     }
 
     public function test_mau_goc_du_tuong_phan(): void

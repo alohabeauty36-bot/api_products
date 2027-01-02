@@ -5,7 +5,7 @@ namespace App\Services;
 use App\Models\Setting;
 
 /**
- * Giao diện website bán hàng do chủ đặt ở Bán lẻ, tab Website: thương hiệu, màu, liên hệ, phần nào hiện và thứ tự.
+ * Giao diện website bán hàng do chủ đặt ở trang Website: thương hiệu, màu, liên hệ, phần nào hiện và thứ tự.
  * Lưu riêng ở settings.site_json, gửi công khai qua GET /store, trường web. Không để khóa hay thông tin riêng tư ở đây.
  */
 class StoreSite
