@@ -91,9 +91,11 @@ label.check { display: flex; align-items: flex-start; gap: 10px; font-weight: 40
 .variants { min-width: 0; margin: 0 0 18px; padding: 16px 0 0; border: 0; border-top: 1px solid var(--line); }
 .variant { display: grid; grid-template-columns: minmax(130px, 1.4fr) repeat(3, minmax(96px, 1fr)) auto; gap: 0 12px; align-items: end; }
 .variant .bar { flex-wrap: nowrap; margin-bottom: 16px; }
-.plants { min-width: 0; margin: 0 0 18px; padding: 16px 0 0; border: 0; border-top: 1px solid var(--line); }
-.plants legend { float: left; width: 100%; padding: 0; font-weight: 600; }
-.plants legend + * { clear: both; }
+.plants, .faqs { min-width: 0; margin: 0 0 18px; padding: 16px 0 0; border: 0; border-top: 1px solid var(--line); }
+.plants legend, .faqs legend { float: left; width: 100%; padding: 0; font-weight: 600; }
+.faq { margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.faq .bar { justify-content: flex-end; margin-bottom: 16px; }
+.plants legend + *, .faqs legend + * { clear: both; }
 .plant-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 0 18px; max-height: 260px; overflow-y: auto; }
 .plant-list label.check { margin: 0; padding: 7px 0; }
 @media (max-width: 760px) {
@@ -122,6 +124,7 @@ label.check { display: flex; align-items: flex-start; gap: 10px; font-weight: 40
 .page main > .tabs { margin-bottom: 16px; }
 .sub-tabs { margin-bottom: 16px; min-width: 0; }
 .sub-tabs .tabs { display: inline-flex; max-width: 100%; gap: 2px; padding: 3px; border: 0; border-radius: 9px; background: var(--sunken); }
+.parts .tabs { flex-wrap: wrap; }        /* mọi phần của form đều thấy, không phải kéo ngang */
 .sub-tabs .tabs button { min-height: 32px; padding: 4px 12px; border: 0; border-radius: 7px; }
 .sub-tabs .tabs button[aria-selected="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgb(20 25 40 / .14); }
 
@@ -178,7 +181,7 @@ summary { cursor: pointer; }
 .checks .option:first-child { padding-top: 16px; }
 textarea.short { min-height: 76px; }
 .notice.act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
-.steps { margin: 0 0 16px; padding-left: 20px; }
+.steps { margin: 0 0 16px; padding-left: 20px; overflow-wrap: anywhere; }
 .qr-row { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; margin-bottom: 18px; }
 .qr-row > div { flex: 1 1 240px; }
 .qr-row figure { margin: 0; text-align: center; color: var(--muted); }
@@ -322,6 +325,8 @@ dialog.ask p { color: var(--muted); }
     .body { padding: 16px; }
     .body .foot { bottom: -16px; margin: auto -16px -16px; padding: 12px 16px; }
     input, select, textarea { font-size: 16px; }
+    .parts .tabs { display: flex; }
+    .parts .tabs button { flex: 1 1 auto; min-height: 40px; }
 }
 
 .notice-item { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 6px; margin: 0 0 14px; }

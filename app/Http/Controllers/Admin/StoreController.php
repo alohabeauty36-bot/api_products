@@ -13,6 +13,8 @@ use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Payment;
 use App\Services\Store;
+use App\Services\StoreProductWeb;
+use App\Services\StoreSlug;
 use App\Services\StoreCare;
 use App\Services\StoreErasure;
 use App\Services\StoreLoyalty;
@@ -228,14 +230,16 @@ class StoreController
         $visible = $count(Product::query()->retail()->toBase());
 
         return response()->json(['items' => DB::table('store_categories')->orderBy('position')->orderBy('id')->get()
-            ->map(fn ($c) => (array) $c + ['products' => (int) ($all[$c->id] ?? 0), 'visible' => (int) ($visible[$c->id] ?? 0)])]);
+            ->map(fn ($c) => (array) $c + ['slug' => StoreSlug::of(StoreSlug::CATEGORY, $c->id), 'products' => (int) ($all[$c->id] ?? 0), 'visible' => (int) ($visible[$c->id] ?? 0)])]);
     }
 
     public function saveCategory(Request $request, ?int $category = null): JsonResponse
     {
         $order = 'Thứ tự là số từ 1.';
-        $data = $request->validate(['name' => 'required|string|max:40', 'position' => 'required|integer|min:1|max:1000000'],
-            ['position.required' => $order, 'position.integer' => $order, 'position.min' => $order], ['name' => 'tên danh mục', 'position' => 'thứ tự']);
+        $data = $request->validate(['name' => 'required|string|max:40', 'position' => 'required|integer|min:1|max:1000000', 'slug' => 'sometimes|nullable|string|max:120'],
+            ['position.required' => $order, 'position.integer' => $order, 'position.min' => $order], ['name' => 'tên danh mục', 'position' => 'thứ tự', 'slug' => 'đường dẫn']);
+        $slug = array_key_exists('slug', $data) ? (string) $data['slug'] : null;
+        unset($data['slug']);
         $all = DB::table('store_categories')->pluck('name', 'id');
         if ($category && ! isset($all[$category])) {
             throw ApiException::notFound('Danh mục này đã bị xóa. Tải lại trang để xem danh sách mới.');
@@ -247,12 +251,17 @@ class StoreController
         if ($all->except([$category])->contains(fn ($other) => mb_strtolower($other) === $name)) {
             throw ValidationException::withMessages(['name' => 'Đã có danh mục tên này. Đặt tên khác hoặc sửa danh mục cũ.']);
         }
-        DB::transaction(function () use ($category, $data) {
+        DB::transaction(function () use ($category, $data, $slug) {
             $others = DB::table('store_categories')->where('id', '<>', $category ?? 0);
             if ($others->clone()->where('position', $data['position'])->exists()) {
                 $others->where('position', '>=', $data['position'])->increment('position');      // nhường chỗ, để điền 1 là đứng đầu thật
             }
-            $category ? DB::table('store_categories')->where('id', $category)->update($data) : DB::table('store_categories')->insert($data);
+            if ($category) {
+                DB::table('store_categories')->where('id', $category)->update($data);
+            } else {
+                $category = DB::table('store_categories')->insertGetId($data);
+            }
+            StoreSlug::save(StoreSlug::CATEGORY, $category, $slug, $data['name']);
         });
 
         return $this->categories();
@@ -264,6 +273,7 @@ class StoreController
         DB::transaction(function () use ($category) {
             DB::table('store_banners')->where(['link_type' => 'line', 'link_value' => (string) $category])->update(['link_type' => 'none', 'link_value' => '']);
             DB::table('store_categories')->where('id', $category)->delete();
+            StoreSlug::forget(StoreSlug::CATEGORY, $category);
         });
 
         return $this->categories();
@@ -480,12 +490,13 @@ class StoreController
         $retail = DB::table('store_products')->get()->keyBy('product_id');
         $variants = StoreVariant::query()->orderBy('position')->get()->groupBy('product_id');
         $articles = DB::table('store_product_articles')->orderBy('position')->get()->groupBy('product_id');
+        $web = DB::table('store_product_web')->get()->keyBy('product_id');
         $categories = DB::table('store_categories')->pluck('name', 'id');
         $low = Store::config()['low_stock'];
         $all = Product::query()->withCurrentContents()
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereAny(['id', 'sku'], 'like', $like)
                 ->orWhereHas('contents', fn ($c) => $c->where('name', 'like', $like))))
-            ->orderBy('id')->get()->map(function (Product $p) use ($retail, $variants, $articles, $categories, $low) {
+            ->orderBy('id')->get()->map(function (Product $p) use ($retail, $variants, $articles, $web, $categories, $low) {
                 $name = $p->currentContents()->first()?->name;
                 $sale = $retail[$p->id] ?? null;
                 $kinds = $variants[$p->id] ?? collect();
@@ -500,6 +511,7 @@ class StoreController
                     'product_line' => (string) $p->product_line, 'category' => $categories[$sale?->category_id] ?? '',
                     'retail_only' => $p->retail_only,
                     'retail' => $sale ? self::retail($sale, $kinds, $articles[$p->id] ?? collect()) : null,
+                    'web' => StoreProductWeb::form($web[$p->id] ?? null),
                     'low' => $sale && $problem === '' && $sale->stock > 0 && ($sale->stock <= $low || $kinds->contains('stock', '<=', $low)),
                     'state' => match (true) {
                         ! $sale => 'none',
@@ -531,20 +543,28 @@ class StoreController
         $data = $request->validate(['price' => 'nullable|integer|min:1000|max:1000000000', 'stock' => 'required_with:price|nullable|integer|min:0|max:1000000',
             'stock_was' => 'nullable|integer|min:0', 'category_id' => 'sometimes|nullable|integer|exists:store_categories,id',
             'sale_price' => 'sometimes|nullable|integer|min:1000|lt:price', 'sale_until' => 'sometimes|nullable|date_format:Y-m-d|after_or_equal:today',
-            'article_ids' => 'sometimes|list|max:'.StoreArticle::MAX_PLANTS, 'article_ids.*' => 'integer|distinct',
+            'slug' => 'sometimes|nullable|string|max:120', 'article_ids' => 'sometimes|list|max:'.StoreArticle::MAX_PLANTS, 'article_ids.*' => 'integer|distinct',
             'variant_name' => 'nullable|string|max:30', 'variants' => 'sometimes|list|max:'.StoreVariant::MAX, 'variants.*.id' => 'nullable|integer|distinct',
             'variants.*.name' => 'required|string|max:40|distinct:ignore_case', 'variants.*.price' => 'required|integer|min:1000|max:1000000000',
-            'variants.*.sale_price' => 'nullable|integer|min:1000|lt:variants.*.price', 'variants.*.stock' => 'required|integer|min:0|max:1000000', 'variants.*.stock_was' => 'nullable|integer|min:0'],
+            'variants.*.sale_price' => 'nullable|integer|min:1000|lt:variants.*.price', 'variants.*.stock' => 'required|integer|min:0|max:1000000', 'variants.*.stock_was' => 'nullable|integer|min:0'] + StoreProductWeb::RULES,
             ['category_id' => 'Danh mục này đã bị xóa. Đóng cửa sổ rồi mở lại để chọn danh mục khác.', 'sale_price.lt' => 'Giá khuyến mãi phải thấp hơn giá bán lẻ.',
                 'variants.*.name.distinct' => 'Có hai phân loại trùng tên. Đặt tên khác nhau.', 'variants.*.sale_price.lt' => 'Giá khuyến mãi của phân loại phải thấp hơn giá bán của loại đó.',
                 'article_ids.max' => 'Mỗi sản phẩm gắn tối đa '.StoreArticle::MAX_PLANTS.' bài về thảo mộc. Bỏ tích bớt rồi lưu lại.',
-                'sale_until' => 'Ngày hết khuyến mãi phải từ hôm nay trở đi. Bỏ trống nếu chưa định ngày.'],
-            ['price' => 'giá bán lẻ', 'stock' => 'tồn kho', 'sale_price' => 'giá khuyến mãi', 'variant_name' => 'tên nhóm phân loại', 'variants' => 'phân loại', 'variants.*.name' => 'tên phân loại',
-                'variants.*.price' => 'giá của phân loại', 'variants.*.sale_price' => 'giá khuyến mãi của phân loại', 'variants.*.stock' => 'tồn kho của phân loại']);
+                'sale_until' => 'Ngày hết khuyến mãi phải từ hôm nay trở đi. Bỏ trống nếu chưa định ngày.',
+                'faqs.max' => 'Mỗi sản phẩm có tối đa '.StoreProductWeb::MAX_FAQS.' câu hỏi. Xóa bớt rồi lưu lại.'],
+            ['slug' => 'đường dẫn', 'price' => 'giá bán lẻ', 'stock' => 'tồn kho', 'sale_price' => 'giá khuyến mãi', 'variant_name' => 'tên nhóm phân loại', 'variants' => 'phân loại', 'variants.*.name' => 'tên phân loại',
+                'variants.*.price' => 'giá của phân loại', 'variants.*.sale_price' => 'giá khuyến mãi của phân loại', 'variants.*.stock' => 'tồn kho của phân loại',
+                'web_description' => 'mô tả riêng cho website', 'faqs' => 'câu hỏi thường gặp', 'faqs.*.q' => 'câu hỏi', 'faqs.*.a' => 'câu trả lời']);
+        $web = StoreProductWeb::clean($data);
         $variants = $data['variants'] ?? null;
         $articles = $data['article_ids'] ?? null;
-        unset($data['variants'], $data['article_ids']);
+        $slug = array_key_exists('slug', $data) ? (string) $data['slug'] : null;
+        unset($data['variants'], $data['article_ids'], $data['slug'], $data['web_description'], $data['faqs']);
         $data['variant_name'] = $variants ? (string) ($data['variant_name'] ?? '') : '';
+        if ($variants || ($data['price'] ?? null) !== null) {
+            DB::transaction(fn () => StoreSlug::save(StoreSlug::PRODUCT, $product->id, $slug, $product->id));       // sai đường dẫn thì dừng trước khi đổi giá, kho
+        }
+        StoreProductWeb::save($product->id, $web);
         if ($variants) {
             $this->saveVariants($product, $data, $variants);
         } elseif (($data['price'] ?? null) === null) {
@@ -611,7 +631,7 @@ class StoreController
         $articles ??= DB::table('store_product_articles')->where('product_id', $sale->product_id)->orderBy('position')->get();
         $discounted = $sale->sale_price !== null || $variants->whereNotNull('sale_price')->isNotEmpty();
 
-        return ['price' => (int) $sale->price, 'stock' => (int) $sale->stock, 'category_id' => $sale->category_id,
+        return ['slug' => StoreSlug::of(StoreSlug::PRODUCT, $sale->product_id), 'price' => (int) $sale->price, 'stock' => (int) $sale->stock, 'category_id' => $sale->category_id,
             'sale_price' => $sale->sale_price === null ? null : (int) $sale->sale_price, 'sale_until' => $sale->sale_until ? substr($sale->sale_until, 0, 10) : null,
             'variant_name' => $sale->variant_name, 'variants' => $variants->map->only(['id', 'name', 'price', 'sale_price', 'stock'])->values()->all(),
             'article_ids' => $articles->pluck('article_id')->all(), 'on_sale' => $discounted && ($sale->sale_until === null || Carbon::parse($sale->sale_until)->isFuture())];
@@ -646,7 +666,7 @@ class StoreController
             'silver_from' => 'mức hạng Bạc', 'silver_bonus' => 'điểm cộng thêm hạng Bạc', 'gold_from' => 'mức hạng Vàng', 'gold_bonus' => 'điểm cộng thêm hạng Vàng', 'hold_hours' => 'số giờ giữ hàng', 'low_stock' => 'mức sắp hết hàng', 'telegram_token' => 'Bot token', 'telegram_chat' => 'Chat ID',
             'zalo_app_id' => 'ID ứng dụng Zalo', 'zalo_refresh_token' => 'refresh token', 'zalo_confirmed_id' => 'mã mẫu tin đơn đã xác nhận', 'zalo_shipping_id' => 'mã mẫu tin đơn đã gửi', 'web_url' => 'địa chỉ website', 'google_client_id' => 'Client ID của Google',
             'shipping_zones.*.name' => 'tên khu vực', 'shipping_zones.*.fee' => 'phí giao của khu vực', 'shipping_zones.*.provinces' => 'tỉnh thành của khu vực', 'shipping_zones.*.provinces.*' => 'tỉnh thành'];
-        $data = $request->validate(['enabled' => 'required|boolean', 'sandbox' => 'required|boolean', 'name' => 'nullable|string|max:100', 'logo' => 'nullable|string|max:500',
+        $data = $request->validate(['enabled' => 'sometimes|required|boolean', 'sandbox' => 'sometimes|required|boolean', 'name' => 'nullable|string|max:100', 'logo' => 'nullable|string|max:500',
             'phone' => ['nullable', 'string', 'regex:/^0\d{8,10}$/'], 'shipping_fee' => 'nullable|integer|min:0|max:10000000',
             'point_spend' => 'nullable|integer|min:0|max:1000000000',
             'bank_bin' => ['nullable', Rule::in(array_keys(Payment::BANKS))], 'account_no' => ['nullable', 'string', 'regex:/^[0-9]{4,20}$/'],
@@ -686,16 +706,17 @@ class StoreController
         if (isset($data['web_url'])) {
             $data['web_url'] = strtolower(rtrim($data['web_url'], '/'));       // trình duyệt gửi Origin viết thường, không có dấu / cuối
         }
-        $data['shipping_fee'] = (int) ($data['shipping_fee'] ?? 0);
-        $data['point_spend'] = (int) ($data['point_spend'] ?? 0);
-        $data['account_name'] = strtoupper(Str::ascii((string) ($data['account_name'] ?? '')));
+        // Trang Bán lẻ, Website, Zalo Mini App mỗi nơi lưu một phần: mục không gửi thì giữ nguyên
+        if (array_key_exists('account_name', $data)) {
+            $data['account_name'] = strtoupper(Str::ascii((string) $data['account_name']));
+        }
         if (array_key_exists('thanks_days', $data)) {
             $data['thanks_days'] ??= Store::DEFAULTS['thanks_days'];
         }
         if (array_key_exists('wheel_days', $data)) {
             $data['wheel_days'] ??= Store::DEFAULTS['wheel_days'];
         }
-        foreach (['wheel_days', 'wheel_budget', 'free_ship_from', 'first_discount', 'first_min', 'thanks_discount', 'thanks_min', 'thanks_days', 'referral_points', 'referral_min', 'silver_from', 'silver_bonus', 'gold_from', 'gold_bonus', 'hold_hours', 'low_stock'] as $key) {
+        foreach (['shipping_fee', 'point_spend', 'wheel_days', 'wheel_budget', 'free_ship_from', 'first_discount', 'first_min', 'thanks_discount', 'thanks_min', 'thanks_days', 'referral_points', 'referral_min', 'silver_from', 'silver_bonus', 'gold_from', 'gold_bonus', 'hold_hours', 'low_stock'] as $key) {
             if (array_key_exists($key, $data)) {
                 $data[$key] = (int) $data[$key];
             }
@@ -708,10 +729,13 @@ class StoreController
         }
         $data = array_map(fn ($v) => $v ?? '', $data);
         $missing = array_diff_key(array_filter(array_merge(Store::config(), $data), fn ($v) => $v === ''), ['enabled' => 0, 'logo' => 0, 'telegram_token' => 0, 'telegram_chat' => 0, 'zalo_app_id' => 0, 'zalo_confirmed_id' => 0, 'zalo_shipping_id' => 0, 'web_url' => 0, 'google_client_id' => 0, 'test_login' => 0]);
-        if ($data['enabled'] && $missing) {
-            throw ApiException::invalid('Muốn mở cửa hàng thì điền thêm: '.implode(', ', array_intersect_key($names, $missing)).'.');
-        }
         $config = array_merge(Store::config(), $data);
+        $missing = isset($data['enabled']) ? $missing : array_intersect_key($missing, $data);
+        if ($config['enabled'] && $missing) {
+            $zalo = array_intersect_key($missing, ['app_id' => 0, 'app_secret' => 0, 'private_key' => 0]);
+            throw ApiException::invalid((isset($data['enabled']) ? 'Muốn mở cửa hàng thì điền thêm: ' : 'Cửa hàng đang mở nên không bỏ trống được: ').implode(', ', array_intersect_key($names, $missing)).'.'
+                .($zalo && isset($data['enabled']) ? ' '.implode(', ', array_intersect_key($names, $zalo)).' điền ở menu Zalo Mini App.' : ''));
+        }
         if ($config['first_discount'] > 0 && $config['first_min'] <= $config['first_discount']) {
             throw ValidationException::withMessages(['first_min' => 'Đơn tối thiểu phải lớn hơn số tiền giảm. Tăng đơn tối thiểu, hoặc bỏ trống số tiền giảm để tắt ưu đãi.']);
         }

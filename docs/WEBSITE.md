@@ -4,10 +4,34 @@ Website dùng chung sản phẩm, giá, mã giảm giá, tin tức và đơn hà
 
 ## Cài đặt
 
-Trang quản trị, **Bán lẻ → Cài đặt cửa hàng → Website bán hàng**:
+Trang quản trị, **Website → Kết nối**:
 
 - **Địa chỉ website**: máy chủ chỉ cho trình duyệt gọi `/v1/store` từ đúng địa chỉ này (và từ Zalo). Có `www` hay không phải đúng như địa chỉ khách thấy.
 - **Client ID của Google**: tạo ở Google Cloud, loại Web application, Authorized JavaScript origins là địa chỉ website. Không cần Client Secret. Trống thì web không có nút đăng nhập, khách vẫn mua được.
+
+## Giao diện web
+
+Chủ đặt ở menu **Website**, web đọc ở trường `web` của `GET /store`. Mini App bỏ qua trường này.
+
+- `name`, `logo`: trống ở trang Website thì máy chủ gửi tên và logo của cửa hàng. `show_name` là `false` khi logo đã có chữ.
+- `color` (nền chữ trắng) và `accent` (nền chữ đen) dạng `#rrggbb`, máy chủ chỉ nhận màu đủ tương phản 4.5.
+- `sections`: `[{"key", "on", "title"}]` theo thứ tự hiện ở trang chủ. `key`: `hero`, `categories`, `benefits`, `sale`, `best`, `news`. `title` trống thì web dùng tên có sẵn.
+- `hidden`: mã các phần đang ẩn, gồm `tiles`, `news`, `points`, `coupons`, `lookup`, `zalo`, `login`, `reviews`, `sold`, `related`.
+- `benefits`: `[{"icon", "text"}]`, trống thì web tự ghi theo phí giao và điểm.
+- `notice_on`, `notice`, `notice_link`: dòng thông báo trên cùng. Các trường còn lại là chữ hoặc link, trống thì web không hiện.
+
+## Đường dẫn
+
+Mọi trang web một cấp, đuôi `.html`, ví dụ `tenmien.vn/tra-dinh-lang.html`. Sản phẩm, danh mục, bài viết có trường `slug` ở `GET /store/products`, `/products/{id}`, `/best-sellers`, `/categories`, `/articles`, `/articles/{id}` và ở `plants`. Chủ đổi ở ô **Đường dẫn trên website** trong form của từng mục; bỏ trống thì máy chủ tự đặt theo mã sản phẩm, tên danh mục, tiêu đề bài.
+
+- Ba loại dùng chung bảng `store_slugs` nên không trùng nhau, và không trùng trang có sẵn của web (`StoreSlug::PAGES`, khớp `PAGES` ở `src/lib/utils/urls.ts` bên `web-tra-moc-tam`).
+- Đổi tên không đổi đường dẫn. Đổi đường dẫn thì đường dẫn cũ được giữ, `GET /store/web/moved` trả `{"items": [{"from", "to"}]}` để web chuyển hướng hẳn. Trong đó có cả mã sản phẩm, vì đơn hàng và đánh giá chỉ có `product_id`.
+
+## Nội dung riêng của sản phẩm
+
+`GET /store/products/{id}` có trường `web`: `{"blocks", "faqs": [{"q", "a"}]}`. `blocks` cùng dạng với nội dung bài viết; trống thì web dùng `description`. `faqs` trống thì web ẩn mục Câu hỏi thường gặp. Mini App bỏ qua trường này. Lưu ở bảng `store_product_web`, thôi bán lẻ vẫn giữ.
+
+Trang quản trị lưu qua `PUT /v1/admin/products/{id}/retail`: `web_description` (tối đa 20.000 chữ), `faqs` (tối đa 10 câu). Không gửi thì giữ nguyên.
 
 ## Ba loại khách
 
@@ -24,6 +48,7 @@ Nối tài khoản web với Zalo thì `buyer` đổi thành số Zalo, hai bên
 | API | Việc | Phiên |
 |---|---|---|
 | `GET /store/web` | `{"google_client_id"}` | Không |
+| `GET /store/web/moved` | Đường dẫn cũ và đường dẫn đang dùng | Không |
 | `POST /store/web/login` | Gửi `credential` là ID token của nút Google, nhận `{"token", "name", "linked"}` | Không |
 | `GET /store/web/me` | `{"name", "linked"}` | Web |
 | `DELETE /store/web/me` | Xóa tài khoản chưa có đơn. Có đơn thì lỗi `HAS_ORDERS`, cửa hàng xóa giúp | Web |

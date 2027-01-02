@@ -15,6 +15,7 @@ use App\Http\Controllers\Admin\SecurityController;
 use App\Http\Controllers\Admin\SessionController;
 use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Admin\StoreController as AdminStoreController;
+use App\Http\Controllers\Admin\StoreSiteController;
 use App\Http\Controllers\Admin\StoreReportController;
 use App\Http\Controllers\Admin\TestDataController;
 use App\Http\Controllers\AuthController;
@@ -77,6 +78,7 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     // Website bán hàng (docs/WEBSITE.md): đăng nhập riêng, không dùng phiên Zalo
     Route::post('link-code', [StoreWebController::class, 'linkCode']);
     Route::get('web', [StoreWebController::class, 'show']);
+    Route::get('web/moved', [StoreWebController::class, 'moved']);
     Route::post('web/login', [StoreWebController::class, 'login']);
     Route::get('web/me', [StoreWebController::class, 'me']);
     Route::delete('web/me', [StoreWebController::class, 'destroy']);
@@ -159,6 +161,8 @@ Route::prefix('admin')->middleware('api.rule')->group(function () {
         Route::delete('store/articles/{article}', [ArticleController::class, 'delete'])->whereNumber('article');
         Route::get('store/settings', [AdminStoreController::class, 'settings']);
         Route::put('store/settings', [AdminStoreController::class, 'update']);
+        Route::get('store/site', [StoreSiteController::class, 'show']);
+        Route::put('store/site', [StoreSiteController::class, 'update']);
         Route::post('store/telegram', [AdminStoreController::class, 'telegram']);
         Route::post('store/zalo-messages', [AdminStoreController::class, 'zaloMessages']);
         Route::post('store/test-token', [AdminStoreController::class, 'testToken']);

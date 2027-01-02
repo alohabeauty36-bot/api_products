@@ -172,7 +172,7 @@ class ZaloMessage
             $row = DB::table('settings')->where('name', 'zalo_oa');
             $saved = self::unpack((string) $row->clone()->lockForUpdate()->value('value'));
             if (($saved['refresh'] ?? '') === '') {
-                throw new RuntimeException('Chưa nối Zalo OA. Dán refresh token ở Bán lẻ, Cài đặt cửa hàng.');
+                throw new RuntimeException('Chưa nối Zalo OA. Dán refresh token ở menu Zalo Mini App, phần Nhắn tin.');
             }
             // Lượt khác vừa đổi xong trong lúc chờ khóa thì dùng luôn
             if ($saved['access'] !== '' && $saved['until'] > now()->timestamp + 600 && (! $fresh || $saved['at'] > now()->timestamp - 60)) {
@@ -183,7 +183,7 @@ class ZaloMessage
                 ->post(self::AUTH, ['app_id' => $config['zalo_app_id'], 'grant_type' => 'refresh_token', 'refresh_token' => $saved['refresh']]));
             [$access, $refresh] = [$res->json('access_token'), $res->json('refresh_token')];
             if (! is_string($access) || $access === '' || ! is_string($refresh) || $refresh === '') {
-                throw new RuntimeException('Zalo không nhận refresh token. Kiểm tra App Secret và ID ứng dụng Zalo, rồi lấy refresh token mới ở API Explorer và dán lại ở Cài đặt cửa hàng.');
+                throw new RuntimeException('Zalo không nhận refresh token. Kiểm tra App Secret và ID ứng dụng Zalo, rồi lấy refresh token mới ở API Explorer và dán lại ở menu Zalo Mini App, phần Nhắn tin.');
             }
             $row->update(['value' => self::pack($refresh, $access, now()->timestamp + (int) $res->json('expires_in', 3600))]);
 

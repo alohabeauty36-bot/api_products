@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\Store;
+use App\Services\StoreSlug;
 use App\Services\StoreWeb;
 use App\Exceptions\ApiException;
 use Illuminate\Http\JsonResponse;
@@ -16,6 +17,14 @@ class StoreWebController
         Store::open();
 
         return response()->json(['google_client_id' => Store::config()['google_client_id']]);
+    }
+
+    /** Địa chỉ cũ của sản phẩm, danh mục, bài viết, để web chuyển sang địa chỉ đang dùng. */
+    public function moved(): JsonResponse
+    {
+        Store::open();
+
+        return response()->json(['items' => StoreSlug::moved()]);
     }
 
     public function login(Request $request): JsonResponse

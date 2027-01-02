@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\ApiException;
 use App\Models\StoreArticle;
 use App\Services\MediaLink;
+use App\Services\StoreSlug;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -44,17 +46,21 @@ class ArticleController
     {
         $row = $article ? $this->find($article) : new StoreArticle;
         $data = $request->validate(['topic' => ['required', Rule::in(array_keys(StoreArticle::TOPICS))], 'title' => 'required|string|max:150', 'plant' => 'nullable|string|max:40', 'summary' => 'nullable|string|max:300',
-            'image' => 'nullable|string|max:500', 'body' => 'required|string|max:'.self::MAX_BODY, 'source' => 'nullable|string|max:300', 'active' => 'required|boolean'],
+            'image' => 'nullable|string|max:500', 'body' => 'required|string|max:'.self::MAX_BODY, 'source' => 'nullable|string|max:300', 'active' => 'required|boolean', 'slug' => 'sometimes|nullable|string|max:120'],
             ['topic' => 'Chọn mục cho bài viết.', 'title.required' => 'Điền tiêu đề bài viết.', 'body.required' => 'Điền nội dung bài viết.'],
-            ['title' => 'tiêu đề', 'plant' => 'tên cây', 'summary' => 'tóm tắt', 'image' => 'link ảnh bìa', 'body' => 'nội dung', 'source' => 'nguồn tham khảo']);
+            ['title' => 'tiêu đề', 'slug' => 'đường dẫn', 'plant' => 'tên cây', 'summary' => 'tóm tắt', 'image' => 'link ảnh bìa', 'body' => 'nội dung', 'source' => 'nguồn tham khảo']);
         $data = array_merge($data, ['plant' => trim((string) ($data['plant'] ?? '')), 'summary' => (string) ($data['summary'] ?? ''), 'source' => (string) ($data['source'] ?? ''),
             'image' => $this->checked('image', fn () => empty($data['image']) ? '' : MediaLink::parse($data['image'])->url),
             'body' => $this->checked('body', fn () => StoreArticle::cleanBody($data['body']))]);
-        $row->fill($data);
+        $slug = array_key_exists('slug', $data) ? (string) $data['slug'] : null;
+        $row->fill(array_diff_key($data, ['slug' => 0]));
         if ($row->active) {
             $row->published_at ??= now();       // ẩn rồi đăng lại vẫn giữ ngày đăng đầu tiên
         }
-        $row->save();
+        DB::transaction(function () use ($row, $slug) {
+            $row->save();
+            StoreSlug::save(StoreSlug::ARTICLE, $row->id, $slug, $row->title);
+        });
 
         return response()->json($this->row($row));
     }
@@ -70,6 +76,7 @@ class ArticleController
     public function delete(int $article): JsonResponse
     {
         $this->find($article)->delete();
+        StoreSlug::forget(StoreSlug::ARTICLE, $article);
 
         return response()->json(['ok' => true]);
     }

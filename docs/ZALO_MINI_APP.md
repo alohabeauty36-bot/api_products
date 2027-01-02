@@ -395,7 +395,7 @@ Zalo báo máy chủ có thể chậm vài giây, khi đó `checkout` vẫn còn
 
 Trên trình duyệt máy tính, `getAccessToken`, thanh toán và `nativeStorage` không chạy đầy đủ. Thử các phần này trong ứng dụng Zalo.
 
-**Access token thử.** Chạy trên máy thì tạo ở trang quản trị, **Bán lẻ → Cài đặt cửa hàng → Đăng nhập thử trên máy**. Token là một chuỗi, gửi vào `POST /store/login` như token của Zalo và nhận về cùng dạng phiên, nên `api.ts` không cần sửa khi chuyển sang token thật. Mini App nhận token thử qua `tools/zalo-thu.ts`, chỉ có khi chạy `npm start`, không nằm trong bản đóng gói. Máy chủ trên hosting từ chối token thử.
+**Access token thử.** Chạy trên máy thì tạo ở trang quản trị, **Zalo Mini App → Đăng nhập thử trên máy**. Token là một chuỗi, gửi vào `POST /store/login` như token của Zalo và nhận về cùng dạng phiên, nên `api.ts` không cần sửa khi chuyển sang token thật. Mini App nhận token thử qua `tools/zalo-thu.ts`, chỉ có khi chạy `npm start`, không nằm trong bản đóng gói. Máy chủ trên hosting từ chối token thử.
 
 ## 5. Màn hình
 

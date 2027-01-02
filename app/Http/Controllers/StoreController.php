@@ -11,10 +11,13 @@ use App\Models\StoreReview;
 use App\Models\StoreVariant;
 use App\Services\MediaLink;
 use App\Services\Store;
+use App\Services\StoreProductWeb;
+use App\Services\StoreSlug;
 use App\Services\StoreCare;
 use App\Services\StoreLoyalty;
 use App\Services\StoreErasure;
 use App\Services\StoreWeb;
+use App\Services\StoreSite;
 use App\Services\StoreWheel;
 use App\Services\Telegram;
 use Illuminate\Database\Eloquent\Builder;
@@ -71,7 +74,7 @@ class StoreController
         $config = Store::open();
 
         return response()->json(['logo' => MediaLink::imageUrl($config['logo'], self::LOGO_WIDTH)] + array_intersect_key($config, array_flip(['name', 'phone', 'shipping_fee', 'free_ship_from', 'shipping_zones']))
-            + ['first_order' => Store::firstOrder(), 'referral' => StoreLoyalty::referral(), 'wheel' => StoreWheel::show(), 'offers' => true, 'point_spend' => $config['point_spend']]);
+            + ['first_order' => Store::firstOrder(), 'referral' => StoreLoyalty::referral(), 'wheel' => StoreWheel::show(), 'offers' => true, 'point_spend' => $config['point_spend'], 'web' => StoreSite::show($config)]);
     }
 
     /** Banner đang bật. Trỏ tới sản phẩm đã thôi bán lẻ hoặc danh mục đã xóa thì vẫn hiện ảnh nhưng không mở gì. */
@@ -101,7 +104,8 @@ class StoreController
         Store::open();
 
         return response()->json(['items' => DB::table('store_categories')->whereIn('id', Product::query()->retail()->select('store_products.category_id'))
-            ->orderBy('position')->orderBy('id')->get(['id', 'name'])]);
+            ->orderBy('position')->orderBy('id')->get(['id', 'name'])
+            ->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'slug' => StoreSlug::of(StoreSlug::CATEGORY, $c->id)])]);
     }
 
     public function products(): JsonResponse
@@ -150,7 +154,8 @@ class StoreController
         $p = $this->onSale()->find($id) ?? throw ApiException::notFound('Sản phẩm này không còn bán. Bạn xem sản phẩm khác nhé.');
 
         return response()->json($this->card($p) + ['description' => Product::firstVariant($p->currentContents()->first()->description),
-            'images' => $this->photos($p), 'plants' => StoreArticle::query()->ofProduct($p->id)->where('active', true)->get()->map->plantCard()->all()]
+            'images' => $this->photos($p), 'plants' => StoreArticle::query()->ofProduct($p->id)->where('active', true)->get()->map->plantCard()->all(),
+            'web' => StoreProductWeb::toApi($p->id)]
             + array_map(strval(...), $p->only(['ingredients', 'pack_spec', 'weight', 'brand', 'origin', 'shelf_life', 'maker_name', 'maker_address'])));
     }
 
@@ -613,7 +618,7 @@ class StoreController
         $variants = $this->variants($p);
         $shown = self::cheapest($variants) ?? $this->price($p, (int) $p->store_price, (int) $p->full_price, (int) $p->store_stock);
 
-        return ['id' => $p->id, 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? ''] + array_diff_key($shown, ['name' => 0])
+        return ['id' => $p->id, 'slug' => StoreSlug::of(StoreSlug::PRODUCT, $p->id), 'name' => $this->name($p), 'image' => $this->photos($p)[0] ?? ''] + array_diff_key($shown, ['name' => 0])
             + ['product_line' => (string) $p->store_category, 'variant_name' => $variants ? $p->variant_name : '', 'variants' => $variants,
                 'sold' => ($this->soldAll ??= $this->sold())[$p->id] ?? 0, 'rating' => ['average' => round((float) $p->review_average, 1), 'total' => (int) $p->review_total]];
     }

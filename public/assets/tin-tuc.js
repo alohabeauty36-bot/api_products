@@ -21,16 +21,15 @@ async function showArticles(box) {
 const articleBlock = (b) => ({ heading: () => h('h2', {}, b.text), text: () => h('p', {}, b.text), list: () => h('ul', {}, b.items.map((text) => h('li', {}, text))),
     image: () => h('img', { src: b.image, alt: '', onerror: (e) => e.target.replaceWith(h('p', { className: 'notice error' }, 'Ảnh không tải được. Kiểm tra link và quyền chia sẻ trên Drive.')) }) })[b.type]();
 
-async function previewArticle(box) {
-    const value = (name) => box.elements[name].value;
-    const { blocks } = await api('POST', '/store/articles/preview', { body: value('body') });
-    dialog('Xem thử').body.append(h('div', { className: 'article' }, h('p', { className: 'muted' }, TOPICS[value('topic')]), h('h1', {}, value('title') || 'Chưa có tiêu đề'), blocks.map(articleBlock)));
+/** Xem thử chữ đang gõ. head: phần đứng trên nội dung. */
+async function previewText(text, head) {
+    const { blocks } = await api('POST', '/store/articles/preview', { body: text });
+    dialog('Xem thử').body.append(h('div', { className: 'article' }, head, blocks.map(articleBlock)));
 }
 
-function articleDialog(a, reload) {
-    const dlg = dialog(a.id ? 'Sửa bài viết' : 'Viết bài', { tall: true });
-    const done = async (text) => { dlg.close(); toast(text); await reload(); };
-    const body = field('Nội dung', 'body', a.body, { type: 'textarea', className: 'long', required: true, maxLength: 20000, hint: 'Để một dòng trống là sang đoạn mới. Dòng có dấu ## ở đầu là tiêu đề mục, dấu - ở đầu là một ý.' });
+/** Ô soạn bài kèm các nút thêm tiêu đề, ý, ảnh, xem thử. Dùng cho bài viết và mô tả riêng của sản phẩm trên website. */
+function writeField(label, name, value, opts, head) {
+    const body = field(label, name, value, { type: 'textarea', className: 'long', maxLength: 20000, ...opts });
     const area = body.querySelector('textarea');
     /** Thêm một dòng mẫu ở chỗ con trỏ, luôn đứng đầu dòng. */
     const insert = (text, gap = '\n') => {
@@ -41,15 +40,23 @@ function articleDialog(a, reload) {
         area.dispatchEvent(new Event('input', { bubbles: true }));
         area.focus();
     };
+    return [h('div', { className: 'bar tools' }, button('Thêm tiêu đề mục', () => insert('## ', '\n\n')), button('Thêm ý', () => insert('- ')), button('Thêm ảnh', () => insert('[ảnh] https://', '\n\n')),
+        !settings.permissions && button('Xem thử', () => previewText(area.value, head()))), body];       // API xem thử chỉ chủ gọi được
+}
+
+function articleDialog(a, reload) {
+    const dlg = dialog(a.id ? 'Sửa bài viết' : 'Viết bài', { tall: true });
+    const done = async (text) => { dlg.close(); toast(text); await reload(); };
     const plant = field('Tên cây', 'plant', a.plant, { maxLength: 40, placeholder: 'Tía tô', hint: 'Tên ngắn trên thẻ khi gắn bài vào sản phẩm, ở Bán lẻ, tab Sản phẩm. Bỏ trống thì dùng tiêu đề' });
     const pick = (topic) => { plant.hidden = plant.querySelector('input').disabled = topic !== 'herb'; };
     pick(a.topic);
     const box = form([h('div', { className: 'grid' }, field('Mục', 'topic', a.topic, { options: Object.entries(TOPICS), onchange: (e) => pick(e.target.value) }), plant,
         field('Link ảnh bìa', 'image', a.image, { maxLength: 500, hint: 'Không bắt buộc. File trên Drive phải chia sẻ cho Bất kỳ ai có đường liên kết' })),
     field('Tiêu đề', 'title', a.title, { required: true, maxLength: 150, placeholder: 'Cây tía tô: đặc điểm và cách dùng trong bếp' }),
+    slugField(a.slug, 'tiêu đề'),
     field('Tóm tắt', 'summary', a.summary, { maxLength: 300, hint: 'Một, hai câu hiện dưới tiêu đề ở danh sách' }),
-    h('div', { className: 'bar tools' }, button('Thêm tiêu đề mục', () => insert('## ', '\n\n')), button('Thêm ý', () => insert('- ')), button('Thêm ảnh', () => insert('[ảnh] https://', '\n\n')), button('Xem thử', () => previewArticle(box))),
-    body,
+    ...writeField('Nội dung', 'body', a.body, { required: true, hint: 'Để một dòng trống là sang đoạn mới. Dòng có dấu ## ở đầu là tiêu đề mục, dấu - ở đầu là một ý.' },
+        () => [h('p', { className: 'muted' }, TOPICS[box.elements.topic.value]), h('h1', {}, box.elements.title.value || 'Chưa có tiêu đề')]),
     field('Nguồn tham khảo', 'source', a.source, { maxLength: 300, hint: 'Tên sách, bài viết hoặc người đã hỏi. Khách thấy ở cuối bài. Nên có với bài thuốc và bài về sức khỏe' }),
     checkbox('Đăng lên Mini App', 'active', a.active, 'Chưa tích thì lưu làm bản nháp, khách chưa thấy.')], 'Lưu bài viết', async (data) => {
         await api(a.id ? 'PUT' : 'POST', `/store/articles${a.id ? `/${a.id}` : ''}`, data);

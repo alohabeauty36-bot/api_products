@@ -83,10 +83,10 @@ async function showStore(main, tab) {
     const checkLate = async () => {
         const d = await quiet('/store/orders?status=new');
         late.replaceChildren(...(d?.overdue && !d.hold_hours ? [h('div', { className: 'notice act' }, `${d.overdue} đơn chuyển khoản chờ tiền quá 2 ngày, hàng vẫn đang giữ cho các đơn này. Hủy bớt${owner ? ', hoặc đặt số giờ tự hủy.' : '.'}`,
-            owner && button('Đặt giờ tự hủy', () => view.show('cai-dat')))] : []));
+            owner && button('Đặt giờ tự hủy', () => reveal(setup.querySelector('[name=hold_hours]'))))] : []));
     };
     const list = h('div', {}, late, orders.nodes);
-    const items = h('div', {}, !conf.enabled && h('div', { className: 'notice act' }, 'Cửa hàng chưa mở nên Mini App báo "Cửa hàng đang tạm nghỉ" và chưa hiện sản phẩm nào.', owner && button('Mở Cài đặt cửa hàng', () => view.show('cai-dat'))),
+    const items = h('div', {}, !conf.enabled && h('div', { className: 'notice act' }, 'Cửa hàng chưa mở nên Mini App báo "Cửa hàng đang tạm nghỉ" và chưa hiện sản phẩm nào.', owner && button('Mở Cài đặt cửa hàng', () => reveal(setup.querySelector('[name=enabled]')))),
         h('div', { className: 'head' }, h('p', { className: 'muted' }, 'Bấm vào sản phẩm để đặt giá và tồn kho. Sản phẩm có giá, còn hàng thì hiện trên Mini App ngay.'),
             can('products') && button('Thêm sản phẩm', () => productDialog(null, goods.load, '', true), 'primary')), goods.nodes);
     const people = h('div', {}, h('p', { className: 'muted' }, `Khách thân thiết là khách có từ 2 đơn đã giao và đã thu tiền, ai mua nhiều đứng trước. Lâu chưa quay lại là khách từng mua mà 60 ngày chưa đặt đơn mới.${owner ? ' Bấm vào khách để nhắn cảm ơn hoặc tặng voucher. Voucher chỉ tặng được khách đã đồng ý nhận tin ưu đãi, khi đặt hàng hoặc ở mục Tài khoản của Mini App.' : ''}`), buyers.nodes);
@@ -105,7 +105,7 @@ async function showStore(main, tab) {
         const [box, show] = { 'danh-muc': [groups, showCategories], banner: [banners, showBanners], 'ma-giam-gia': [coupons, showCoupons], 'doanh-thu': [report, showReport], 'tin-tuc': [news, showArticles] }[key] ?? [];
         show?.(box).catch((err) => box.replaceChildren(h('p', { className: 'notice error' }, err.message)));
     };
-    const setup = owner && h('div', {}, storeSettingsForm(conf, () => open('store', 'cai-dat')), clean([conf.dev_machine && testTokenBox()]));
+    const setup = owner && h('div', { className: 'card' }, storeSettingsForm(conf, () => open('store', 'cai-dat')));
     const view = tabs([can('orders') && { key: 'don-hang', label: 'Đơn hàng', panel: list }, can('catalog') && { key: 'san-pham', label: 'Sản phẩm', panel: items }, can('catalog') && { key: 'danh-muc', label: 'Danh mục', panel: groups },
         can('orders') && { key: 'khach-hang', label: 'Khách hàng', panel: people }, can('orders') && { key: 'danh-gia', label: 'Đánh giá', panel: opinions }, can('report') && { key: 'doanh-thu', label: 'Doanh thu', panel: report },
         can('catalog') && { key: 'doi-diem', label: 'Quà đổi điểm', panel: gifts }, can('catalog') && { key: 'ma-giam-gia', label: 'Mã giảm giá', panel: coupons }, can('catalog') && { key: 'banner', label: 'Banner', panel: banners }, owner && { key: 'tin-tuc', label: 'Tin tức', panel: news },
@@ -319,11 +319,15 @@ async function showCategories(box) {
     draw((await api('GET', '/store/categories')).items);
 }
 
+/** Ô đường dẫn trên website, dùng chung cho sản phẩm, danh mục, bài viết. */
+const slugField = (slug, from, name = 'slug') => field('Đường dẫn trên website', name, slug, { maxLength: 120, autocapitalize: 'none', spellcheck: false, placeholder: 'tra-dinh-lang',
+    hint: slug ? `Đang là ${settings.store?.web_url || ''}/${slug}.html. Gõ có dấu cũng được. Đổi xong thì xuất lại web để link mới mở được, link cũ tự chuyển sang.` : `Bỏ trống thì tự đặt theo ${from}` });
+
 function categoryDialog(c, draw) {
     const dlg = dialog(c.id ? c.name : 'Thêm danh mục');
     const done = (res, text) => { dlg.close(); draw(res.items); toast(text); };
     const box = form([h('div', { className: 'grid' }, field('Tên danh mục', 'name', c.name, { required: true, maxLength: 40, placeholder: 'Bánh kẹo', hint: 'Khách thấy tên này. Nên ngắn, 1 đến 3 từ' }),
-        field('Thứ tự', 'position', c.position, { type: 'number', required: true, min: 1, hint: 'Số nhỏ đứng trước' }))], 'Lưu danh mục', async (data) => {
+        field('Thứ tự', 'position', c.position, { type: 'number', required: true, min: 1, hint: 'Số nhỏ đứng trước' }), slugField(c.slug, 'tên danh mục'))], 'Lưu danh mục', async (data) => {
         const res = await api(c.id ? 'PUT' : 'POST', `/store/categories${c.id ? `/${c.id}` : ''}`, data);
         delete box.dataset.dirty;
         done(res, 'Đã lưu danh mục');
@@ -478,90 +482,72 @@ function storeSettingsForm(c, reload) {
     const prizes = prizeEditor(c.wheel_prizes);
     const secret = (label, name, hint) => field(label, name, '', { type: 'password', autocomplete: 'off', placeholder: c[`has_${name}`] ? 'Đã lưu, bỏ trống để giữ' : '', hint });
     const zones = zoneEditor(c.shipping_zones, c.provinces);
-    const zaloResult = h('div');
     const box = form(clean([
-        checkbox('Mở cửa hàng', 'enabled', c.enabled, 'Tắt thì người mua không xem và đặt hàng được, đơn cũ vẫn xem được.'),
-        h('div', { className: 'grid' }, field('Tên cửa hàng', 'name', c.name, { maxLength: 100 }), field('Số điện thoại', 'phone', c.phone, { inputMode: 'tel', hint: 'Người mua bấm để gọi' }),
-            field('Link logo', 'logo', c.logo, { maxLength: 500, hint: 'Hiện cạnh tên cửa hàng trên Mini App. Dùng ảnh vuông, nền trong suốt hoặc trắng. File trên Drive phải chia sẻ cho Bất kỳ ai có đường liên kết. Bỏ trống thì dùng logo có sẵn trong app' }),
-            field('Phí giao hàng (đồng)', 'shipping_fee', c.shipping_fee, { type: 'number', min: 0, step: 1000, hint: 'Cho đơn không thuộc khu vực nào bên dưới' }),
-            field('Miễn phí giao từ (đồng)', 'free_ship_from', c.free_ship_from || '', { type: 'number', min: 0, step: 1000, hint: 'Tính trên tiền hàng sau khi trừ voucher. Bỏ trống là luôn tính phí' }),
-            field('Số tiền được 1 điểm (đồng)', 'point_spend', c.point_spend, { type: 'number', min: 0, hint: 'Ví dụ 10000: mua 150.000đ được 15 điểm. 0 là không tích điểm. Chỉ áp dụng cho đơn mới' })),
-        c.logo_preview && logoImage(c.logo_preview),
-        h('h3', {}, 'Phí giao theo tỉnh thành'),
-        h('p', { className: 'muted' }, 'Gom các tỉnh thành cùng mức phí vào một khu vực. Khách chọn tỉnh thành là Mini App tự tính phí. Tỉnh thành không nằm trong khu vực nào tính theo Phí giao hàng ở trên. Không có khu vực nào là một mức cho mọi nơi.'),
-        zones.node,
-        h('h3', {}, 'Ưu đãi đơn đầu tiên'),
-        h('p', { className: 'muted' }, 'Tự trừ vào đơn đầu tiên của mỗi tài khoản Zalo, khách không cần nhập mã. Mini App giới thiệu ưu đãi này ở trang chủ và giỏ hàng. Đơn hủy trước khi giao thì khách vẫn còn ưu đãi.'),
-        h('div', { className: 'grid' }, field('Giảm cho đơn đầu tiên (đồng)', 'first_discount', c.first_discount || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 20000. Bỏ trống là tắt ưu đãi' }),
-            field('Đơn tối thiểu (đồng)', 'first_min', c.first_min || '', { type: 'number', min: 0, step: 1000, hint: 'Tiền hàng chưa gồm phí giao, phải lớn hơn số tiền giảm. Ví dụ 150000' })),
-        h('h3', {}, 'Quà cảm ơn mua lại'),
-        h('p', { className: 'muted' }, 'Đơn chuyển sang Đã giao thì khách được tặng một mã giảm giá riêng cho đơn sau. Khách trả hàng thì mã chưa dùng bị thu lại.'),
-        h('div', { className: 'grid' }, field('Giảm cho đơn sau (đồng)', 'thanks_discount', c.thanks_discount || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 15000. Bỏ trống là không tặng' }),
-            field('Đơn sau tối thiểu (đồng)', 'thanks_min', c.thanks_min || '', { type: 'number', min: 0, step: 1000, hint: 'Phải lớn hơn số tiền giảm. Ví dụ 150000' }),
-            field('Dùng trong (ngày)', 'thanks_days', c.thanks_days, { type: 'number', min: 1, max: 365, hint: 'Tính từ ngày giao xong' })),
-        h('h3', {}, 'Vòng quay trúng mã giảm giá'),
-        h('p', { className: 'notice' }, 'Quay trúng thưởng có thể thuộc loại khuyến mại may rủi, phải đăng ký trước với Sở Công Thương, hoặc Bộ Công Thương khi bán ở nhiều tỉnh. Hỏi Sở Công Thương rồi hãy bật.'),
-        h('p', { className: 'muted' }, 'Mỗi đơn đã giao được quay một lượt trong 14 ngày, lượt nào cũng trúng mã giảm giá cho đơn sau. Khi vòng quay đang mở thì mã trúng thay cho quà cảm ơn mua lại. Khách thấy rõ tỉ lệ từng giải.'),
-        checkbox('Mở vòng quay', 'wheel_on', c.wheel_on, 'Bỏ tích là khách không thấy vòng quay. Mã khách đã trúng vẫn dùng được.'),
-        prizes.node,
-        h('div', { className: 'grid' }, field('Mức chi mỗi tháng (đồng)', 'wheel_budget', c.wheel_budget || '', { type: 'number', min: 0, step: 1000, hint: 'Tổng tiền giảm của các mã trúng trong tháng. Không còn đủ cho giải lớn nhất thì vòng quay tự ẩn. Ví dụ 1000000' }),
-            field('Mã dùng trong (ngày)', 'wheel_days', c.wheel_days, { type: 'number', min: 1, max: 365, hint: 'Tính từ ngày quay' })),
-        h('h3', {}, 'Giới thiệu bạn bè'),
-        h('p', { className: 'muted' }, 'Khách đã nhận ít nhất một đơn thì có link giới thiệu. Bạn của khách mở link, đặt đơn đầu tiên, nhận hàng và trả tiền xong thì cả hai được cộng điểm. Cùng tài khoản Zalo hoặc cùng số điện thoại thì không tính. Điểm chỉ có ích khi đã có quà ở tab Quà đổi điểm.'),
-        h('div', { className: 'grid' }, field('Điểm cho mỗi người', 'referral_points', c.referral_points || '', { type: 'number', min: 0, hint: 'Ví dụ 20. Bỏ trống là tắt' }),
-            field('Đơn đầu của bạn tối thiểu (đồng)', 'referral_min', c.referral_min || '', { type: 'number', min: 0, step: 1000, hint: 'Tiền hàng trước khi giảm. Bỏ trống là đơn nào cũng được' })),
-        h('h3', {}, 'Hạng thành viên'),
-        h('p', { className: 'muted' }, 'Tính theo tiền hàng của các đơn đã giao và đã thu tiền, từ trước tới nay. Lên hạng thì các đơn sau được cộng thêm điểm. Cần bật Số tiền được 1 điểm ở trên.'),
-        h('div', { className: 'grid' }, field('Hạng Bạc từ (đồng)', 'silver_from', c.silver_from || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 1000000. Bỏ trống cả hai ô là không có hạng này' }),
-            field('Hạng Bạc cộng thêm (% điểm)', 'silver_bonus', c.silver_bonus || '', { type: 'number', min: 0, max: 1000, hint: 'Ví dụ 20: đơn được 10 điểm thì thành 12' }),
-            field('Hạng Vàng từ (đồng)', 'gold_from', c.gold_from || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 3000000' }),
-            field('Hạng Vàng cộng thêm (% điểm)', 'gold_bonus', c.gold_bonus || '', { type: 'number', min: 0, max: 1000, hint: 'Ví dụ 50. Phải cao hơn hạng Bạc' })),
-        h('h3', {}, 'Tồn kho'),
-        h('div', { className: 'grid' }, field('Báo sắp hết khi còn', 'low_stock', c.low_stock, { type: 'number', min: 0, hint: 'Hiện ở Tổng quan và tab Sản phẩm. Từ 10 trở xuống thì khách cũng thấy "Chỉ còn" ở trang sản phẩm. 0 là không báo khách' }),
-            field('Tự hủy đơn chờ chuyển khoản sau (giờ)', 'hold_hours', c.hold_hours || '', { type: 'number', min: 0, max: 720, hint: 'Đơn chưa xác nhận, chưa có tiền thì hủy và trả hàng về kho. Nối SePay mà khách chuyển sai số tiền thì không hủy, chờ bạn xử lý. Ví dụ 48. Bỏ trống là không tự hủy' })),
-        h('h3', {}, 'Tài khoản nhận chuyển khoản'),
-        h('p', { className: 'muted' }, 'Riêng cho bán lẻ, khác tài khoản thu tiền gia hạn ở mục Doanh thu. Nhân viên kiểm tra tiền về rồi bấm Đã nhận tiền trong đơn, hoặc để SePay tự xác nhận.'),
-        h('div', { className: 'grid' }, field('Ngân hàng', 'bank_bin', c.bank_bin, { options: [['', 'Chọn ngân hàng'], ...Object.entries(c.banks)] }),
-            field('Số tài khoản', 'account_no', c.account_no, { inputMode: 'numeric', pattern: '[0-9]{4,20}' }), field('Tên chủ tài khoản', 'account_name', c.account_name, { maxLength: 60, hint: 'Viết không dấu như trên thẻ' })),
-        checkbox('Tự xác nhận khi tiền về, qua SePay', 'auto_confirm', c.auto_confirm, 'Tiền vào đúng số tiền và có mã đơn DH thì đơn tự chuyển thành Đã thu tiền. Khoản không khớp thì báo ở Tổng quan và Telegram, xử lý ở Doanh thu, tab Chuyển khoản.'),
-        h('details', {}, h('summary', {}, 'Cách nối SePay'), h('ol', { className: 'steps' }, h('li', {}, 'Trên my.sepay.vn, thêm tài khoản ngân hàng ở trên.'),
-            h('li', {}, 'Mục Cấu trúc mã thanh toán: thêm tiền tố ', h('code', {}, 'DH'), ', hậu tố là số, độ dài từ 1 đến 15 ký tự.'),
-            h('li', {}, 'Mục Webhooks, sự kiện Có tiền vào, chọn cả tài khoản này. Địa chỉ ', h('code', {}, c.webhook_url), ', xác thực API Key, khóa ', h('code', {}, c.webhook_key || 'hiện sau khi tích ô trên và lưu'), '. Đã nối cho phần gia hạn thì dùng chung webhook đó.'),
-            h('li', {}, 'Đặt một đơn nhỏ rồi chuyển khoản thử trước khi dùng thật.'))),
-        h('h3', {}, 'Báo đơn mới qua Telegram'),
-        h('p', { className: 'muted' }, 'Tin gồm mã đơn, sản phẩm và số tiền, không có tên và số điện thoại khách. Trong Telegram tìm @BotFather, gửi /newbot để lấy Bot token, rồi mở bot vừa tạo bấm Start. Muốn báo vào nhóm thì thêm bot vào nhóm.'),
-        h('div', { className: 'grid' }, secret('Bot token', 'telegram_token'), field('Chat ID', 'telegram_chat', c.telegram_chat, { hint: 'Bỏ trống rồi bấm Kiểm tra Telegram để tự tìm. Xóa ô này là thôi báo' })),
-        c.has_telegram_token && h('div', { className: 'bar gap' }, button('Kiểm tra Telegram', async () => {
-            const r = await api('POST', '/store/telegram');
-            box.elements.telegram_chat.value = r.telegram_chat;
-            toast('Đã gửi tin thử, mở Telegram để xem');
-        })),
-        h('h3', {}, 'Nhắn Zalo cho khách'),
-        h('p', { className: 'muted' }, 'Khách nhận tin Zalo khi đơn được xác nhận và khi hàng gửi đi, theo số điện thoại trong đơn. Có phí: Zalo OA phải ở gói Tăng trưởng hoặc Toàn diện, và mỗi tin trừ tiền trong tài khoản ZBS của bạn. Tin nào không gửi được thì lịch sử đơn ghi lý do.'),
-        h('details', {}, h('summary', {}, 'Cách nối'), h('ol', { className: 'steps' },
-            h('li', {}, 'Trên developers.zalo.me, liên kết ứng dụng Zalo đang dùng cho Mini App với Zalo OA, và chép ID ứng dụng (khác Mini App ID).'),
-            h('li', {}, 'Trên trang ZBS của Zalo, nạp tiền rồi tạo mẫu tin loại Giao dịch, gửi Zalo duyệt. Mẫu tin chỉ dùng các ô: ', Object.entries(c.zalo_params).flatMap(([name, about], i) => [i ? ', ' : '', h('code', {}, name), ` (${about})`]), '.'),
-            h('li', {}, 'Trên developers.zalo.me mở API Explorer, chọn OA Access Token, bấm Lấy Access Token rồi chép ô Refresh token. Đừng dùng refresh token này ở phần mềm khác, vì mỗi cái chỉ dùng được một lần.'),
-            h('li', {}, 'Điền các ô dưới đây, lưu, rồi bấm Kiểm tra mẫu tin. Đặt thử một đơn bằng số của bạn trước khi bán thật.'))),
-        checkbox('Nhắn tin cho khách', 'zalo_on', c.zalo_on, 'Bỏ tích là không gửi tin nào, không tốn phí.'),
-        h('div', { className: 'grid' }, field('ID ứng dụng Zalo', 'zalo_app_id', c.zalo_app_id, { inputMode: 'numeric', pattern: '[0-9]{5,30}' }), secret('Refresh token', 'zalo_refresh_token', 'Phần mềm tự đổi về sau. Chỉ dán lại khi lịch sử đơn báo Zalo không nhận'),
-            field('Mã mẫu tin đơn đã xác nhận', 'zalo_confirmed_id', c.zalo_confirmed_id, { inputMode: 'numeric', pattern: '[0-9]{1,20}', hint: 'Bỏ trống là không nhắn ở bước này' }),
-            field('Mã mẫu tin đơn đã gửi', 'zalo_shipping_id', c.zalo_shipping_id, { inputMode: 'numeric', pattern: '[0-9]{1,20}', hint: 'Nên có ô carrier, tracking_code' })),
-        c.has_zalo_refresh_token && h('div', { className: 'bar gap' }, button('Kiểm tra mẫu tin', async () => {
-            const { items } = await api('POST', '/store/zalo-messages');
-            zaloResult.replaceChildren(...items.map((t) => h('p', { className: `notice ${t.problem ? 'error' : 'ok'}` }, `${t.event === 'confirmed' ? 'Đơn đã xác nhận' : 'Đơn đã gửi'}: ${t.problem || `mẫu "${t.name}" dùng được${t.price ? `, giá ${t.price}đ mỗi tin` : ''}.`}`)));
-        })), zaloResult,
-        h('h3', {}, 'Website bán hàng'),
-        h('p', { className: 'muted' }, 'Để website gọi được máy chủ này và khách đăng nhập được bằng Google. Chưa có Client ID thì khách vẫn mua được không cần tài khoản.'),
-        h('ol', { className: 'steps' }, h('li', {}, 'Vào console.cloud.google.com, mục APIs & Services, Credentials, tạo OAuth client ID loại Web application.'),
-            h('li', {}, 'Ô Authorized JavaScript origins dán đúng địa chỉ website điền dưới đây.'), h('li', {}, 'Chép Client ID về đây. Không cần Client Secret.')),
-        h('div', { className: 'grid' }, field('Địa chỉ website', 'web_url', c.web_url, { placeholder: 'https://tramoctam.vn', maxLength: 200, hint: 'Chỉ gồm https và tên miền. Có www hay không phải đúng như địa chỉ khách thấy' }), field('Client ID của Google', 'google_client_id', c.google_client_id, { maxLength: 200, autocomplete: 'off' })),
-        h('h3', {}, 'Nối Zalo'),
-        h('ol', { className: 'steps' },
-            h('li', {}, 'Trong trang quản lý Mini App, mở Checkout SDK, thêm hai cách thanh toán: COD và Chuyển khoản ngân hàng (điền đúng tài khoản ở trên).'),
-            h('li', {}, 'Ô Notify URL của cả hai dán địa chỉ ', h('code', {}, c.notify_url), '.'), h('li', {}, 'Chép các khóa về đây.')),
-        h('div', { className: 'grid' }, field('Mini App ID', 'app_id', c.app_id, { inputMode: 'numeric' }), secret('App Secret', 'app_secret', 'Của Zalo App, ở developers.zalo.me'), secret('Private Key', 'private_key', 'Ở cấu hình chung của Checkout SDK')),
-        checkbox('Chạy thử thanh toán', 'sandbox', c.sandbox, 'Dùng COD_SANDBOX và BANK_SANDBOX, chỉ người phát triển Mini App thấy. Bán thật thì bỏ tích.')]), 'Lưu cài đặt cửa hàng', async (data) => {
+        parts('store', [
+            ['chung', 'Chung', [
+                checkbox('Mở cửa hàng', 'enabled', c.enabled, 'Tắt thì người mua không xem và đặt hàng được, đơn cũ vẫn xem được.'),
+                h('div', { className: 'grid' }, field('Tên cửa hàng', 'name', c.name, { maxLength: 100 }), field('Số điện thoại', 'phone', c.phone, { inputMode: 'tel', hint: 'Người mua bấm để gọi' }),
+                    field('Link logo', 'logo', c.logo, { maxLength: 500, hint: 'Hiện cạnh tên cửa hàng trên Mini App. Dùng ảnh vuông, nền trong suốt hoặc trắng. File trên Drive phải chia sẻ cho Bất kỳ ai có đường liên kết. Bỏ trống thì dùng logo có sẵn trong app' })),
+                c.logo_preview && logoImage(c.logo_preview),
+                h('h3', {}, 'Tồn kho'),
+                h('div', { className: 'grid' }, field('Báo sắp hết khi còn', 'low_stock', c.low_stock, { type: 'number', min: 0, hint: 'Hiện ở Tổng quan và tab Sản phẩm. Từ 10 trở xuống thì khách cũng thấy "Chỉ còn" ở trang sản phẩm. 0 là không báo khách' }),
+                    field('Tự hủy đơn chờ chuyển khoản sau (giờ)', 'hold_hours', c.hold_hours || '', { type: 'number', min: 0, max: 720, hint: 'Đơn chưa xác nhận, chưa có tiền thì hủy và trả hàng về kho. Nối SePay mà khách chuyển sai số tiền thì không hủy, chờ bạn xử lý. Ví dụ 48. Bỏ trống là không tự hủy' }))]],
+            ['giao-hang', 'Giao hàng', [
+                h('div', { className: 'grid' }, field('Phí giao hàng (đồng)', 'shipping_fee', c.shipping_fee, { type: 'number', min: 0, step: 1000, hint: 'Cho đơn không thuộc khu vực nào bên dưới' }),
+                    field('Miễn phí giao từ (đồng)', 'free_ship_from', c.free_ship_from || '', { type: 'number', min: 0, step: 1000, hint: 'Tính trên tiền hàng sau khi trừ voucher. Bỏ trống là luôn tính phí' })),
+                h('h3', {}, 'Phí giao theo tỉnh thành'),
+                h('p', { className: 'muted' }, 'Gom các tỉnh thành cùng mức phí vào một khu vực. Khách chọn tỉnh thành là Mini App tự tính phí. Tỉnh thành không nằm trong khu vực nào tính theo Phí giao hàng ở trên. Không có khu vực nào là một mức cho mọi nơi.'),
+                zones.node]],
+            ['uu-dai', 'Ưu đãi', [
+                h('h3', {}, 'Ưu đãi đơn đầu tiên'),
+                h('p', { className: 'muted' }, 'Tự trừ vào đơn đầu tiên của mỗi tài khoản Zalo, khách không cần nhập mã. Mini App giới thiệu ưu đãi này ở trang chủ và giỏ hàng. Đơn hủy trước khi giao thì khách vẫn còn ưu đãi.'),
+                h('div', { className: 'grid' }, field('Giảm cho đơn đầu tiên (đồng)', 'first_discount', c.first_discount || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 20000. Bỏ trống là tắt ưu đãi' }),
+                    field('Đơn tối thiểu (đồng)', 'first_min', c.first_min || '', { type: 'number', min: 0, step: 1000, hint: 'Tiền hàng chưa gồm phí giao, phải lớn hơn số tiền giảm. Ví dụ 150000' })),
+                h('h3', {}, 'Quà cảm ơn mua lại'),
+                h('p', { className: 'muted' }, 'Đơn chuyển sang Đã giao thì khách được tặng một mã giảm giá riêng cho đơn sau. Khách trả hàng thì mã chưa dùng bị thu lại.'),
+                h('div', { className: 'grid' }, field('Giảm cho đơn sau (đồng)', 'thanks_discount', c.thanks_discount || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 15000. Bỏ trống là không tặng' }),
+                    field('Đơn sau tối thiểu (đồng)', 'thanks_min', c.thanks_min || '', { type: 'number', min: 0, step: 1000, hint: 'Phải lớn hơn số tiền giảm. Ví dụ 150000' }),
+                    field('Dùng trong (ngày)', 'thanks_days', c.thanks_days, { type: 'number', min: 1, max: 365, hint: 'Tính từ ngày giao xong' }))]],
+            ['vong-quay', 'Vòng quay', [
+                h('h3', {}, 'Vòng quay trúng mã giảm giá'),
+                h('p', { className: 'notice' }, 'Quay trúng thưởng có thể thuộc loại khuyến mại may rủi, phải đăng ký trước với Sở Công Thương, hoặc Bộ Công Thương khi bán ở nhiều tỉnh. Hỏi Sở Công Thương rồi hãy bật.'),
+                h('p', { className: 'muted' }, 'Mỗi đơn đã giao được quay một lượt trong 14 ngày, lượt nào cũng trúng mã giảm giá cho đơn sau. Khi vòng quay đang mở thì mã trúng thay cho quà cảm ơn mua lại. Khách thấy rõ tỉ lệ từng giải.'),
+                checkbox('Mở vòng quay', 'wheel_on', c.wheel_on, 'Bỏ tích là khách không thấy vòng quay. Mã khách đã trúng vẫn dùng được.'),
+                prizes.node,
+                h('div', { className: 'grid' }, field('Mức chi mỗi tháng (đồng)', 'wheel_budget', c.wheel_budget || '', { type: 'number', min: 0, step: 1000, hint: 'Tổng tiền giảm của các mã trúng trong tháng. Không còn đủ cho giải lớn nhất thì vòng quay tự ẩn. Ví dụ 1000000' }),
+                    field('Mã dùng trong (ngày)', 'wheel_days', c.wheel_days, { type: 'number', min: 1, max: 365, hint: 'Tính từ ngày quay' }))]],
+            ['diem', 'Điểm, hạng', [
+                h('div', { className: 'grid' }, field('Số tiền được 1 điểm (đồng)', 'point_spend', c.point_spend, { type: 'number', min: 0, hint: 'Ví dụ 10000: mua 150.000đ được 15 điểm. 0 là không tích điểm. Chỉ áp dụng cho đơn mới' })),
+                h('h3', {}, 'Giới thiệu bạn bè'),
+                h('p', { className: 'muted' }, 'Khách đã nhận ít nhất một đơn thì có link giới thiệu. Bạn của khách mở link, đặt đơn đầu tiên, nhận hàng và trả tiền xong thì cả hai được cộng điểm. Cùng tài khoản Zalo hoặc cùng số điện thoại thì không tính. Điểm chỉ có ích khi đã có quà ở tab Quà đổi điểm.'),
+                h('div', { className: 'grid' }, field('Điểm cho mỗi người', 'referral_points', c.referral_points || '', { type: 'number', min: 0, hint: 'Ví dụ 20. Bỏ trống là tắt' }),
+                    field('Đơn đầu của bạn tối thiểu (đồng)', 'referral_min', c.referral_min || '', { type: 'number', min: 0, step: 1000, hint: 'Tiền hàng trước khi giảm. Bỏ trống là đơn nào cũng được' })),
+                h('h3', {}, 'Hạng thành viên'),
+                h('p', { className: 'muted' }, 'Tính theo tiền hàng của các đơn đã giao và đã thu tiền, từ trước tới nay. Lên hạng thì các đơn sau được cộng thêm điểm. Cần bật Số tiền được 1 điểm ở trên.'),
+                h('div', { className: 'grid' }, field('Hạng Bạc từ (đồng)', 'silver_from', c.silver_from || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 1000000. Bỏ trống cả hai ô là không có hạng này' }),
+                    field('Hạng Bạc cộng thêm (% điểm)', 'silver_bonus', c.silver_bonus || '', { type: 'number', min: 0, max: 1000, hint: 'Ví dụ 20: đơn được 10 điểm thì thành 12' }),
+                    field('Hạng Vàng từ (đồng)', 'gold_from', c.gold_from || '', { type: 'number', min: 0, step: 1000, hint: 'Ví dụ 3000000' }),
+                    field('Hạng Vàng cộng thêm (% điểm)', 'gold_bonus', c.gold_bonus || '', { type: 'number', min: 0, max: 1000, hint: 'Ví dụ 50. Phải cao hơn hạng Bạc' }))]],
+            ['nhan-tien', 'Nhận tiền', [
+                h('h3', {}, 'Tài khoản nhận chuyển khoản'),
+                h('p', { className: 'muted' }, 'Riêng cho bán lẻ, khác tài khoản thu tiền gia hạn ở mục Doanh thu. Nhân viên kiểm tra tiền về rồi bấm Đã nhận tiền trong đơn, hoặc để SePay tự xác nhận.'),
+                h('div', { className: 'grid' }, field('Ngân hàng', 'bank_bin', c.bank_bin, { options: [['', 'Chọn ngân hàng'], ...Object.entries(c.banks)] }),
+                    field('Số tài khoản', 'account_no', c.account_no, { inputMode: 'numeric', pattern: '[0-9]{4,20}' }), field('Tên chủ tài khoản', 'account_name', c.account_name, { maxLength: 60, hint: 'Viết không dấu như trên thẻ' })),
+                checkbox('Tự xác nhận khi tiền về, qua SePay', 'auto_confirm', c.auto_confirm, 'Tiền vào đúng số tiền và có mã đơn DH thì đơn tự chuyển thành Đã thu tiền. Khoản không khớp thì báo ở Tổng quan và Telegram, xử lý ở Doanh thu, tab Chuyển khoản.'),
+                h('details', {}, h('summary', {}, 'Cách nối SePay'), h('ol', { className: 'steps' }, h('li', {}, 'Trên my.sepay.vn, thêm tài khoản ngân hàng ở trên.'),
+                    h('li', {}, 'Mục Cấu trúc mã thanh toán: thêm tiền tố ', h('code', {}, 'DH'), ', hậu tố là số, độ dài từ 1 đến 15 ký tự.'),
+                    h('li', {}, 'Mục Webhooks, sự kiện Có tiền vào, chọn cả tài khoản này. Địa chỉ ', h('code', {}, c.webhook_url), ', xác thực API Key, khóa ', h('code', {}, c.webhook_key || 'hiện sau khi tích ô trên và lưu'), '. Đã nối cho phần gia hạn thì dùng chung webhook đó.'),
+                    h('li', {}, 'Đặt một đơn nhỏ rồi chuyển khoản thử trước khi dùng thật.')))]],
+            ['bao-tin', 'Báo tin', [
+                h('h3', {}, 'Báo đơn mới qua Telegram'),
+                h('p', { className: 'muted' }, 'Tin gồm mã đơn, sản phẩm và số tiền, không có tên và số điện thoại khách. Trong Telegram tìm @BotFather, gửi /newbot để lấy Bot token, rồi mở bot vừa tạo bấm Start. Muốn báo vào nhóm thì thêm bot vào nhóm.'),
+                h('div', { className: 'grid' }, secret('Bot token', 'telegram_token'), field('Chat ID', 'telegram_chat', c.telegram_chat, { hint: 'Bỏ trống rồi bấm Kiểm tra Telegram để tự tìm. Xóa ô này là thôi báo' })),
+                c.has_telegram_token && h('div', { className: 'bar gap' }, button('Kiểm tra Telegram', async () => {
+                    const r = await api('POST', '/store/telegram');
+                    box.elements.telegram_chat.value = r.telegram_chat;
+                    toast('Đã gửi tin thử, mở Telegram để xem');
+                }))]]
+        ])]), 'Lưu cài đặt cửa hàng', async (data) => {
         await api('PUT', '/store/settings', { ...data, shipping_zones: zones.read(), wheel_prizes: prizes.read() });
         delete box.dataset.dirty;
         toast('Đã lưu cài đặt cửa hàng');
@@ -570,28 +556,11 @@ function storeSettingsForm(c, reload) {
     return box;
 }
 
-/** Chỉ hiện khi trang quản trị mở ngay trên máy chạy máy chủ. */
-function testTokenBox() {
-    const out = h('div');
-    return h('div', {}, h('h3', {}, 'Đăng nhập thử trên máy'),
-        h('p', { className: 'muted' }, 'Tạo access token thử để xem tab Đơn hàng, tab Điểm và đặt hàng khi chưa nối Zalo. Dán token vào cửa sổ chay-local.bat của Mini App. Token chỉ dùng được trên máy này, máy chủ trên hosting không nhận.'),
-        button('Tạo access token thử', async () => {
-            const { access_token: value } = await api('POST', '/store/test-token');
-            const box = field('Access token thử', '', value, { readOnly: true, hint: 'Chỉ hiện một lần. Mỗi token là một khách mới, token tạo trước đó hết dùng được.' });
-            const input = box.querySelector('input');
-            out.replaceChildren(box, button('Chép token', async () => {
-                input.select();
-                try { await navigator.clipboard.writeText(value); } catch { document.execCommand('copy'); }
-                toast('Đã chép access token thử');
-            }));
-        }), out);
-}
-
 /**
  * Các ô bán lẻ: giá, khuyến mãi, tồn kho, phân loại (combo), danh mục. Dùng ở tab Bán lẻ, cửa sổ ở trang Bán lẻ và form thêm sản phẩm.
  * Tên ô có chữ retail_ để không lẫn với giá, kho gợi ý đăng Shopee trong cùng form.
  */
-function retailFields(p, categories, plants) {
+function retailFields(p, categories) {
     const name = field('Tên danh mục mới', 'retail_category_name', '', { required: true, maxLength: 40, placeholder: 'Bánh kẹo', hint: 'Đứng cuối menu, đổi thứ tự ở Bán lẻ, tab Danh mục' });
     const input = name.querySelector('input');
     const pick = (value) => { name.hidden = input.disabled = value !== 'new'; if (value === 'new') input.focus(); };
@@ -614,7 +583,7 @@ function retailFields(p, categories, plants) {
     return h('div', {}, split, kinds, h('div', { className: 'grid' }, single,
         field('Giảm đến hết ngày', 'retail_sale_until', p.retail?.on_sale ? p.retail.sale_until : '', { type: 'date', hint: 'Bỏ trống là giảm tới khi bạn xóa giá khuyến mãi' }),
         field('Danh mục trên Mini App', 'retail_category', current, { options: [['', 'Chưa xếp'], ...categories.map((c) => [c.id, c.name]), ['new', '+ Thêm danh mục mới']],
-            onchange: (e) => pick(e.target.value), hint: 'Chưa xếp thì Mini App để ở mục Khác' }), name), plantFields(p.retail?.article_ids ?? [], plants));
+            onchange: (e) => pick(e.target.value), hint: 'Chưa xếp thì Mini App để ở mục Khác' }), name));
 }
 
 /** Bài Cỏ cây để gắn vào sản phẩm. */
@@ -638,6 +607,44 @@ function plantFields(chosen, plants) {
     out.picked = () => [...picked];
     say();
     return out;
+}
+
+const MAX_FAQS = 10;
+
+/** Phần chỉ website dùng: đường dẫn, mô tả riêng. Chưa bán lẻ thì nội dung vẫn được giữ. */
+const webFields = (p) => [slugField(p.retail?.slug, 'mã sản phẩm', 'retail_slug'),
+    ...writeField('Mô tả riêng cho website', 'retail_web_description', p.web.description, { hint: 'Bỏ trống thì web dùng mô tả của bộ 1. Mô tả đó nhiều shop đã đăng trên Shopee nên Google khó xếp hạng. Ở đây nên viết điều chỉ cửa hàng bạn biết: nguyên liệu lấy ở đâu, làm thế nào, mùi vị ra sao, pha bao nhiêu nước. Dòng có dấu ## ở đầu là tiêu đề mục, dấu - là một ý.' },
+        () => h('h1', {}, p.name || p.id)),
+    h('p', { className: 'muted' }, 'Đừng viết trà chữa bệnh hay thay thuốc: trà là thực phẩm, viết vậy là vi phạm quy định quảng cáo. Lưu xong thì xuất lại web để khách và Google thấy.')];
+
+/** Các câu hỏi, mỗi câu một khung. read(stop): đọc ra để lưu, bỏ khung trống cả hai ô. */
+function faqFields(faqs) {
+    const rows = h('div');
+    const box = h('fieldset', { className: 'faqs' });
+    const changed = () => { box.closest('form').dataset.dirty = '1'; draw(); };
+    const small = (text, label, run) => h('button', { type: 'button', ariaLabel: label, onclick: () => { run(); changed(); } }, text);
+    const add = (f = {}) => {
+        const row = h('div', { className: 'faq' }, field('Câu hỏi', '', f.q, { maxLength: 200, placeholder: 'Một gói pha bao nhiêu nước?' }), field('Trả lời', '', f.a, { type: 'textarea', rows: 3, maxLength: 2000 }),
+            h('div', { className: 'bar' }, small('Lên', 'Đưa câu này lên trên', () => row.previousElementSibling?.before(row)), small('Xóa', 'Xóa câu này', () => row.remove())));
+        rows.append(row);
+        return row;
+    };
+    const more = h('button', { type: 'button', onclick: () => { const row = add(); changed(); row.querySelector('input').focus(); } }, 'Thêm câu hỏi');
+    const draw = () => {
+        [...rows.children].forEach((row, i) => { row.querySelector('button').disabled = i === 0; });
+        more.hidden = rows.children.length >= MAX_FAQS;
+    };
+    faqs.forEach(add);
+    draw();
+    box.append(h('legend', {}, 'Câu hỏi thường gặp trên website'), h('p', { className: 'muted' }, 'Lấy từ câu khách hay nhắn hỏi bạn. Hiện ở trang sản phẩm trên website, chưa có câu nào thì web ẩn mục này. Lưu xong thì xuất lại web.'), rows, more);
+    box.read = (stop) => [...rows.children].flatMap((row) => {
+        const [q, a] = [row.querySelector('input'), row.querySelector('textarea')];
+        if (!q.value.trim() && !a.value.trim()) return [];
+        if (!q.value.trim()) stop('Điền câu hỏi, hoặc bấm Xóa ở câu này.', q);
+        if (!a.value.trim()) stop('Điền câu trả lời, hoặc bấm Xóa ở câu này.', a);
+        return [{ q: q.value.trim(), a: a.value.trim() }];
+    });
+    return box;
 }
 
 const MAX_VARIANTS = 20;
@@ -691,7 +698,7 @@ function takeVariants(stop) {
 
 /** Lấy các ô bán lẻ ra khỏi data của form, tạo danh mục mới nếu cần. Trả dữ liệu cho API retail. */
 async function takeRetail(data, creating = false) {
-    const { retail_price: price, retail_stock: stock, retail_category: category, retail_category_name: name, retail_sale: sale, retail_sale_until: until, retail_split: split, retail_variant_name: group } = data;
+    const { retail_price: price, retail_stock: stock, retail_category: category, retail_category_name: name, retail_sale: sale, retail_sale_until: until, retail_split: split, retail_variant_name: group, retail_slug: slug, retail_web_description: web_description } = data;
     for (const key of Object.keys(data)) if (key.startsWith('retail_')) delete data[key];
     const stop = (text, input) => { throw Object.assign(new Error(text), { input: typeof input === 'string' ? document.querySelector(`dialog[open] [name=${input}]`) : input }); };
     const variants = split ? takeVariants(stop) : [];
@@ -704,6 +711,7 @@ async function takeRetail(data, creating = false) {
         if (until && !sale) stop('Điền giá khuyến mãi, hoặc bỏ trống ngày.', 'retail_sale');
         if (!price && (category === 'new' || (creating && category))) stop('Điền giá bán lẻ thì sản phẩm mới vào được danh mục trên Mini App.', 'retail_price');
     }
+    const faqs = document.querySelector('dialog[open] .faqs')?.read(stop);      // form thêm sản phẩm không có phần này
     let id = category && Number(category);
     if (category === 'new') {
         const wanted = name.trim().toLowerCase();
@@ -712,18 +720,24 @@ async function takeRetail(data, creating = false) {
         id = find(items);       // có sẵn tên này, kể cả vừa tạo ở lần bấm lưu bị lỗi trước đó, thì dùng luôn
         id ??= find((await api('POST', '/store/categories', { name, position: items.reduce((top, c) => Math.max(top, c.position), 0) + 1 })).items);
     }
-    const article_ids = document.querySelector('dialog[open] .plants').picked();
-    if (split) return { variant_name: group, variants, category_id: id, sale_until: until, article_ids };
-    return { article_ids, price: price && Number(price), stock: stock && Number(stock), category_id: id, sale_price: sale && Number(sale), sale_until: until, variants };
+    const rest = { slug, web_description, faqs, article_ids: document.querySelector('dialog[open] .plants').picked(), variants, category_id: id, sale_until: until };
+    if (split) return { ...rest, variant_name: group };
+    return { ...rest, price: price && Number(price), stock: stock && Number(stock), sale_price: sale && Number(sale) };
 }
 
 /** Tab Bán lẻ trong cửa sổ sản phẩm của Kho hàng, và cửa sổ ở tab Sản phẩm của trang Bán lẻ. */
-const retailForm = (p, categories, plants, refresh, extra = []) => form([h('p', { className: 'muted' }, 'Giá và tồn kho trên Zalo Mini App, tách khỏi giá gợi ý đăng Shopee. Mini App dùng tên và mô tả của bộ 1 trong đợt đang dùng.'),
-    retailFields(p, categories, plants)], 'Lưu giá bán lẻ', async (data) => {
+const retailForm = (p, categories, plants, refresh, extra = []) => form(parts('ban-le', [
+    ['gia', 'Giá và kho', [h('p', { className: 'muted' }, 'Giá và tồn kho trên Zalo Mini App và website, tách khỏi giá gợi ý đăng Shopee. Tên và mô tả lấy từ bộ 1 trong đợt đang dùng.'), retailFields(p, categories)]],
+    ['thao-moc', 'Thảo mộc', [plantFields(p.retail?.article_ids ?? [], plants)]],
+    ['web', 'Nội dung website', webFields(p)],
+    ['hoi-dap', 'Câu hỏi thường gặp', [faqFields(p.web.faqs)]]]), 'Lưu bán lẻ', async (data) => {
     const retail = await takeRetail(data);
     const selling = retail.price || retail.variants.length;
     if (p.retail && !p.retail.variants.length) retail.stock_was = p.retail.stock;     // đơn đặt trong lúc đang sửa vẫn được trừ đúng
-    await api('PUT', `/products/${p.id}/retail`, retail);
-    toast(selling ? 'Đã lưu giá bán lẻ' : 'Đã thôi bán lẻ sản phẩm này');
+    try { await api('PUT', `/products/${p.id}/retail`, retail); } catch (err) {
+        err.input = document.querySelector(err.fields?.map((f) => `dialog[open] [name="retail_${f}"]`).join() || 'none');       // mở đúng tab có ô sai
+        throw err;
+    }
+    toast(selling ? 'Đã lưu bán lẻ' : 'Đã thôi bán lẻ sản phẩm này');
     await refresh();
 }, extra);

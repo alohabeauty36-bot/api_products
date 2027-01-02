@@ -91,8 +91,8 @@ class StoreArticleTest extends TestCase
 
         // Bài mục khác và bài không còn thì bỏ qua, thứ tự theo lúc chọn
         $retail(['article_ids' => [$lang, $remedy, 999, $sen]])->assertOk()->assertJsonPath('retail.article_ids', [$lang, $sen]);
-        $this->getJson('/v1/store/products/tra-sen')->assertJsonPath('plants', [['id' => $lang, 'name' => 'Đinh lăng', 'summary' => '', 'image' => ''],
-            ['id' => $sen, 'name' => 'Lá sen', 'summary' => 'Lá tròn, to.', 'image' => 'https://drive.google.com/thumbnail?id=1AnhLaSenMau&sz=w800']]);
+        $this->getJson('/v1/store/products/tra-sen')->assertJsonPath('plants', [['id' => $lang, 'slug' => 'dinh-lang', 'name' => 'Đinh lăng', 'summary' => '', 'image' => ''],
+            ['id' => $sen, 'slug' => 'la-sen-chiec-la-goi-com', 'name' => 'Lá sen', 'summary' => 'Lá tròn, to.', 'image' => 'https://drive.google.com/thumbnail?id=1AnhLaSenMau&sz=w800']]);
         $this->getJson('/v1/admin/store/products', $this->adminHeaders())->assertJsonPath('items.0.retail.article_ids', [$lang, $sen]);
 
         // Sửa giá mà không gửi article_ids thì giữ nguyên. Ẩn bài, chuyển mục, xóa bài thì khách không thấy

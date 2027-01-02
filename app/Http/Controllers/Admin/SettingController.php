@@ -29,7 +29,7 @@ class SettingController
         }
         $google = GoogleAccount::saved();
 
-        return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['zalo_oa', 'plans_json', 'api_rules', 'security_json', 'vault_check', 'pay_json', 'store_json', 'notices_json', 'google_sa']) + [
+        return response()->json(Arr::except(array_merge(Setting::all(), ['offline_hours' => Plan::offlineHours()]), ['zalo_oa', 'plans_json', 'api_rules', 'security_json', 'vault_check', 'pay_json', 'store_json', 'site_json', 'notices_json', 'google_sa']) + [
             'google_api_key_set' => config('shoppe.google_api_key') !== '',
             'google_sa_email' => $google?->email,
             'google_sa_broken' => Setting::all()['google_sa'] !== '' && $google === null,
