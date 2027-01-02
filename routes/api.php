@@ -58,7 +58,7 @@ Route::prefix('store')->middleware('api.rule')->group(function () {
     Route::get('categories', [StoreController::class, 'categories']);
     Route::get('best-sellers', [StoreController::class, 'bestSellers']);
     Route::get('articles', [StoreController::class, 'articles']);
-    Route::get('articles/{id}', [StoreController::class, 'article'])->whereNumber('id');
+    Route::get('articles/{id}', [StoreController::class, 'article'])->where('id', '[0-9]{1,18}');
     Route::post('login', [StoreController::class, 'login']);
     Route::get('points', [StoreController::class, 'points']);
     Route::get('coupons', [StoreController::class, 'coupons']);

@@ -14,7 +14,7 @@ class ApiRule
 {
     public function handle(Request $request, Closure $next)
     {
-        $key = $request->is('v1/admin', 'v1/admin/*') ? 'v1/admin' : $request->method().' '.$request->route()->uri();
+        $key = $request->is('v1/admin', 'v1/admin/*') ? 'v1/admin' : ($request->isMethod('HEAD') ? 'GET' : $request->method()).' '.$request->route()->uri();       // HEAD chạy cùng mã với GET nên chung giới hạn
         $rule = Security::apis()[$key] ?? null;
         if (! $rule) {
             return $next($request);

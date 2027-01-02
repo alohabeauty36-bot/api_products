@@ -26,10 +26,27 @@ class Telegram
         }
     }
 
+    /**
+     * Link vào trang quản trị để ghi trong tin. Lấy từ APP_URL, không dùng url(): url() theo tên miền người gọi tự khai, nên kẻ xấu
+     * đặt đơn với tên miền giả là tin báo đơn có link tới trang đăng nhập giả. Chưa đặt APP_URL thì chỉ ghi tên trang.
+     */
+    public static function adminPage(string $hash, string $name): string
+    {
+        return ($base = self::baseUrl()) === '' ? "mở trang quản trị, mục $name" : "$base/quan-tri#$hash";
+    }
+
+    /** '' là APP_URL còn để trống hoặc còn là địa chỉ mẫu. */
+    public static function baseUrl(): string
+    {
+        $url = rtrim((string) config('app.url'), '/');
+
+        return in_array(parse_url($url, PHP_URL_HOST), [null, false, 'localhost', 'api.tenmien.vn'], true) ? '' : $url;
+    }
+
     /** Tiền về mà không tự khớp được: không báo thì cửa hàng không biết để xử lý. Không gửi nội dung chuyển khoản vì có thể có tên khách. */
     public static function unmatched(int $amount, string $note): void
     {
-        defer(fn () => self::send('Khoản chuyển khoản '.number_format($amount, 0, ',', '.')."đ cần xử lý. $note.\nXử lý: ".url('quan-tri#revenue/chuyen-khoan')))->always();
+        defer(fn () => self::send('Khoản chuyển khoản '.number_format($amount, 0, ',', '.')."đ cần xử lý. $note.\nXử lý: ".self::adminPage('revenue/chuyen-khoan', 'Doanh thu, tab Chuyển khoản')))->always();
     }
 
     /** Tìm Chat ID nếu chưa có rồi gửi tin thử. Trả Chat ID dùng được. */

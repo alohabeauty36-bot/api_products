@@ -258,4 +258,24 @@ class StoreWebTest extends TestCase
         $this->shop(['google_client_id' => ''])->assertOk();
         $this->assertApiError($this->postJson('/v1/store/web/login', ['credential' => 'abc']), 503, 'GOOGLE_LOGIN_OFF');
     }
+
+    public function test_ten_mien_gia_khong_vao_duoc_tin_bao_don(): void
+    {
+        $this->shop(['telegram_token' => '123456:'.str_repeat('a', 35), 'telegram_chat' => '-1001'])->assertOk();
+        $sent = function () {
+            $this->postJson('http://trang-gia.example/v1/store/web/orders', ['ref' => 'don-so-00'.++$this->n, 'method' => 'cod', 'items' => [['product_id' => 'tra-hoa-cuc', 'quantity' => 1]],
+                'receiver' => ['name' => 'Chị Lan', 'phone' => '0912345678', 'address' => '1 Phố Huế, Hà Nội']])->assertOk();
+
+            return (string) collect(Http::recorded(fn ($r) => str_contains($r->url(), 'sendMessage')))->last()[0]['text'];
+        };
+        config(['app.url' => 'https://api.cua-hang.vn/']);
+        $this->assertStringEndsWith('Xử lý: https://api.cua-hang.vn/quan-tri#store/don-hang', $sent());
+        config(['app.url' => 'https://api.tenmien.vn']);      // chưa sửa địa chỉ mẫu
+        $this->assertStringEndsWith('Xử lý: mở trang quản trị, mục Bán lẻ, tab Đơn hàng', $sent());
+    }
+
+    public function test_ma_bai_viet_qua_dai_khong_lam_loi_may_chu(): void
+    {
+        $this->getJson('/v1/store/articles/'.str_repeat('9', 30))->assertNotFound();
+    }
 }

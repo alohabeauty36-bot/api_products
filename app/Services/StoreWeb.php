@@ -10,7 +10,6 @@ use App\Models\StoreReview;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 /**
@@ -105,16 +104,16 @@ class StoreWeb
     public static function find(string $code, string $phone, bool $lock = false): StoreOrder
     {
         $bucket = 'store-lookup:'.($key = StoreOrder::phoneKey($phone));
-        if (RateLimiter::tooManyAttempts($bucket, self::MAX_MISSES)) {
+        if (! Attempts::take($bucket, self::MAX_MISSES, 3600)) {
             throw new ApiException(429, 'RATE_LIMITED', 'Số điện thoại này đã tra sai nhiều lần. Chờ một giờ rồi thử lại, hoặc gọi cửa hàng để được hỗ trợ.');
         }
         // Chỉ đơn từ web: đơn Zalo xem trong Mini App
         $order = $key === null ? null : StoreOrder::query()->where(['code' => StoreOrder::codeFrom($code), 'phone_key' => $key, 'source' => 'web'])
             ->whereNull('erase_at')->when($lock, fn ($q) => $q->lockForUpdate())->first();
         if (! $order) {
-            RateLimiter::hit($bucket, 3600);
             throw ApiException::notFound('Không tìm thấy đơn này. Kiểm tra lại mã đơn và số điện thoại đã đặt. Đơn đặt trong Zalo thì xem ở Mini App.');
         }
+        Attempts::giveBack($bucket, 3600);       // tra đúng thì không tính
 
         return $order;
     }

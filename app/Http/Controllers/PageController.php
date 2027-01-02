@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\AdminAccount;
+use App\Services\IpGuard;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Artisan;
@@ -30,7 +31,7 @@ class PageController
     public function runSetup(Request $request): Response
     {
         $this->assertSetupOpen();
-        $limit = 'setup:'.$request->ip();
+        $limit = 'setup:'.IpGuard::key((string) $request->ip());
         if (RateLimiter::tooManyAttempts($limit, 10)) {
             return $this->page('setup', ['error' => 'Thử sai quá nhiều lần. Chờ 15 phút rồi thử lại.'], 429);
         }

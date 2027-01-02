@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\ApiException;
 use App\Models\Account;
 use App\Models\Token;
+use App\Services\Attempts;
 use App\Services\LoginService;
 use App\Services\Totp;
 use Illuminate\Http\JsonResponse;
@@ -38,11 +39,10 @@ class SessionController
             throw new ApiException(401, 'OTP_REQUIRED', 'Nhập mã 6 số trong ứng dụng xác minh trên điện thoại.');
         }
         $key = "otp:$account->id";
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            throw new ApiException(429, 'RATE_LIMITED', 'Nhập sai mã quá nhiều lần. Chờ '.max(1, (int) ceil(RateLimiter::availableIn($key) / 60)).' phút rồi thử lại.');
+        if (! Attempts::take($key, 5, 900)) {
+            throw new ApiException(429, 'RATE_LIMITED', 'Nhập sai mã quá nhiều lần. Chờ '.Attempts::minutesLeft($key).' phút rồi thử lại.');
         }
         if (! Totp::accept($account, $otp)) {
-            RateLimiter::hit($key, 900);
             throw new ApiException(401, 'OTP_INVALID', 'Mã xác minh không đúng hoặc đã dùng rồi. Chờ mã mới trên điện thoại rồi nhập lại.');
         }
         RateLimiter::clear($key);
@@ -53,17 +53,16 @@ class SessionController
     {
         $me = $request->attributes->get('account');
         $key = "confirm:$me->id";
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            throw new ApiException(429, 'RATE_LIMITED', 'Gõ sai mật khẩu quá nhiều lần. Chờ '.max(1, (int) ceil(RateLimiter::availableIn($key) / 60)).' phút rồi thử lại.');
+        if (! Attempts::take($key, 5, 900)) {
+            throw new ApiException(429, 'RATE_LIMITED', 'Gõ sai mật khẩu quá nhiều lần. Chờ '.Attempts::minutesLeft($key).' phút rồi thử lại.');
         }
         if (! Hash::check($password, $me->password_hash)) {
-            RateLimiter::hit($key, 900);
             throw new ApiException(401, 'INVALID_CREDENTIALS', 'Mật khẩu đăng nhập trang quản trị không đúng. Gõ lại mật khẩu bạn dùng để vào trang này.');
         }
+        RateLimiter::clear($key);       // mật khẩu đúng rồi, mã xác minh đếm riêng
         if ($me->totp_secret !== null) {
             self::checkOtp($me, $otp);
         }
-        RateLimiter::clear($key);
     }
 
     public function logout(Request $request): Response

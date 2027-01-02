@@ -7,6 +7,7 @@ use App\Models\Setting;
 use App\Models\Token;
 use App\Services\AdminAccount;
 use App\Services\ApiLog;
+use App\Services\Attempts;
 use App\Services\IpGuard;
 use App\Services\Security;
 use App\Services\Totp;
@@ -346,5 +347,39 @@ class SecurityTest extends TestCase
         $this->assertSame(0, Token::query()->count());
         $this->assertSame('', Setting::all()['security_json']);
         $this->assertSame(0, Account::query()->count());
+    }
+
+    public function test_goi_head_khong_lach_duoc_gioi_han_va_cong_tat(): void
+    {
+        $limit = Security::apis()['GET v1/app/latest']['limit'];
+        for ($i = 0; $i < $limit; $i++) {
+            $this->call('HEAD', '/v1/app/latest')->assertOk();
+        }
+        $this->call('HEAD', '/v1/app/latest')->assertStatus(429);
+        $this->assertApiError($this->getJson('/v1/app/latest'), 429, 'RATE_LIMITED');
+        Setting::put(['api_rules' => json_encode(['GET v1/app/latest' => ['enabled' => false]])]);
+        $this->call('HEAD', '/v1/app/latest')->assertStatus(503);
+    }
+
+    public function test_do_mat_khau_doi_ipv6_trong_cung_mang_van_bi_khoa(): void
+    {
+        $try = fn (string $password, int $n) => $this->withServerVariables(['REMOTE_ADDR' => "2001:db8:1:2::$n"])->postJson('/v1/admin/login', ['username' => 'quantri', 'password' => $password]);
+        AdminAccount::save('quantri', 'mat-khau-dung-1');
+        for ($i = 1; $i <= 4; $i++) {
+            $this->assertApiError($try('sai', $i), 401, 'INVALID_CREDENTIALS');
+        }
+        $try('mat-khau-dung-1', 5)->assertOk();     // đúng thì đếm lại từ đầu
+        for ($i = 1; $i <= 5; $i++) {
+            $this->assertApiError($try('sai', $i), 401, 'INVALID_CREDENTIALS');
+        }
+        $this->assertApiError($try('mat-khau-dung-1', 6), 429, 'RATE_LIMITED');
+    }
+
+    /** Lượt đầu chưa kiểm tra xong mà lượt sau đã tới thì vẫn phải được đếm: số lượt giữ chỗ không bao giờ quá giới hạn. */
+    public function test_luot_thu_duoc_dem_truoc_khi_kiem_tra_mat_khau(): void
+    {
+        $this->assertSame([true, true, false, false], array_map(fn () => Attempts::take('thu', 2, 60), range(1, 4)));
+        Attempts::giveBack('thu', 60);
+        $this->assertTrue(Attempts::take('thu', 2, 60));
     }
 }
